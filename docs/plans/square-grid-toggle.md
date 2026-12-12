@@ -22,8 +22,8 @@ square lattice: movement, zone of control, melee reach, spell range and area,
 line of sight and the AI all use square geometry, and the board is drawn as
 square cells. Hex battles behave exactly as before, to the byte: same replays,
 same fuzz results, same pictures. Saves and replays record which grid they were
-played on and refuse to load into the other. Embedded battles (road, world map)
-stay hex.
+played on and always restore on that grid. Restarting a battle keeps its grid.
+Embedded battles (road, world map) stay hex.
 
 ## Defaults chosen for this plan (the user may overrule)
 
@@ -159,7 +159,7 @@ which must still pass unchanged, and through hex expectations in the new probe.
 
 **Model:** Sonnet 5 / GPT Terra
 
-**Model rationale:** Five headless files and one probe, each change named
+**Model rationale:** Four headless files and one probe, each change named
 below with its constant and value. The design judgement (where the lattice
 lives) was made in GRID-1; this item threads one string through known places.
 
@@ -174,44 +174,84 @@ lives) was made in GRID-1; this item threads one string through known places.
 - `checks/manifests/square_grid.json`
 
 **End state:**
-- `BattleSimulator` replaces `const GRID_KIND := "hex_flat"` with
-  `const GRID_KIND_HEX := "hex_flat"`, `const GRID_KIND_SQUARE := "square"`,
-  `const SUPPORTED_GRID_KINDS := [GRID_KIND_HEX, GRID_KIND_SQUARE]`,
-  `const COORDINATE_CONVENTION_SQUARE := "square_xy"`, and
-  `static func coordinateConventionFor(gridKind: String) -> String`
-  (`"odd_q_offset"` for hex, `"square_xy"` for square). Update every in-repo
-  reader of the old `GRID_KIND` name (`BattleReplayRunner.gd` is one; grep for
-  the rest and stop if one sits outside this Touches list).
-- `configureHexState()` sets `state.gridKind` from
-  `setupData.get("gridKind", GRID_KIND_HEX)`, asserts it is in
-  `SUPPORTED_GRID_KINDS`, and sets `state.coordinateConvention` from
-  `coordinateConventionFor()`. This must happen before
-  `_rebuildRuntimeDependencies()`.
-- `createReplaySnapshot()` writes `state.gridKind` and
-  `state.coordinateConvention`, not the constants. Snapshot restore accepts
-  either supported kind; a mismatch with the live state still fails with the
-  existing `grid_kind_mismatch` reason.
-- `BattleStateSerializer` accepts `"hex_flat"` and `"square"` where it now
-  asserts `HEX_GRID_KIND`, and asserts the coordinate convention matches the
-  grid kind. Older hex files still load unchanged.
-- `BattleSetupConfig` gains `var gridKind: String = "hex_flat"`, written by
-  `serialize()` and checked by `validate()` (unknown value → validation error).
-- Hex defaults everywhere: a caller that passes no grid kind gets hex.
+- In `simulation/BattleSimulator.gd`, replace `const GRID_KIND := "hex_flat"`
+  (line 14) with:
+  ```gdscript
+  const GRID_KIND_HEX := "hex_flat"
+  const GRID_KIND_SQUARE := "square"
+  const SUPPORTED_GRID_KINDS := [GRID_KIND_HEX, GRID_KIND_SQUARE]
+  const COORDINATE_CONVENTION_SQUARE := "square_xy"
+  ```
+  Keep `COORDINATE_CONVENTION := "odd_q_offset"` and `RULESET_ID` as they are.
+  Add `static func coordinateConventionFor(gridKind: String) -> String`
+  returning `COORDINATE_CONVENTION` for `GRID_KIND_HEX`,
+  `COORDINATE_CONVENTION_SQUARE` for `GRID_KIND_SQUARE`, and `""` otherwise.
+  The only readers of the old name today are `BattleSimulator.gd` lines 132,
+  1165, 1224 and `BattleReplayRunner.gd` line 169 (the `GRID_KIND` hits under
+  `map_editor/`, `tools/` and `checks/worldmap/` are unrelated tileset keys;
+  leave them).
+- `configureHexState()` (line 132 today): replace `state.gridKind = GRID_KIND`
+  and the `coordinateConvention` line with
+  `state.gridKind = str(setupData.get("gridKind", GRID_KIND_HEX))`, an
+  `assert(state.gridKind in SUPPORTED_GRID_KINDS, ...)`, and
+  `state.coordinateConvention = coordinateConventionFor(state.gridKind)`.
+  These lines stay before `_rebuildRuntimeDependencies()`.
+- `createReplaySnapshot()` (line 1165) writes `state.gridKind` and
+  `state.coordinateConvention` instead of the constants.
+- `_replayIdentityError()` (line 1224) and `BattleReplayRunner._identityError()`
+  (line 169): a snapshot's `gridKind` must be in `SUPPORTED_GRID_KINDS`
+  (otherwise `"grid_kind_mismatch"`), and its `coordinateConvention` must equal
+  `coordinateConventionFor(gridKind)` (otherwise
+  `"coordinate_convention_mismatch"`). The existing check that the embedded
+  `currentState` carries the same `gridKind` and `coordinateConvention` stays.
+  A restore loads the grid recorded in the snapshot; it never compares with the
+  grid of the simulator it is restored into.
+- `simulation/BattleStateSerializer.gd`: add
+  `const SQUARE_GRID_KIND := "square"` and
+  `const SQUARE_COORDINATE_CONVENTION := "square_xy"`. In `serialize()` (line
+  105) and `deserialize()` (line 161), accept `gridKind` of
+  `HEX_GRID_KIND` or `SQUARE_GRID_KIND`, and assert the coordinate convention
+  is `HEX_COORDINATE_CONVENTION` for hex and `SQUARE_COORDINATE_CONVENTION` for
+  square. Do not bump the format version; older hex files load unchanged.
+- `simulation/BattleSetupConfig.gd` gains `var gridKind: String = "hex_flat"`,
+  written by `serialize()` under the key `"gridKind"` and checked by
+  `validate()`: any value other than `"hex_flat"` or `"square"` is a
+  validation error. Because the probes and diagnostics pass
+  `config.serialize()` as `setupData`, this is how they choose a grid.
+- Hex is the default everywhere: a caller that passes no grid kind gets hex.
 
-**Implementation:** Mirror `checks/battle/probe_replay.gd` for the new probe's
-structure. The probe runs `res://data/scenarios/hexmap_cpu_cpu.json`, seed 42,
-CPU vs CPU, with `gridKind` `"square"`, to a finished result within the round
-cap, and checks: every move path step is orthogonal; a save round trip keeps
-`gridKind == "square"` and `coordinateConvention == "square_xy"`; a replay
-snapshot restores and continues identically; and the same snapshot refuses to
-restore into a hex simulator. It then runs the same scenario and seed on hex and
-checks it still finishes. Prints `SQUARE_BATTLE_OK`. Register it in
-`checks/manifests/square_grid.json`, gated. Do **not** touch presentation,
-`BattleState.gd`, the lattice files, or the setup UI; do not rename
-`RULESET_ID`.
+**Implementation:** Build the new probe by copying
+`checks/battle/probe_replay.gd`: its `_simulator()` for setup (set
+`config.gridKind = "square"` before `createHexState`) and its
+`_checkFoughtBattleReplays()` for fighting a battle to the end. The probe uses
+`res://data/scenarios/hexmap_cpu_cpu.json`, seed 42, and checks, in order:
+1. Before the fight, connect `simulator.events.monster_moved(monsterID, path)`
+   and require every consecutive pair of cells in every `path` to differ by
+   exactly 1 in x or exactly 1 in y, not both.
+2. The battle reaches a finished result within the round cap.
+3. `BattleStateSerializer.deserialize(BattleStateSerializer.serialize(state))`
+   keeps `gridKind == "square"` and `coordinateConvention == "square_xy"`.
+4. `BattleReplayRunner.replay(simulator.createReplaySnapshot())` succeeds and
+   reproduces the same outcome, and the restored state's `gridKind` is
+   `"square"` and `lattice().kind()` is `"square"`.
+5. A copy of the snapshot with top-level `gridKind` changed to `"hex_flat"`
+   (embedded state left as square) fails with `grid_kind_mismatch` or
+   `coordinate_convention_mismatch`; a copy with `gridKind` `"octagon"` fails
+   with `grid_kind_mismatch`.
+6. The same scenario and seed with no grid kind set runs as hex
+   (`state.gridKind == "hex_flat"`) and finishes.
+Print `SQUARE_BATTLE_OK` on success. Append it to
+`checks/manifests/square_grid.json` in the same shape as the entries in
+`checks/manifests/battle.json`: `"marker": "SQUARE_BATTLE_OK"`,
+`"timeout": 120`, `"expect": "pass"`, `"gate": true`, `"renderer": false`,
+`"note": ""`. Do **not** touch presentation, `BattleState.gd`, the lattice
+files, the setup UI or `HexBattleController.gd`; do not rename `RULESET_ID`;
+do not change hex behaviour.
 
 **Risk:** Any reader of the old `GRID_KIND` constant left behind breaks at
-parse time. The headless code check catches it.
+parse time; the headless code check catches it. If a hex replay probe changes
+its reported numbers, something other than grid plumbing changed — stop and
+report it rather than adjusting the probe.
 
 **Validation:**
 - Self-contained:
@@ -231,7 +271,7 @@ come in without changing a single hex pixel, under the rule that shared
 presentation code and every existing VFX are a compatibility surface. Finding a
 seam that satisfies both is judgement, not a recipe.
 
-**Depends on:** GRID-1.
+**Depends on:** GRID-1, GRID-2.
 
 **Touches:**
 - `battle/HexBattleLayout.gd`
@@ -252,7 +292,11 @@ one square cell per valid cell at the right height, hides the map's authored
 hex scenery, puts units, cursor, hover, selection, reach and target previews on
 square cells, picks the right cell under the mouse, walks the keyboard cursor
 over four neighbours, and frames the camera on the square board. With `"hex_flat"`
-every one of those is unchanged.
+every one of those is unchanged. `HexBattleController.startBattle` takes a third
+parameter `gridKind: String = "hex_flat"`, passes it to `configureHexState` as
+`setupData["gridKind"]`, remembers it next to `_scenarioPath` and `_seedValue`,
+and `restartBattle()` reuses it. Existing two-argument callers (probes, the
+embedded battle) keep getting hex.
 
 **Implementation (brief):** Positions all come from `HexBattleLayout`, through
 the visual adapter; the board view, mesh factory, stage shader, cursor and
@@ -270,9 +314,9 @@ commit body. Constraints:
   `effects/HexVfxFootprint.gd` and `effects/VfxDebugWorld.gd` call it.
 - The square board must read as clearly as the hex one at the default native
   render and at the harshest retro preset.
-- The probe may build a square state by hand (`state.gridKind = "square"` on a
-  state from `BattleSetupFactory.createHexState`), since GRID-2 runs alongside.
-  It checks cell placement, picking round trip for every valid cell, four-way
+- The probe starts a real square battle through
+  `startBattle(scenario, seed, "square")` (GRID-2 has made the simulator accept
+  it). It checks cell placement, picking round trip for every valid cell, four-way
   cursor steps, and that hex board output matches what `probe_board_view.gd`
   already expects. Marker `SQUARE_BOARD_OK`, gated, registered in the new
   `checks/manifests/square_board.json`.
@@ -294,9 +338,9 @@ the validation item looks at the rest.
 
 **Model:** Sonnet 5 / GPT Terra
 
-**Model rationale:** One option on an existing form, one parameter passed
-through the controller, and documentation edits whose wording is set below.
-Nothing is left to decide.
+**Model rationale:** One option on an existing form, one signal argument
+passed to a controller method that already accepts it, and documentation edits
+whose wording is set below. Nothing is left to decide.
 
 **Depends on:** GRID-2, GRID-3.
 
@@ -315,12 +359,15 @@ Nothing is left to decide.
   `func selectedGridKind() -> String` returns `"hex_flat"` or `"square"`.
   The signal becomes
   `signal battle_requested(scenarioPath: String, seedValue: int, gridKind: String)`.
-- `HexBattleController._onBattleRequested` and `startBattle` take
-  `gridKind: String = "hex_flat"`; `startBattle` passes `"gridKind": gridKind`
-  in the `setupData` it gives `configureHexState`. Road and world-map entry
-  points keep calling without it, so they stay hex.
-- `probe_setup_validation.gd` also checks that the option exists, defaults to
-  Hex, and that choosing Square emits `"square"`.
+- `HexBattleController._onBattleRequested(scenarioPath, seedValue, gridKind)`
+  passes `gridKind` to `startBattle` (GRID-3 already added that parameter).
+  Change nothing else in the controller.
+- `checks/battle/probe_setup_validation.gd`: its `battle_requested` lambda
+  (line 17) takes the third `gridKind: String` argument and records it; add a
+  `_checkGridOption()` step that requires a node named `GridOption`, requires
+  `selectedGridKind() == "hex_flat"` by default, selects id 1, presses start,
+  and requires the recorded request's grid kind to be `"square"`. Keep the
+  marker `HPR_SETUP_OK`.
 - `docs/ARCHITECTURE.md`: replace "The active project does not load it and
   exposes no square/hex runtime toggle." with a short paragraph saying the
   frozen reference is still not loaded, and that the live battle can be played
@@ -339,9 +386,11 @@ Nothing is left to decide.
 covers the battle HUD; the setup form is covered by eye in validation.
 
 **Validation:**
-- Self-contained: `probe_setup_validation.gd`, `probe_entrypoints.gd`,
-  `probe_embedded_battle.gd`, `probe_ui_guardrails.gd`, and the headless code
-  check. Doc cross-references resolve.
+- Self-contained: run each with
+  `powershell -NoProfile -ExecutionPolicy Bypass -File checks/run_probe_sweep.ps1 -Filter <name>`
+  for `probe_setup_validation`, `probe_entrypoints`, `probe_embedded_battle`
+  and `probe_ui_guardrails`, then the headless code check. Every relative link
+  added to the two docs points at an existing file.
 - Deferred: the Grid option fits the setup form at the target window sizes.
 
 ### GRID-5 — Validate square and hex side by side
@@ -384,11 +433,15 @@ from setup, move, melee, cast an area spell, save and reload.
 | Wave | Items | Why disjoint |
 |------|-------|--------------|
 | 1 | GRID-1 | boundary item; everything after depends on the lattice |
-| 2 | GRID-2, GRID-3 | headless setup/save/replay vs. battle presentation; separate manifests (`square_grid.json` vs `square_board.json`) |
-| 3 | GRID-4 | setup UI and controller after both halves exist; reuses `HexBattleController.gd` after GRID-3 is committed |
-| 4 | GRID-5 | validation, standalone, alone in a quiet tree |
+| 2 | GRID-2 | the simulator must accept `"square"` before the board can start a square battle |
+| 3 | GRID-3 | needs GRID-2 to start a real square battle; owns `HexBattleController.gd` |
+| 4 | GRID-4 | reuses `HexBattleController.gd` after GRID-3 is committed |
+| 5 | GRID-5 | validation, standalone, alone in a quiet tree |
 
-Four implementation items, so no convergence review is scheduled.
+Every wave is one item: each depends on the one before, so nothing here can run
+in parallel. Four implementation items, so no convergence review is scheduled.
+Run by subagent dispatch (see `AGENTS.md`, "Running a cycle through
+subagents"): GRID-1, GRID-3 and GRID-5 on Opus; GRID-2 and GRID-4 on Sonnet.
 
 ## Deliberately excluded
 

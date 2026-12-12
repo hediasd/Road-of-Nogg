@@ -402,6 +402,58 @@ wave builds on, the plan may place an **early validation wave** right after it,
 with its own item and commit, so the rest of the cycle stops inheriting an
 unverified foundation. Checks it clears do not repeat later.
 
+## Running a cycle through subagents
+
+The user set this on 2026-12-12: a Claude Code session that executes a cycle
+does not wait for the user to open a session per item. It acts as the
+orchestrator and dispatches every item to a subagent (the Agent tool) on the
+item's tier, so the routing in the plan is what actually runs.
+
+- **Tier to model.** Sonnet 5 / GPT Terra → `model: "sonnet"`. Opus 5 / GPT
+  Sol → `model: "opus"`. Never `haiku`. Never `subagent_type: "fork"`: a fork
+  ignores `model` and runs on the orchestrator's model. Codex and other tools
+  map the same tiers to GPT Terra and GPT Sol.
+- **One subagent per item**, or per lane when consecutive items share a tier
+  and a Touches list. All items of a wave are dispatched together, in the
+  background; the next wave starts only when every commit it depends on
+  exists (`git log --grep="Plan-Item: <ID>"`).
+- **The dispatch prompt is short**: the item ID, the cycle file path, "follow
+  `AGENTS.md`", and the commit to start from. Everything else must already be
+  in the cycle file. If the orchestrator finds itself explaining an item in
+  the prompt, the item is incomplete: fix the cycle file before execution
+  starts, never in the prompt.
+- **A subagent cannot ask the user.** When an item reaches a user decision, a
+  Touches conflict, or a check it cannot pass, the subagent commits what works
+  as `wip: <item>`, states the open question in the body, and returns it. The
+  orchestrator relays the question to the user and holds every wave that
+  depends on the item.
+- **The orchestrator verifies every report** before the next wave: the commit
+  exists with its `Plan-Item:` trailer, `git show --stat` names only paths the
+  item owns, and the body records its self-contained checks. A report is not
+  proof.
+- **Convergence reviews and cycle closure** stay with the orchestrator. A
+  standalone validation item always goes to a fresh subagent that built
+  nothing in the cycle; that satisfies its fresh-eyes requirement.
+
+### Writing items that a subagent runs
+
+Every item is read cold, by a model that never saw the planning conversation.
+On top of the tier forms above:
+
+- Put every user decision and every default chosen in the cycle file's
+  preamble or a "Defaults" section, never only in chat.
+- Sonnet items anchor each edit to a file and symbol (with the line number at
+  authoring time), name the file to copy from, spell out the probe's marker
+  and manifest entry, and give each verification command ready to run from
+  the repository root.
+- Opus items say what the commit body must record, since the commit is the
+  only thing the next item and the orchestrator will read.
+- Order waves by real dependencies: a probe that needs another item's code to
+  run makes that item a dependency, even if the Touches lists are disjoint.
+- Subagents do not play the game. A deferred check is something a subagent can
+  capture and look at (a capture probe writing images it then reads), plus a
+  short playtest list for the user.
+
 ## Recording what an item found
 
 **One commit per item, and its message body is the durable record.** Write the
