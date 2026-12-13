@@ -1,0 +1,5 @@
+{
+	"probes": [
+		{"script": "res://checks/worldmap/probe_biome_sheets.gd", "marker": "BIOME SHEETS OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}

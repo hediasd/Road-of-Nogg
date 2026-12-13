@@ -20,6 +20,7 @@ Use this page to find the source of truth instead of searching every document.
 | [Spell catalog schema](./SPELL_CATALOG_SCHEMA.md) | Authored spell-data shape and normalization boundary |
 | [Reference catalogs](./REFERENCE_CATALOGS.md) | JSON ownership and runtime conversion rules for authored catalogs |
 | [World map editor](./WORLDMAP_EDITOR.md) | World-map authoring workflow, document safety, and export boundaries |
+| [Biome tile sheets](./BIOME_SHEETS.md) | Desert, snow and forest sheets cut from the source map: inputs, layout, descriptor, paint-out rule, rebuild |
 | [Hex tileset authoring](./HEX_TILESET_AUTHORING.md) | Starter tilesheet layout and reproducible hex palette recipe |
 | [Hex map format](./HEX_MAP_FORMAT.md) | Versioned `.noggmap.json` source envelope, identity, and compatibility contract |
 | [Game reference index](../references/tactical_rpg_turn_systems.md) | Comparative research and aspect studies |
