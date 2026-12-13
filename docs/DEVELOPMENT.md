@@ -39,8 +39,19 @@ two flags:
 - `"gate": false` — **quarantined**. It still runs and is still reported as
   `QUARANTINED-PASS` or `QUARANTINED-FAIL`, but it cannot fail the sweep. The
   `"note"` says why it was quarantined.
-- `"renderer": true` — needs a real window, so the sweep lists it as `SKIP`.
-  Run it yourself with a windowed Godot when you touch what it checks.
+- `"renderer": true` — needs a real window, so by default the sweep lists it as
+  `SKIP`. Add `-Renderer` to run those too: each opens a window for a few
+  seconds and closes itself. Pair it with `-Filter` when you touch what they
+  check, for example the world map:
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File checks/run_probe_sweep.ps1 -Filter worldmap -Renderer
+  ```
+
+  Renderer probes run on the project's own renderer (Forward+). Never force
+  `--rendering-method gl_compatibility` on them: the world map is only
+  palette-exact on the project renderer, and its colour checks fail under
+  Compatibility.
 
 The sweep refuses to start if a registered script is missing or registered
 twice. Run it with `-Filter` on your area when your item changes code a
@@ -408,6 +419,28 @@ and already imported. It ends with `HEX_SCENES_OK <count>`. Commit the
 rewritten scenes with the change that caused them.
 `checks/battle/probe_battle_scene_parity.gd` fails when a committed scene no
 longer matches a rebuild.
+
+## Seeing the world map
+
+To look around yourself, open `scenes/WorldMapDebugScene.tscn`. Its header in
+`worldmap/WorldMapDebugController.gd` lists the shortcuts and every
+command-line option.
+
+To get a picture without opening the editor, use `tools/capture_worldmap.gd`.
+It opens that same debug scene, hides the panel and saves the window as a PNG,
+so it takes every option the scene does (`--preset=`, `--region=`,
+`--tile-grid`, and an override per framing key such as `--time_of_day=`,
+`--cloud_count=` or `--clouds=off`):
+
+```powershell
+./Godot_v4.4-stable_win64.exe --path . --script tools/capture_worldmap.gd -- --preset=closer --time_of_day=16 --out=debug/worldmap/captures/closer.png
+```
+
+Its own options are `--out=`, `--size=1280x720`, `--frames=`, `--show-hud` and
+`--raw=` (the internal render buffer before upscaling). It needs a window, so
+never pass `--headless`, and don't force `--rendering-method`: colours are only
+exact on the project renderer. `debug/` is ignored by git, so captures there
+are scratch.
 
 ## The road
 
