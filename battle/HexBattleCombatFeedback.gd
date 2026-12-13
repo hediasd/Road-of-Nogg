@@ -377,8 +377,10 @@ func _startCast(action: VisualAction, payload: Dictionary, queue: VisualActionQu
 		payload.get("source_world", Vector3.ZERO),
 		payload.get("impact_world", Vector3.ZERO),
 		targetIDs, targetPositions, targetBounds, surfacePath)
+	# On the layout the board is drawn with, so a square battle's footprint sits on its square
+	# cells; on hex it is the same layout the footprint would have built for itself.
 	var footprint := HexBattleVfxBridgeScript.footprintFor(
-		payload.get("affected_cells", []), _map)
+		payload.get("affected_cells", []), _map, _boardLayout())
 	var effect := HexBattleVfxBridgeScript.createPlayback(
 		profile, _root, payload.get("impact_world", Vector3.ZERO),
 		BattleMeshFactoryScript.elementColor(str(payload.get("element", "none"))),
@@ -407,6 +409,13 @@ func _startCast(action: VisualAction, payload: Dictionary, queue: VisualActionQu
 	tween.tween_interval(hold)
 	_activate(queue, tween, action, hold)
 	return true
+
+
+## The adapter's board layout, or null (the map's hex layout) if there is none to ask.
+func _boardLayout() -> HexBattleLayout:
+	if _adapter == null or not ("layout" in _adapter):
+		return null
+	return _adapter.layout
 
 
 func _enforceLiveCap(profileID: String, maximumLive: int) -> void:

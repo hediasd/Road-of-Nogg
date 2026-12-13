@@ -171,6 +171,9 @@ static func _createHexPlayback(
 	return null
 
 
-## Convenience for a caller holding cells and a map rather than a built footprint.
-static func footprintFor(cells: Array, map: BattleMapDefinition) -> HexVfxFootprint:
-	return HexVfxFootprintScript.fromCells(cells, map)
+## Convenience for a caller holding cells and a map rather than a built footprint. `layout` is the
+## one the board is drawn with; null keeps the map's hex layout (see `HexVfxFootprint.fromCells`).
+static func footprintFor(
+		cells: Array, map: BattleMapDefinition, layout: HexBattleLayout = null
+) -> HexVfxFootprint:
+	return HexVfxFootprintScript.fromCells(cells, map, layout)

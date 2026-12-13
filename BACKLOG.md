@@ -288,30 +288,18 @@ camera-relative hex directions in an actual battle. Add user-facing remapping
 only after the concrete navigation gaps are known. Acceptance: every available
 command and legal target can be reached and confirmed without a mouse.
 
-### Square footprints for spell effects
+### Square footprints for the dormant ground wash
 
-On a square board the cube placeholder effects that read the cast's footprint
-draw hex-shaped shapes in the wrong places. They are misplaced on square, not
-only hex-shaped: `HexVfxFootprint.fromCells` builds its own `HexBattleLayout`,
-so footprint world positions are hex centres (1.5 per column, odd columns
-dropped half a row) while impacts and targets are square centres (2.0 per
-column); on hexmap the far columns sit about 7 units off. The footprint is
-built in `battle/HexBattleCombatFeedback.gd` (`_startCast` -> `footprintFor`);
-the fix is to give the footprint the battle's layout, which touches the shared
-`effects/HexVfxFootprint.gd` and is a shared-contract migration (enumerate every
-caller, prove hex appearance unchanged).
+Spell footprints now carry the board's cell shape: on a square battle the
+cube placeholder effects centre and spread over the square cells the spell hit.
+Two pieces still assume hex cells and are not reachable today:
+- `effects/HexVfxGroundWash.gd` rasterises every footprint as hexagons
+  (`_coverageAt`), and its cache key (cell metrics plus cells) does not include
+  the footprint's `cell_shape`, so a square footprint could reuse a hex mask. Only
+  the parked area adapters (HexIceStorm, HexFireStorm, HexMagentaReduction,
+  HexSolarStorm, HexAuroraVeil) use it. Trigger: un-parking any of them.
+- `HexBattleVisualAdapter.playSpell` builds its footprint without the adapter's
+  layout. It has no callers; pass `layout` if it gets one.
 
-Effects affected:
-- Impact family on ImpactComposition: CeilingCollapse, ExpandingShockwave,
-  GroundTeeth, Implosion, RollingAvalanche, StaggeredBombardment.
-- Control shapes on ControlComposition: ClappingSlabs, ClimbingCoil,
-  ClosingCage, EncasingFrost, LiftingVortex, RisingBarricade.
-- Any spec that spreads over the area (`CubePlaceholderEffect._areaScale`).
-- Dormant until their profiles are un-parked: HexIceStorm, HexFireStorm,
-  HexMagentaReduction, HexSolarStorm, HexAuroraVeil and HexVfxGroundWash.
-
-Correct on square already: body-bound effects, the elemental-cube rituals,
-ground trail, damage numbers and badges.
-
-Acceptance: every spell's ground footprint draws square cells on a square board,
-hex unchanged (render the donor and every caller).
+Acceptance: an un-parked area effect on a square battle washes square cells,
+and hex washes are unchanged (render the donor and every caller).

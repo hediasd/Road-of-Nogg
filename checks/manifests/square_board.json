@@ -1,5 +1,6 @@
 {
 	"probes": [
-		{"script": "res://checks/battle/probe_square_board.gd", "marker": "SQUARE_BOARD_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/battle/probe_square_board.gd", "marker": "SQUARE_BOARD_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/vfx/probe_square_footprint.gd", "marker": "SQUARE_FOOTPRINT_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }
