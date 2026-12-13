@@ -16,6 +16,7 @@ var seed: int = 42
 var team1: Array[String] = []
 var team2: Array[String] = []
 var scenarioPath: String = ""
+var gridKind: String = "hex_flat"
 
 
 func isHexScenario() -> bool:
@@ -35,6 +36,7 @@ func serialize() -> Dictionary:
 			"battleModel": "hex",
 			"scenarioPath": scenarioPath,
 			"seed": seed,
+			"gridKind": gridKind,
 		}
 	return {
 		"battleMode": battleMode,
@@ -50,6 +52,8 @@ func serialize() -> Dictionary:
 
 
 func validate() -> BattleSetupValidationResult:
+	if gridKind not in ["hex_flat", "square"]:
+		return BattleSetupValidationResult.fromErrors(["Unknown grid kind: %s." % gridKind])
 	if isHexScenario():
 		var result := BattleScenarioFactoryScript.loadFromPath(scenarioPath)
 		if result["success"]:
@@ -111,4 +115,5 @@ static func fromDictionary(data: Dictionary) -> BattleSetupConfig:
 	config.team1.assign(data.get("team1", []))
 	config.team2.assign(data.get("team2", []))
 	config.scenarioPath = str(data.get("scenarioPath", ""))
+	config.gridKind = str(data.get("gridKind", "hex_flat"))
 	return config

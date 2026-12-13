@@ -166,9 +166,14 @@ static func _identityError(snapshot: Dictionary) -> String:
 		return "party_activation_replay_unsupported"
 	if version != BattleSimulatorScript.REPLAY_VERSION:
 		return "unsupported_replay_version"
-	if str(snapshot.get("gridKind", "")) != BattleSimulatorScript.GRID_KIND:
+	var gridKind := str(snapshot.get("gridKind", ""))
+	if gridKind not in BattleSimulatorScript.SUPPORTED_GRID_KINDS:
 		return "grid_kind_mismatch"
-	if str(snapshot.get("coordinateConvention", "")) != BattleSimulatorScript.COORDINATE_CONVENTION:
+	var embedded = snapshot.get("currentState", {})
+	if embedded is Dictionary and str(embedded.get("gridKind", "")) != gridKind:
+		return "grid_kind_mismatch"
+	if str(snapshot.get("coordinateConvention", "")) != \
+			BattleSimulatorScript.coordinateConventionFor(gridKind):
 		return "coordinate_convention_mismatch"
 	if str(snapshot.get("rulesetID", "")) != BattleSimulatorScript.RULESET_ID:
 		return "ruleset_mismatch"

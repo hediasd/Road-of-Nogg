@@ -10,11 +10,17 @@ const MAX_JSON_EXACT_INT := 9007199254740991
 const LARGE_INT_TAG := "__nogg_int64__"
 const HEX_GRID_KIND := "hex_flat"
 const HEX_COORDINATE_CONVENTION := "odd_q_offset"
+const SQUARE_GRID_KIND := "square"
+const SQUARE_COORDINATE_CONVENTION := "square_xy"
 const HEX_RULESET_ID := "hex_side_turn_v1"
 
 const MonsterFactoryScript = preload("res://content/MonsterFactory.gd")
 const BattleMapFactoryScript = preload("res://content/BattleMapFactory.gd")
 const BattlePartyScript = preload("res://content/BattleParty.gd")
+
+
+static func _coordinateConventionFor(gridKind: String) -> String:
+	return SQUARE_COORDINATE_CONVENTION if gridKind == SQUARE_GRID_KIND else HEX_COORDINATE_CONVENTION
 
 
 static func serialize(state: BattleState) -> Dictionary:
@@ -102,9 +108,10 @@ static func _serialize(state: BattleState, historyStart: int,
 	if not isHexSideState:
 		return _jsonSafe(data)
 	assert(state.battleMap != null, "Hex party state requires a battle map definition.")
-	assert(state.gridKind == HEX_GRID_KIND, "Hex party state has the wrong grid kind.")
-	assert(state.coordinateConvention == HEX_COORDINATE_CONVENTION,
-		"Hex party state has the wrong coordinate convention.")
+	assert(state.gridKind in [HEX_GRID_KIND, SQUARE_GRID_KIND],
+		"Party state has an unsupported grid kind.")
+	assert(state.coordinateConvention == _coordinateConventionFor(state.gridKind),
+		"Party state has the wrong coordinate convention for its grid kind.")
 	assert(state.rulesetID == HEX_RULESET_ID, "Hex party state has the wrong ruleset.")
 	data.merge({
 		"gridKind": state.gridKind,
@@ -158,9 +165,10 @@ static func deserialize(data: Dictionary) -> BattleState:
 	var sizeData: Dictionary = data.get("boardSize", {"x": 0, "y": 0})
 	var serializedSize := Vector2i(int(sizeData.get("x", 0)), int(sizeData.get("y", 0)))
 	if version >= FIRST_HEX_VERSION:
-		assert(str(data.get("gridKind", "")) == HEX_GRID_KIND,
-			"Unsupported grid kind; use the frozen square reference for square state files.")
-		assert(str(data.get("coordinateConvention", "")) == HEX_COORDINATE_CONVENTION,
+		assert(str(data.get("gridKind", "")) in [HEX_GRID_KIND, SQUARE_GRID_KIND],
+			"Unsupported grid kind.")
+		assert(str(data.get("coordinateConvention", "")) == \
+			_coordinateConventionFor(str(data.get("gridKind", ""))),
 			"Unsupported coordinate convention.")
 		assert(str(data.get("rulesetID", "")) == HEX_RULESET_ID, "Unsupported hex ruleset.")
 		var mapResult := BattleMapFactoryScript.fromDictionary(data.get("battleMap", {}))

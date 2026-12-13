@@ -11,8 +11,11 @@ const REPLAY_VERSION := 8
 const REPLAY_MIN_VERSION := 8
 const SQUARE_REPLAY_MAX_VERSION := 5
 const PARTY_ACTIVATION_REPLAY_VERSION := 6
-const GRID_KIND := "hex_flat"
+const GRID_KIND_HEX := "hex_flat"
+const GRID_KIND_SQUARE := "square"
+const SUPPORTED_GRID_KINDS := [GRID_KIND_HEX, GRID_KIND_SQUARE]
 const COORDINATE_CONVENTION := "odd_q_offset"
+const COORDINATE_CONVENTION_SQUARE := "square_xy"
 const RULESET_ID := "hex_side_turn_v1"
 
 const BattleInvariantsScript = preload("res://simulation/BattleInvariants.gd")
@@ -129,8 +132,9 @@ func configureHexState(
 	assert(newState != null and scenario != null, "Hex state and scenario are required.")
 	assert(not newState.parties.is_empty(), "Hex state must contain parties.")
 	state = newState
-	state.gridKind = GRID_KIND
-	state.coordinateConvention = COORDINATE_CONVENTION
+	state.gridKind = str(setupData.get("gridKind", GRID_KIND_HEX))
+	assert(state.gridKind in SUPPORTED_GRID_KINDS, "Unsupported grid kind: %s" % state.gridKind)
+	state.coordinateConvention = coordinateConventionFor(state.gridKind)
 	state.rulesetID = RULESET_ID
 	state.scenarioID = scenario.scenarioID
 	state.scenarioRevision = scenario.revision
@@ -1162,8 +1166,8 @@ func createReplaySnapshot() -> Dictionary:
 	return BattleStateSerializerScript.jsonSafe({
 		"success": true,
 		"version": REPLAY_VERSION,
-		"gridKind": GRID_KIND,
-		"coordinateConvention": COORDINATE_CONVENTION,
+		"gridKind": state.gridKind,
+		"coordinateConvention": state.coordinateConvention,
 		"rulesetID": RULESET_ID,
 		"scenarioID": state.scenarioID,
 		"scenarioRevision": state.scenarioRevision,
@@ -1220,10 +1224,23 @@ func restoreReplaySnapshot(snapshot: Dictionary) -> Dictionary:
 	return {"success": true}
 
 
+static func coordinateConventionFor(gridKind: String) -> String:
+	match gridKind:
+		GRID_KIND_HEX:
+			return COORDINATE_CONVENTION
+		GRID_KIND_SQUARE:
+			return COORDINATE_CONVENTION_SQUARE
+	return ""
+
+
 func _replayIdentityError(snapshot: Dictionary) -> String:
-	if str(snapshot.get("gridKind", "")) != GRID_KIND:
+	var gridKind := str(snapshot.get("gridKind", ""))
+	if gridKind not in SUPPORTED_GRID_KINDS:
 		return "grid_kind_mismatch"
-	if str(snapshot.get("coordinateConvention", "")) != COORDINATE_CONVENTION:
+	var embedded = snapshot.get("currentState", {})
+	if embedded is Dictionary and str(embedded.get("gridKind", "")) != gridKind:
+		return "grid_kind_mismatch"
+	if str(snapshot.get("coordinateConvention", "")) != coordinateConventionFor(gridKind):
 		return "coordinate_convention_mismatch"
 	if str(snapshot.get("rulesetID", "")) != RULESET_ID:
 		return "ruleset_mismatch"
