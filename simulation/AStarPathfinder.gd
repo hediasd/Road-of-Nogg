@@ -1,8 +1,8 @@
-## Pure, deterministic weighted A* over the shared flat-top hex lattice.
+## Pure, deterministic weighted A* over the battle lattice.
 
 class_name AStarPathfinder
 
-const HexGridScript = preload("res://simulation/HexGrid.gd")
+const GridLatticeScript = preload("res://simulation/GridLattice.gd")
 
 
 static func findPath(
@@ -14,7 +14,8 @@ static func findPath(
 		canPass: Callable = Callable(),
 		canStop: Callable = Callable(),
 		terminatesMovement: Callable = Callable(),
-		minimumTraversalCost: int = 1) -> Array[Vector2i]:
+		minimumTraversalCost: int = 1,
+		lattice: GridLattice = null) -> Array[Vector2i]:
 	## Returns a path excluding the start and including the destination.
 	##
 	## `canEnter(current, next)` controls edge entry. `canPass(cell)` controls
@@ -24,6 +25,7 @@ static func findPath(
 	## control-zone rules out of this graph implementation.
 	if fromPos == toPos or maxCost < 0:
 		return []
+	var grid := _latticeOrHex(lattice)
 
 	## The open set is a binary heap ordered by the same total key the previous
 	## repeated scan selected on: cheapest estimate, then cheapest cost so far,
@@ -38,7 +40,7 @@ static func findPath(
 	_pushOpen(openSet, {
 		"pos": fromPos,
 		"g": 0,
-		"f": HexGridScript.distance(fromPos, toPos) * maxi(0, minimumTraversalCost),
+		"f": grid.distance(fromPos, toPos) * maxi(0, minimumTraversalCost),
 		"sequence": sequence,
 	})
 
@@ -61,7 +63,7 @@ static func findPath(
 			if terminatesMovement.is_valid() and bool(terminatesMovement.call(currentPos)):
 				continue
 
-		for neighbor: Vector2i in HexGridScript.neighbours(currentPos):
+		for neighbor: Vector2i in grid.neighbours(currentPos):
 			if closedSet.has(neighbor) or not bool(canEnter.call(currentPos, neighbor)):
 				continue
 			var stepCost := 1
@@ -81,7 +83,7 @@ static func findPath(
 			_pushOpen(openSet, {
 				"pos": neighbor,
 				"g": tentativeCost,
-				"f": tentativeCost + HexGridScript.distance(neighbor, toPos) * maxi(0, minimumTraversalCost),
+				"f": tentativeCost + grid.distance(neighbor, toPos) * maxi(0, minimumTraversalCost),
 				"sequence": sequence,
 			})
 
@@ -167,3 +169,9 @@ static func _reconstructPath(cameFrom: Dictionary, current: Vector2i) -> Array[V
 	if not path.is_empty():
 		path.pop_front()
 	return path
+
+
+static func _latticeOrHex(lattice: GridLattice) -> GridLattice:
+	## Battle code always passes its state's lattice. Called without one, the
+	## answer is hex, the default grid, so headless fixtures keep their meaning.
+	return lattice if lattice != null else GridLatticeScript.forKind(GridLatticeScript.KIND_HEX)

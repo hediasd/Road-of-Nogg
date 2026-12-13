@@ -4,6 +4,7 @@
 class_name BattleState
 
 const BattleStateSerializerScript = preload("res://simulation/BattleStateSerializer.gd")
+const GridLatticeScript = preload("res://simulation/GridLattice.gd")
 
 var boardSize: Vector2i
 var board: Matrix                        # Monster ID layer (0 = empty)
@@ -46,7 +47,14 @@ var pendingPartyIDs: Array[int] = []
 var activationCount: int = 0
 var activationPhase: String = "idle"
 
-var gridKind: String = ""
+## The grid this battle is played on: "hex_flat" or "square". The map's own
+## `gridKind` says how it is authored; this says how it is played. Every
+## assignment re-selects `lattice()`, and an unknown kind fails loudly there.
+var gridKind: String = "":
+	set(value):
+		gridKind = value
+		_lattice = null if value.is_empty() else GridLatticeScript.forKind(value)
+var _lattice: GridLattice = null
 var coordinateConvention: String = ""
 var rulesetID: String = ""
 var scenarioID: String = ""
@@ -131,21 +139,21 @@ func setBattleMap(definition: BattleMapDefinition) -> void:
 
 
 func setTerrainState(pos: Vector2i, terrainCode: int) -> void:
-	assert(containsCell(pos), "Terrain change requires a valid hex cell.")
+	assert(containsCell(pos), "Terrain change requires a valid map cell.")
 	terrainBoard.set_at(terrainCode, pos)
 	markMutation()
 
 
 func setHeight(pos: Vector2i, height: int) -> void:
 	assert(containsCell(pos) and height >= 0 and height <= 8,
-		"Height change requires a valid hex cell and height 0-8.")
+		"Height change requires a valid map cell and height 0-8.")
 	heightBoard.set_at(height, pos)
 	markMutation()
 
 
 func setMovementCost(pos: Vector2i, cost: int) -> void:
 	assert(containsCell(pos) and cost >= 0,
-		"Movement-cost change requires a valid hex cell and nonnegative cost.")
+		"Movement-cost change requires a valid map cell and nonnegative cost.")
 	movementCostBoard.set_at(cost, pos)
 	markMutation()
 
@@ -372,6 +380,16 @@ func assertValidOccupancy() -> void:
 
 
 # --- Board queries ---
+
+## The geometry of `gridKind`. Simulation and AI ask this, never a grid's
+## statics, for neighbours, distance, discs and shapes. A state whose grid kind
+## is not assigned yet (a bare test board, a simulator before setup) reads as
+## hex, the default everywhere.
+func lattice() -> GridLattice:
+	if _lattice == null:
+		return GridLatticeScript.forKind(GridLatticeScript.KIND_HEX)
+	return _lattice
+
 
 func withinBounds(pos: Vector2i) -> bool:
 	return pos.x >= 0 and pos.x < boardSize.x and pos.y >= 0 and pos.y < boardSize.y

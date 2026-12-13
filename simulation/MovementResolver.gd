@@ -1,9 +1,9 @@
-## Authoritative weighted hex movement validation and projected queries.
+## Authoritative weighted movement validation and projected queries, on the
+## lattice of the state being moved on.
 
 class_name MovementResolver
 
 const AStarPathfinderScript = preload("res://simulation/AStarPathfinder.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 const HexReachabilityScript = preload("res://simulation/HexReachability.gd")
 
 var state: BattleState
@@ -32,7 +32,8 @@ func getReachability(monsterID: int) -> Dictionary:
 		_canPassBound.bind(monsterID),
 		_canStopBound.bind(monsterID),
 		_traversalCost,
-		_terminatesMovementBound.bind(monsterID)
+		_terminatesMovementBound.bind(monsterID),
+		state.lattice()
 	)
 
 
@@ -53,7 +54,8 @@ func findPath(fromPos: Vector2i, toPos: Vector2i, maxCost: int = 100) -> Array:
 		_canPassPath.bind(monster.uniqueID, toPos),
 		_canStopPath.bind(monster.uniqueID, toPos),
 		_terminatesMovementBound.bind(monster.uniqueID),
-		_minimumTraversalCost()
+		_minimumTraversalCost(),
+		state.lattice()
 	)
 
 
@@ -75,6 +77,7 @@ func validateMovePath(monsterID: int, path: Array) -> Dictionary:
 	if path.is_empty():
 		return {"success": true, "destination": previous, "cost": 0}
 
+	var lattice := state.lattice()
 	var visited: Dictionary = {previous: true}
 	var totalCost := 0
 	var previousTerminated := false
@@ -89,7 +92,7 @@ func validateMovePath(monsterID: int, path: Array) -> Dictionary:
 			return {"success": false, "reason": "path_loop"}
 		if not state.containsCell(step):
 			return {"success": false, "reason": "path_out_of_bounds"}
-		if not HexGridScript.neighbours(previous).has(step):
+		if not lattice.isAdjacent(previous, step):
 			return {"success": false, "reason": "non_contiguous_path"}
 		if not _canEnterTerrain(monsterID, previous, step):
 			return {"success": false, "reason": _terrainFailureReason(monsterID, previous, step)}
@@ -143,7 +146,7 @@ func _canEnterTerrain(monsterID: int, fromPos: Vector2i, toPos: Vector2i) -> boo
 		return false
 	if not state.containsCell(fromPos) or not state.containsCell(toPos):
 		return false
-	if not HexGridScript.neighbours(fromPos).has(toPos):
+	if not state.lattice().isAdjacent(fromPos, toPos):
 		return false
 	if not state.isWalkable(toPos):
 		return false
@@ -179,14 +182,14 @@ func _terminatesMovement(monsterID: int, cell: Vector2i) -> bool:
 	var monster = state.getMonster(monsterID)
 	if monster == null:
 		return true
-	for neighbor: Vector2i in HexGridScript.neighbours(cell):
+	for neighbor: Vector2i in state.lattice().neighbours(cell):
 		var other = state.getMonsterAt(neighbor)
 		if other != null and other.is_alive() and other.team != monster.team:
 			return true
 	return false
 
 
-## A lower bound on any single step, used only to scale the A* hex-distance
+## A lower bound on any single step, used only to scale the A* lattice-distance
 ## heuristic. Understating it is always safe: every traversal cost is a positive
 ## integer, so a bound of one stays admissible on any board. Overstating it is
 ## not, so terrain that becomes cheaper than the recorded minimum must advance

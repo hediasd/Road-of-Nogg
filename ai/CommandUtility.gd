@@ -26,7 +26,6 @@ extends RefCounted
 
 const BandScript = preload("res://ai/EngagementBand.gd")
 const DangerScript = preload("res://ai/DangerQuery.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 
 ## Terminal tiers. Far apart so no accumulation of ordinary value can climb one.
 const WIN_BATTLE := 1_000_000

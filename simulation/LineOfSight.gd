@@ -1,50 +1,53 @@
-## Symmetric conservative supercover line of sight for flat-top hex cells.
+## Symmetric conservative supercover line of sight over the battle lattice.
+##
+## The lattice describes each cell as a convex polygon (its centre, edge normals
+## and apothem); this class clips the centre-to-centre segment against those
+## polygons and owns nothing about any one grid's shape.
 
 class_name LineOfSight
 
-const HexGridScript = preload("res://simulation/HexGrid.gd")
-const SQRT_THREE := 1.7320508075688772
-const HEX_APOTHEM := SQRT_THREE * 0.5
+const GridLatticeScript = preload("res://simulation/GridLattice.gd")
 const EPSILON := 0.000001
-const HEX_NORMALS: Array[Vector2] = [
-	Vector2(0.0, 1.0),
-	Vector2(SQRT_THREE * 0.5, 0.5),
-	Vector2(SQRT_THREE * 0.5, -0.5),
-	Vector2(0.0, -1.0),
-	Vector2(-SQRT_THREE * 0.5, -0.5),
-	Vector2(-SQRT_THREE * 0.5, 0.5),
-]
 
 
-## Pure geometry, keyed by axial displacement and source column parity. Nothing
-## about occupancy, height or board contents may enter this dictionary: those
-## are asked per query by the caller's blocker callable. Retention is bounded;
-## the whole table is dropped rather than evicted one entry at a time, because
-## every entry is equally cheap to rebuild.
+## Pure geometry, keyed by lattice kind and then by the lattice's ray template
+## key. Nothing about occupancy, height or board contents may enter this
+## dictionary: those are asked per query by the caller's blocker callable.
+## Retention is bounded across every lattice together; the whole table is
+## dropped rather than evicted one entry at a time, because every entry is
+## equally cheap to rebuild.
 const MAX_RAY_TEMPLATES := 4096
 static var _rayTemplates: Dictionary = {}
 
 
 ## Diagnostics for the cost probe. Not an input to any gameplay decision.
 static func rayTemplateStats() -> Dictionary:
-	return {"templates": _rayTemplates.size(), "capacity": MAX_RAY_TEMPLATES}
+	return {"templates": _templateCount(), "capacity": MAX_RAY_TEMPLATES}
 
 
 static func clearRayTemplates() -> void:
 	_rayTemplates.clear()
 
 
-static func supercoverCells(fromPos: Vector2i, toPos: Vector2i) -> Array[Vector2i]:
-	## Every cell whose closed hex touches the centre-to-centre segment. Source
-	## and target are included in this geometry query; visibility checks skip them.
+static func supercoverCells(
+		fromPos: Vector2i,
+		toPos: Vector2i,
+		lattice: GridLattice = null) -> Array[Vector2i]:
+	## Every cell whose closed polygon touches the centre-to-centre segment.
+	## Source and target are included in this geometry query; visibility checks
+	## skip them.
 	var result: Array[Vector2i] = []
-	for entry: Dictionary in _supercoverEntries(fromPos, toPos):
+	for entry: Dictionary in _supercoverEntries(fromPos, toPos, lattice):
 		result.append(entry["cell"])
 	return result
 
 
-static func hasLoS(fromPos: Vector2i, toPos: Vector2i, isBlocker: Callable) -> bool:
-	for entry: Dictionary in _supercoverEntries(fromPos, toPos):
+static func hasLoS(
+		fromPos: Vector2i,
+		toPos: Vector2i,
+		isBlocker: Callable,
+		lattice: GridLattice = null) -> bool:
+	for entry: Dictionary in _supercoverEntries(fromPos, toPos, lattice):
 		var cell: Vector2i = entry["cell"]
 		if cell == fromPos or cell == toPos:
 			continue
@@ -59,11 +62,12 @@ static func hasHeightAwareLoS(
 		sourceEyeHeight: float,
 		targetEyeHeight: float,
 		getBlockerTop: Callable,
-		epsilon: float = 0.001) -> bool:
+		epsilon: float = 0.001,
+		lattice: GridLattice = null) -> bool:
 	## A touched cell blocks when its top rises above the ray anywhere in the
-	## segment interval inside that cell. Interpolation uses actual hex-centre
+	## segment interval inside that cell. Interpolation uses actual cell-centre
 	## geometry and the clipped entry/exit points, not offset-vector lengths.
-	for entry: Dictionary in _supercoverEntries(fromPos, toPos):
+	for entry: Dictionary in _supercoverEntries(fromPos, toPos, lattice):
 		var cell: Vector2i = entry["cell"]
 		if cell == fromPos or cell == toPos:
 			continue
@@ -75,26 +79,29 @@ static func hasHeightAwareLoS(
 	return true
 
 
-static func _supercoverEntries(fromPos: Vector2i, toPos: Vector2i) -> Array[Dictionary]:
-	## Cell centres are an affine image of axial coordinates, so the touched set,
-	## its entry/exit parameters and its order depend only on the axial
-	## displacement and on the source column's parity -- parity alone decides how
-	## an axial offset lands in storage rows, and the order tie-break reads those
-	## rows. Building the answer once per displacement and translating it also
+static func _supercoverEntries(
+		fromPos: Vector2i,
+		toPos: Vector2i,
+		lattice: GridLattice) -> Array[Dictionary]:
+	## Cell centres are an affine image of lattice coordinates, so the touched
+	## set, its entry/exit parameters and its order depend only on what the
+	## lattice's template key records (for hex: axial displacement and source
+	## column parity). Building the answer once per key and translating it also
 	## makes the query exactly translation-invariant, which computing centres at
 	## absolute coordinates only approximated.
 	if fromPos == toPos:
 		return [{"cell": fromPos, "enter_t": 0.0, "exit_t": 1.0}]
-	var fromAxial := HexGridScript.offsetToAxial(fromPos)
-	var toAxial := HexGridScript.offsetToAxial(toPos)
-	var key := Vector3i(
-		toAxial.x - fromAxial.x, toAxial.y - fromAxial.y, fromPos.x & 1)
-	var template: Array = _rayTemplates.get(key, [])
+	var grid := lattice if lattice != null else GridLatticeScript.forKind(GridLatticeScript.KIND_HEX)
+	var key := grid.rayTemplateKey(fromPos, toPos)
+	var templates: Dictionary = _rayTemplates.get(grid.kind(), {})
+	var template: Array = templates.get(key, [])
 	if template.is_empty():
-		template = _buildRayTemplate(key)
-		if _rayTemplates.size() >= MAX_RAY_TEMPLATES:
+		template = _buildRayTemplate(grid, key)
+		if _templateCount() >= MAX_RAY_TEMPLATES:
 			_rayTemplates.clear()
-		_rayTemplates[key] = template
+			templates = {}
+		templates[key] = template
+		_rayTemplates[grid.kind()] = templates
 	var entries: Array[Dictionary] = []
 	for entry: Dictionary in template:
 		entries.append({
@@ -105,17 +112,25 @@ static func _supercoverEntries(fromPos: Vector2i, toPos: Vector2i) -> Array[Dict
 	return entries
 
 
-static func _buildRayTemplate(key: Vector3i) -> Array:
-	var origin := Vector2i(key.z, 0)
-	var originAxial := HexGridScript.offsetToAxial(origin)
-	var target := HexGridScript.axialToOffset(
-		originAxial + Vector2i(key.x, key.y))
-	var start := _cellCenter(origin)
-	var finish := _cellCenter(target)
+static func _templateCount() -> int:
+	var count := 0
+	for templates: Dictionary in _rayTemplates.values():
+		count += templates.size()
+	return count
+
+
+static func _buildRayTemplate(grid: GridLattice, key: Vector3i) -> Array:
+	var ends := grid.rayTemplateEnds(key)
+	var origin := ends[0]
+	var target := ends[1]
+	var start := grid.cellCenter(origin)
+	var finish := grid.cellCenter(target)
+	var normals := grid.cellNormals()
+	var apothem := grid.cellApothem()
 	var entries: Array[Dictionary] = []
-	var candidateRadius := HexGridScript.distance(origin, target) + 1
-	for cell: Vector2i in HexGridScript.disc(origin, candidateRadius):
-		var interval := _segmentHexInterval(start, finish, _cellCenter(cell))
+	var candidateRadius := grid.distance(origin, target) + 1
+	for cell: Vector2i in grid.disc(origin, candidateRadius):
+		var interval := _segmentCellInterval(start, finish, grid.cellCenter(cell), normals, apothem)
 		if interval.x < 0.0:
 			continue
 		entries.append({
@@ -141,18 +156,20 @@ static func _buildRayTemplate(key: Vector3i) -> Array:
 	return template
 
 
-static func _cellCenter(cell: Vector2i) -> Vector2:
-	var axial := HexGridScript.offsetToAxial(cell)
-	return Vector2(1.5 * float(axial.x), SQRT_THREE * (float(axial.y) + float(axial.x) * 0.5))
-
-
-static func _segmentHexInterval(start: Vector2, finish: Vector2, center: Vector2) -> Vector2:
+## The parameter interval of the segment inside the closed convex cell centred
+## on `center`, or (-1, -1) when it misses the cell.
+static func _segmentCellInterval(
+		start: Vector2,
+		finish: Vector2,
+		center: Vector2,
+		normals: Array[Vector2],
+		apothem: float) -> Vector2:
 	var delta := finish - start
 	var relativeStart := start - center
 	var enter := 0.0
 	var exit := 1.0
-	for normal: Vector2 in HEX_NORMALS:
-		var numerator := HEX_APOTHEM + EPSILON - normal.dot(relativeStart)
+	for normal: Vector2 in normals:
+		var numerator := apothem + EPSILON - normal.dot(relativeStart)
 		var denominator := normal.dot(delta)
 		if absf(denominator) <= EPSILON:
 			if numerator < 0.0:

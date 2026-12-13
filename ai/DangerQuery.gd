@@ -32,7 +32,6 @@ class_name DangerQuery
 extends RefCounted
 
 const AssessmentScript = preload("res://ai/DangerAssessment.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 
 ## Named blind spots. A caller that wants to know what a number does not cover
 ## reads these off the assessment rather than out of this comment.

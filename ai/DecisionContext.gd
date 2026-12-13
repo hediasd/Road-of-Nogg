@@ -20,7 +20,6 @@ class_name DecisionContext
 extends RefCounted
 
 const StateRevisionScript = preload("res://ai/StateRevision.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 
 var _simulator
 var _state: BattleState
@@ -185,8 +184,9 @@ func strikeReach(monsterID: int) -> Dictionary:
 	var origin: Vector2i = _state.getMonsterPosition(monsterID)
 
 	var melee: Dictionary = reach["melee"]
+	var lattice := _state.lattice()
 	for destination: Vector2i in reachability(monsterID)["destinations"]:
-		for neighbour: Vector2i in HexGridScript.neighbours(destination):
+		for neighbour: Vector2i in lattice.neighbours(destination):
 			if melee.has(neighbour):
 				continue
 			if not _resolver.canBasicAttackPositionFrom(monsterID, destination, neighbour):
@@ -225,8 +225,9 @@ func strikeReach(monsterID: int) -> Dictionary:
 
 func nearestEnemyDistance(actorID: int, from: Vector2i) -> int:
 	var nearest := 999
+	var lattice := _state.lattice()
 	for position: Vector2i in enemyPositions(actorID):
-		nearest = mini(nearest, HexGridScript.distance(from, position))
+		nearest = mini(nearest, lattice.distance(from, position))
 	return 0 if nearest == 999 else nearest
 
 

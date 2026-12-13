@@ -4,7 +4,6 @@ class_name BattleCommandEvaluator
 extends RefCounted
 
 const StatusEffectReferencesScript = preload("res://content/StatusEffectReferences.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 
 var state: BattleState
 var movementResolver: MovementResolver
@@ -294,6 +293,7 @@ func _statusSeverity(statusName: String) -> int:
 
 func _nearestEnemyDistance(fromPos: Vector2i, enemyPositions: Array[Vector2i]) -> int:
 	var result = 999
+	var lattice := state.lattice()
 	for enemyPos in enemyPositions:
-		result = mini(result, HexGridScript.distance(fromPos, enemyPos))
+		result = mini(result, lattice.distance(fromPos, enemyPos))
 	return 0 if result == 999 else result

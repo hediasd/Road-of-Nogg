@@ -90,6 +90,29 @@ Examples make the scheduling edge cases explicit:
   cell edge or vertex includes every touched intervening cell, producing a
   conservative deterministic result rather than an angle-dependent gap.
 
+### Square grid option
+
+The same battle can be played on a square grid instead of hex: the same side
+turns, commanders, withdrawal, HUD and AI, on the same map cells, heights and
+terrain, read as square cells. Maps stay authored as hex; square reads their
+stored cells column by column and row by row. Embedded road and world-map
+battles stay hex.
+
+- A cell has four neighbours, orthogonal only. Distance is `|dx| + |dy|`.
+- Height, JUMP and terrain costs are unchanged. Entering a cell orthogonally
+  adjacent to a living hostile ends movement. Melee needs orthogonal adjacency
+  and keeps the height limit.
+- Range uses square distance. A circle of radius r is the diamond of cells at
+  most r steps away, and a minimum range cuts a ring from it as on hex. A cross
+  is the centre plus four orthogonal rays. A line follows the orthogonal
+  direction nearest the aimed cell (horizontal on an exact diagonal) and
+  excludes the caster. Self-centred and passive radial effects use the same
+  diamond.
+- Line of sight is the same symmetric conservative supercover over square
+  cells. A ray through a corner includes every cell meeting at that corner;
+  source and target are excluded.
+- Deployment cells come from the scenario unchanged.
+
 ### Presentation and deferred systems
 
 The battlefield keeps the retro 2.5D direction with an oblique view over a

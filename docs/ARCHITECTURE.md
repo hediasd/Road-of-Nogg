@@ -116,6 +116,28 @@ editor's established API and dimensions while allowing battle simulation, AI,
 and future nonvisual tools to depend on the lattice without importing editor
 code.
 
+The battle does not call `HexGrid` for its geometry. It asks the lattice of the
+state it is working on: `BattleState.lattice()` returns the `GridLattice`
+(`simulation/GridLattice.gd`) for `BattleState.gridKind`, `"hex_flat"` or
+`"square"`, and follows every reassignment of `gridKind`. An unassigned kind
+reads as hex. `GridLattice.forKind()` hands out one shared, stateless instance
+per kind and fails loudly on an unknown one. `HexLattice` delegates neighbours,
+distance and discs to `HexGrid` and holds the hex direction, line-walk and
+cell-polygon geometry that spell shapes and line of sight need; `SquareLattice`
+reads the same stored cells as a four-neighbour square grid. Both use the map's
+storage coordinates, so a map is authored once (as hex) and played either way.
+
+The lattice lives on the state, not on the simulator or the map, because the
+state is what every resolver, AI query, forecast fork and restored replay
+already carries, and the played grid is a property of the battle rather than of
+how its map was authored. The static spatial algorithms (`AStarPathfinder`,
+`HexReachability`, `BFSFloodFill`, `ShapeCaster`, `LineOfSight`) take the
+lattice as a trailing parameter; resolvers fetch it once per query and the hot
+loops call it on a local, so no lookup or extra allocation enters the inner
+loop. Called without a lattice, those statics answer for hex, which keeps
+headless fixtures and the VFX debug world unchanged; battle code always passes
+the state's lattice.
+
 ### Hex battle map and scenario boundary
 
 `BattleMapDefinition` is the headless tactical map contract. Its rectangular

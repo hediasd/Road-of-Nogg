@@ -48,7 +48,6 @@ func forDeliberation() -> CombatResolver:
 
 const LineOfSight = preload("res://simulation/LineOfSight.gd")
 const ShapeCaster = preload("res://simulation/ShapeCaster.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 const SpellEffectResolverScript = preload("res://simulation/SpellEffectResolver.gd")
 const DirectDamageRulesScript = preload("res://simulation/DirectDamageRules.gd")
 
@@ -67,7 +66,7 @@ func getBasicAttackTargetPositionsFrom(monsterID: int, fromPos: Vector2i) -> Arr
 	if mon == null or not mon.is_alive():
 		return []
 	var positions: Array = []
-	for targetPos: Vector2i in HexGridScript.neighbours(fromPos):
+	for targetPos: Vector2i in state.lattice().neighbours(fromPos):
 		if canBasicAttackPositionFrom(monsterID, fromPos, targetPos):
 			positions.append(targetPos)
 	return positions
@@ -212,11 +211,12 @@ func getSpellTargetPositionsFrom(
 	if spell.targetType == "self":
 		return [fromPos]
 
-	## Enumerate the complete hex range in stable row-major order before target
-	## filters, including cells offset beyond a square-style bounding box.
+	## Enumerate the lattice's complete range disc in stable row-major order
+	## before target filters; the disc, not a bounding box, is the range.
+	var lattice := state.lattice()
 	var positions: Array = []
-	for targetPos: Vector2i in HexGridScript.disc(fromPos, spell.range):
-		if HexGridScript.distance(fromPos, targetPos) < spell.min_range:
+	for targetPos: Vector2i in lattice.disc(fromPos, spell.range):
+		if lattice.distance(fromPos, targetPos) < spell.min_range:
 			continue
 		if _canSpellTargetPositionResolved(
 				mon,
@@ -285,7 +285,9 @@ func _computeLoS(casterID: int, fromPos: Vector2i, toPos: Vector2i, targetID: in
 			var occupantID = getProjectedOccupantID(casterID, fromPos, p)
 			if occupantID != 0 and occupantID != casterID and occupantID != targetID:
 				blockerTop = maxf(blockerTop, float(state.getHeight(p)) + 2.0)
-			return blockerTop
+			return blockerTop,
+		0.001,
+		state.lattice()
 	)
 
 func getProjectedOccupantID(
@@ -310,7 +312,7 @@ func canBasicAttackPositionFrom(
 	var attacker = state.getMonster(monsterID)
 	if attacker == null or not attacker.is_alive() or not state.containsCell(targetPos):
 		return false
-	if HexGridScript.distance(fromPos, targetPos) != 1:
+	if state.lattice().distance(fromPos, targetPos) != 1:
 		return false
 	if state.getHeightDifference(fromPos, targetPos) > 1:
 		return false
@@ -373,7 +375,7 @@ func _canSpellReachPositionResolved(
 		return false
 	if spell.targetType == "self":
 		return targetPos == fromPos
-	var distance := HexGridScript.distance(fromPos, targetPos)
+	var distance := state.lattice().distance(fromPos, targetPos)
 	if distance < spell.min_range or distance > spell.range:
 		return false
 	if state.getHeightDifference(fromPos, targetPos) > spell.max_height_delta:
@@ -472,10 +474,11 @@ func _spellAffectedPositions(
 		affectedTiles = [centerPos]
 	else:
 		var radius := _resolvedSpellRadius(spell)
+		var lattice := state.lattice()
 		match spell.area_shape:
-			"circle": affectedTiles = ShapeCaster.getCircle(centerPos, radius)
-			"cross": affectedTiles = ShapeCaster.getCross(centerPos, radius)
-			"line": affectedTiles = ShapeCaster.getLine(fromPos, centerPos, radius)
+			"circle": affectedTiles = ShapeCaster.getCircle(centerPos, radius, lattice)
+			"cross": affectedTiles = ShapeCaster.getCross(centerPos, radius, lattice)
+			"line": affectedTiles = ShapeCaster.getLine(fromPos, centerPos, radius, lattice)
 			_: affectedTiles = []
 	return affectedTiles.filter(func(pos: Vector2i) -> bool: return state.containsCell(pos))
 

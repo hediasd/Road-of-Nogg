@@ -1,17 +1,19 @@
-## Pure BFS flood-fill for uniform-cost movement on the shared hex lattice.
+## Pure BFS flood-fill for uniform-cost movement on the battle lattice.
 ## Weighted battle movement uses HexReachability; this remains the deliberately
 ## narrow uniform-edge primitive.
 
 class_name BFSFloodFill
 
-const HexGridScript = preload("res://simulation/HexGrid.gd")
+const GridLatticeScript = preload("res://simulation/GridLattice.gd")
 
 
 static func getReachable(
 		startPos: Vector2i,
 		maxRange: int,
 		isPassable: Callable,
-		excludeStart: bool = true) -> Array[Vector2i]:
+		excludeStart: bool = true,
+		lattice: GridLattice = null) -> Array[Vector2i]:
+	var grid := _latticeOrHex(lattice)
 	var costMap: Dictionary = {startPos: 0}
 	var frontier: Array[Vector2i] = [startPos]
 	var reachable: Array[Vector2i] = []
@@ -23,7 +25,7 @@ static func getReachable(
 			reachable.append(current)
 		if currentCost >= maxRange:
 			continue
-		for neighbor: Vector2i in HexGridScript.neighbours(current):
+		for neighbor: Vector2i in grid.neighbours(current):
 			var newCost := currentCost + 1
 			if not bool(isPassable.call(current, neighbor)):
 				continue
@@ -32,3 +34,9 @@ static func getReachable(
 			costMap[neighbor] = newCost
 			frontier.append(neighbor)
 	return reachable
+
+
+static func _latticeOrHex(lattice: GridLattice) -> GridLattice:
+	## Battle code always passes its state's lattice. Called without one, the
+	## answer is hex, the default grid, so headless fixtures keep their meaning.
+	return lattice if lattice != null else GridLatticeScript.forKind(GridLatticeScript.KIND_HEX)

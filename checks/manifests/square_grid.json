@@ -1,0 +1,5 @@
+{
+	"probes": [
+		{"script": "res://checks/battle/probe_lattice.gd", "marker": "GRID_LATTICE_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}

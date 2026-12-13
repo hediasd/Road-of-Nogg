@@ -66,10 +66,10 @@ static func preferredBand(state: BattleState, monsterID: int) -> Dictionary:
 
 
 ## What standing `distance` from the nearest enemy is worth per turn. Inside the
-## band it is the band's full value; outside, it falls by one step per hex of
+## band it is the band's full value; outside, it falls by one step per cell of
 ## error and **is not clamped at zero**.
 ##
-## The clamp was the whole problem. With it, everywhere past a few hexes scored
+## The clamp was the whole problem. With it, everywhere past a few cells scored
 ## the same nothing, so a unit that started far from the fight saw a flat
 ## landscape, found no reason to prefer one tile over another, and swung at
 ## empty air instead of walking in. Letting the value go negative keeps a

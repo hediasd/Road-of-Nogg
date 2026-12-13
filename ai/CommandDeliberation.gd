@@ -32,7 +32,6 @@ extends RefCounted
 
 const ThreatMapScript = preload("res://simulation/ThreatMap.gd")
 const StateRevisionScript = preload("res://ai/StateRevision.gd")
-const HexGridScript = preload("res://simulation/HexGrid.gd")
 
 const MAX_SIDE_DESTINATIONS := 10
 
@@ -324,8 +323,9 @@ func _limitSideDestinations() -> void:
 
 func _nearestEnemyDistance(position: Vector2i) -> int:
 	var result := 999
+	var lattice := _state.lattice()
 	for enemyPosition: Vector2i in _enemyPositions:
-		result = mini(result, HexGridScript.distance(position, enemyPosition))
+		result = mini(result, lattice.distance(position, enemyPosition))
 	return result
 
 
