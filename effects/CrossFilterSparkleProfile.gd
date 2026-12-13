@@ -14,6 +14,11 @@
 ## chunky pixels and all. The user ruled this on 2026-12-12, after approving
 ## the previews, in place of a separate thin-line native sheet.
 ##
+## The sheet is composited as the preview was: its bytes are added to the
+## finished picture's sRGB bytes and clipped at 255. That is why the stars are
+## drawn on the viewport's 2D canvas rather than in the 3D pass, which adds in
+## linear light and leaves dim rays darker than the preview.
+##
 ## The first version computed a soft core, rays and a colour ramp per fragment
 ## from a 1994 TV cel studied on 2026-11-19; it survives in git history.
 ##

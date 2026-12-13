@@ -9,6 +9,12 @@
 ## `_elapsedTime`, and the shader receives it floored to the profile's frame
 ## rate, so seeks are exact and the held-drawing look survives scrubbing.
 ##
+## The MultiMesh is drawn in 2D, on the canvas of the viewport the effect lives
+## in, above the rendered 3D world: 2D additive blending sums sRGB bytes and
+## clips, which is how the approved preview composited the sheet onto the
+## scene. The shader projects the 3D placement itself, with the viewport's
+## camera matrices pushed just before every frame is drawn.
+##
 ## Body-bound: it surrounds every cast-context target (up to
 ## `Profile.MAX_BODIES`), or the effect's own position with the standard body
 ## box when there is none. The element colour the factory receives is ignored
@@ -21,12 +27,12 @@ const Profile = preload("res://effects/CrossFilterSparkleProfile.gd")
 const SparkleShader = preload("res://assets/shaders/cross_filter_sparkle.gdshader")
 
 const LAYER_SPARKLES := "sparkles"
-## Generous fixed bounds: the shader places every quad, so the CPU never knows
-## where they are. Wide enough for a spread of targets across the board.
-const _RENDER_AABB := AABB(Vector3(-40.0, -8.0, -40.0), Vector3(80.0, 24.0, 80.0))
+## Culling bounds in canvas pixels: the shader places every quad, so the CPU
+## never knows where they are. Covers any viewport.
+const _CULL_AABB := AABB(Vector3(-100000.0, -100000.0, -1.0), Vector3(200000.0, 200000.0, 2.0))
 
 var _context: VfxCastContext = null
-var _instance: MultiMeshInstance3D
+var _instance: MultiMeshInstance2D
 var _multimesh: MultiMesh
 var _material: ShaderMaterial
 var _sheet: Texture2D
@@ -177,6 +183,7 @@ func dispose() -> void:
 	_disposed = true
 	_playing = false
 	set_process(false)
+	_disconnectCameraFeed()
 	if is_queued_for_deletion():
 		return
 	if is_inside_tree() or get_parent() != null:
@@ -227,31 +234,31 @@ func _build() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	_multimesh = MultiMesh.new()
-	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_multimesh.transform_format = MultiMesh.TRANSFORM_2D
 	_multimesh.mesh = quad
 	_multimesh.instance_count = count
 	for index in count:
-		_multimesh.set_instance_transform(index, Transform3D.IDENTITY)
+		_multimesh.set_instance_transform_2d(index, Transform2D.IDENTITY)
+	_multimesh.custom_aabb = _CULL_AABB
 
 	_material = ShaderMaterial.new()
 	_material.shader = SparkleShader
-	_instance = MultiMeshInstance3D.new()
+	# A CanvasItem under a Node3D draws on its viewport's own canvas, above the
+	# 3D world, at the canvas origin; the shader writes canvas pixels.
+	_instance = MultiMeshInstance2D.new()
 	_instance.name = "Sparkles"
 	_instance.multimesh = _multimesh
-	_instance.material_override = _material
-	_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_instance.custom_aabb = _RENDER_AABB
+	_instance.material = _material
 	add_child(_instance)
-	# The quads are placed in world space by the shader; keep the node itself
-	# at the origin so the custom AABB covers the board wherever the cast lands.
-	_instance.top_level = true
-	_instance.global_transform = Transform3D.IDENTITY
 
 	assert(1 + get_child_count() <= Profile.MAX_EFFECT_NODES,
 			"Cross-filter sparkles exceeded MAX_EFFECT_NODES.")
 	_applyUniforms()
 	_applyBodies()
 	_material.set_shader_parameter("layer_visible", _layerVisible)
+	_applyCamera()
+	if not RenderingServer.frame_pre_draw.is_connected(_applyCamera):
+		RenderingServer.frame_pre_draw.connect(_applyCamera)
 
 
 func _applyUniforms() -> void:
@@ -341,6 +348,38 @@ func _applyBodies() -> void:
 	_material.set_shader_parameter("body_count", count)
 	_material.set_shader_parameter("body_centers", centres)
 	_material.set_shader_parameter("body_halves", halves)
+
+
+## Pushes this viewport's camera to the shader right before each frame is
+## drawn, so the projected stars never lag a camera move by a frame.
+func _applyCamera() -> void:
+	if _material == null or _disposed or not is_inside_tree():
+		return
+	var viewport := get_viewport()
+	var camera: Camera3D = viewport.get_camera_3d() if viewport != null else null
+	_material.set_shader_parameter("has_camera", camera != null)
+	if camera == null:
+		return
+	var cameraTransform := camera.global_transform
+	_material.set_shader_parameter("camera_matrix", Projection(cameraTransform))
+	_material.set_shader_parameter("view_matrix", Projection(cameraTransform.affine_inverse()))
+	_material.set_shader_parameter("projection_matrix", camera.get_camera_projection())
+	_material.set_shader_parameter("viewport_size", viewport.get_visible_rect().size)
+
+
+func _disconnectCameraFeed() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_applyCamera):
+		RenderingServer.frame_pre_draw.disconnect(_applyCamera)
+
+
+func _exit_tree() -> void:
+	_disconnectCameraFeed()
+
+
+func _enter_tree() -> void:
+	if _material != null and not _disposed \
+			and not RenderingServer.frame_pre_draw.is_connected(_applyCamera):
+		RenderingServer.frame_pre_draw.connect(_applyCamera)
 
 
 static func _halvesOf(bounds: AABB) -> Vector2:

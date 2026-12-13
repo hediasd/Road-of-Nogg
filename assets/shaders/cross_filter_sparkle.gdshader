@@ -1,6 +1,5 @@
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled,
-		cull_disabled, skip_vertex_transform, fog_disabled, shadows_disabled;
+shader_type canvas_item;
+render_mode unshaded, blend_add, skip_vertex_transform;
 
 // Cross-filter sparkle aura, owned by CrossFilterSparkleEffect.
 //
@@ -13,14 +12,22 @@ render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled,
 // Stars are never computed here: each lit slot picks one tile of the sheet
 // (column from its brightness, row drawn once per sparkle) and copies it to
 // the screen texel for texel. The texels sit on a virtual pixel grid
-// design_height rows tall laid over the viewport, so the quad is written
-// straight to clip space through POSITION: its corners land on that grid's
-// lines and the fragment reads the texel under it with texelFetch. No
-// filtering, no blending inside a tile.
+// design_height rows tall laid over the viewport: the quad's corners land on
+// that grid's lines and the fragment reads the texel under it with
+// texelFetch. No filtering, no blending inside a tile.
+//
+// This is a canvas_item shader drawn on the 3D viewport's own canvas, above
+// the rendered world, so that blend_add sums the sheet's bytes with the
+// finished picture's sRGB bytes and clips at 255, exactly as the approved
+// preview composited. A spatial shader adds in linear light instead, and its
+// screen texture lacks the canvas background (the sky), so it cannot do the
+// byte-wise sum there. The 3D placement is projected here with the camera
+// matrices the effect pushes before every frame is drawn.
 //
 // Every number comes from CrossFilterSparkleProfile through a uniform.
 
-uniform sampler2D sheet : source_color, filter_nearest, repeat_disable;
+// Raw sheet bytes; the 2D canvas works in sRGB bytes, as the preview did.
+uniform sampler2D sheet : filter_nearest, repeat_disable;
 uniform int tile_size = 20;
 uniform int tile_centre = 10;
 uniform int sheet_columns = 7;
@@ -68,6 +75,14 @@ uniform vec2 body_halves[8];
 
 uniform bool layer_visible = true;
 
+// The 3D camera of the viewport this canvas belongs to, and that viewport's
+// size in pixels.
+uniform mat4 view_matrix;
+uniform mat4 projection_matrix;
+uniform mat4 camera_matrix;
+uniform vec2 viewport_size = vec2(1152.0, 648.0);
+uniform bool has_camera = false;
+
 // Texel coordinate inside the tile, 0..tile_size, x right and y down.
 varying vec2 v_local;
 // The tile's top-left texel in the sheet.
@@ -100,7 +115,7 @@ void vertex() {
 	uint slot = uint(INSTANCE_ID);
 	float t = playback_time;
 
-	if (layer_visible && body < min(body_count, 8)) {
+	if (has_camera && layer_visible && body < min(body_count, 8)) {
 		bool entrance = index < entrance_count;
 		float windowStart = 0.0;
 		float windowLength = entrance_window;
@@ -148,8 +163,8 @@ void vertex() {
 			// Placement: round the body in the camera's plane. The vertical
 			// half-extent is the body's projected screen height, not its
 			// world height.
-			vec3 right = normalize(INV_VIEW_MATRIX[0].xyz);
-			vec3 up = normalize(INV_VIEW_MATRIX[1].xyz);
+			vec3 right = normalize(camera_matrix[0].xyz);
+			vec3 up = normalize(camera_matrix[1].xyz);
 			float upY = clamp(abs(up.y), 0.0, 1.0);
 			vec2 bodyHalf = body_halves[body];
 			float hw = bodyHalf.x;
@@ -169,41 +184,30 @@ void vertex() {
 		}
 	}
 
-	vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(world, 1.0));
+	vec4 clip = projection_matrix * (view_matrix * vec4(world, 1.0));
 	v_tile_origin = ivec2(clamp(column, 0, sheet_columns - 1) * tile_size,
 			clamp(row, 0, sheet_rows - 1) * tile_size);
 	if (brightness <= min_brightness || clip.w <= 0.0) {
-		POSITION = vec4(0.0, 0.0, 0.0, 1.0);
+		VERTEX = vec2(-1.0);
 		v_local = vec2(0.0);
 	} else {
-		// q: viewport pixels measured from the clip-space -1 corner. The
-		// virtual grid's lines are multiples of `cell` from either edge,
-		// because the viewport is exactly design_height cells tall, so
-		// flooring in q needs no knowledge of which way y points.
-		vec2 viewport = VIEWPORT_SIZE;
-		float cell = viewport.y / design_height;
-		vec2 q = (clip.xy / clip.w * 0.5 + 0.5) * viewport;
-		vec2 centreCell = floor(q / cell);
-		// QuadMesh corners are +-0.5. Texel x runs right and y runs down the
-		// screen; screen-up is +q.y unless the projection flips y.
-		vec2 corner = VERTEX.xy + 0.5;
-		vec2 local = vec2(corner.x, 1.0 - corner.y) * float(tile_size);
-		float halfTile = float(tile_centre);
-		vec2 outCell;
-		outCell.x = centreCell.x - halfTile + local.x;
-		if (PROJECTION_MATRIX[1][1] >= 0.0) {
-			outCell.y = centreCell.y + halfTile + 1.0 - local.y;
-		} else {
-			outCell.y = centreCell.y - halfTile + local.y;
-		}
-		vec2 ndc = outCell * cell / viewport * 2.0 - 1.0;
-		POSITION = vec4(ndc, clip.z / clip.w, 1.0);
+		// Viewport pixels, y down. The viewport is exactly design_height
+		// cells tall, so the grid's lines are multiples of `cell` from the
+		// top-left corner.
+		vec2 ndc = clip.xy / clip.w;
+		vec2 pixel = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * viewport_size;
+		float cell = viewport_size.y / design_height;
+		vec2 centreCell = floor(pixel / cell);
+		// UV (0, 0) is the quad's top-left corner whichever way the mesh's
+		// own y points; texel x runs right and y runs down.
+		vec2 local = UV * float(tile_size);
+		vec2 outPixel = (centreCell - float(tile_centre) + local) * cell;
+		VERTEX = (inverse(CANVAS_MATRIX) * vec4(outPixel, 0.0, 1.0)).xy;
 		v_local = local;
 	}
 }
 
 void fragment() {
 	ivec2 texel = clamp(ivec2(floor(v_local)), ivec2(0), ivec2(tile_size - 1));
-	ALBEDO = texelFetch(sheet, v_tile_origin + texel, 0).rgb;
-	ALPHA = 1.0;
+	COLOR = vec4(texelFetch(sheet, v_tile_origin + texel, 0).rgb, 1.0);
 }
