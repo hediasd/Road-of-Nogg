@@ -104,7 +104,7 @@ func _onDeath(monsterID: int) -> void:
 		events.passive_triggered.emit(monsterID, passive.name, ON_DEATH)
 
 		if passive.effect_type == "aoe_damage":
-			var affectedTiles = ShapeCaster.getCircle(monPos, passive.radius)
+			var affectedTiles = ShapeCaster.getCircle(monPos, passive.radius, state.lattice())
 			for tile in affectedTiles:
 				if not state.withinBounds(tile):
 					continue
