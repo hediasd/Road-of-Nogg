@@ -287,3 +287,31 @@ Validate keyboard and gamepad navigation, focus indicators, and all six
 camera-relative hex directions in an actual battle. Add user-facing remapping
 only after the concrete navigation gaps are known. Acceptance: every available
 command and legal target can be reached and confirmed without a mouse.
+
+### Square footprints for spell effects
+
+On a square board the cube placeholder effects that read the cast's footprint
+draw hex-shaped shapes in the wrong places. They are misplaced on square, not
+only hex-shaped: `HexVfxFootprint.fromCells` builds its own `HexBattleLayout`,
+so footprint world positions are hex centres (1.5 per column, odd columns
+dropped half a row) while impacts and targets are square centres (2.0 per
+column); on hexmap the far columns sit about 7 units off. The footprint is
+built in `battle/HexBattleCombatFeedback.gd` (`_startCast` -> `footprintFor`);
+the fix is to give the footprint the battle's layout, which touches the shared
+`effects/HexVfxFootprint.gd` and is a shared-contract migration (enumerate every
+caller, prove hex appearance unchanged).
+
+Effects affected:
+- Impact family on ImpactComposition: CeilingCollapse, ExpandingShockwave,
+  GroundTeeth, Implosion, RollingAvalanche, StaggeredBombardment.
+- Control shapes on ControlComposition: ClappingSlabs, ClimbingCoil,
+  ClosingCage, EncasingFrost, LiftingVortex, RisingBarricade.
+- Any spec that spreads over the area (`CubePlaceholderEffect._areaScale`).
+- Dormant until their profiles are un-parked: HexIceStorm, HexFireStorm,
+  HexMagentaReduction, HexSolarStorm, HexAuroraVeil and HexVfxGroundWash.
+
+Correct on square already: body-bound effects, the elemental-cube rituals,
+ground trail, damage numbers and badges.
+
+Acceptance: every spell's ground footprint draws square cells on a square board,
+hex unchanged (render the donor and every caller).

@@ -170,7 +170,10 @@ boundary; it does not change activation ownership.
 
 The current square battle is preserved as a frozen, independently runnable
 reference with its own source snapshot, resources, manifest, and launch steps.
-The active project does not load it and exposes no square/hex runtime toggle.
+The active project still does not load it. The live battle can instead be
+played on a square lattice chosen at setup. `BattleState.gridKind` owns that
+choice and selects the lattice every resolver asks; the map stays authored as
+hex and the square board reads the same cells.
 
 ### Side turns and unit actions
 

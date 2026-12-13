@@ -11,7 +11,7 @@ const BATTLE_MODES := [
 	{"label": "Player vs CPU", "path": "res://data/scenarios/hexmap_player_cpu.json"},
 ]
 
-signal battle_requested(scenarioPath: String, seedValue: int)
+signal battle_requested(scenarioPath: String, seedValue: int, gridKind: String)
 signal road_requested()
 
 ## Whether to offer the road. Set by the controller before this enters the tree, so the form is
@@ -21,6 +21,7 @@ var roadAvailable := false
 var _root: Control
 var _scenarioOption: OptionButton
 var _seedField: LineEdit
+var _gridOption: OptionButton
 var _summary: Label
 var _error: Label
 var _teamColumns: Array[VBoxContainer] = []
@@ -136,6 +137,18 @@ func _buildForm() -> void:
 	_seedField.tooltip_text = "Use the same seed to reproduce a battle."
 	_seedField.text_submitted.connect(func(_value: String) -> void: _onStartPressed())
 	generalGrid.add_child(_seedField)
+
+	var gridLabel := Label.new()
+	gridLabel.text = "Grid"
+	generalGrid.add_child(gridLabel)
+	_gridOption = OptionButton.new()
+	_gridOption.name = "GridOption"
+	_gridOption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gridOption.tooltip_text = "Hex or square board. Square uses the same map cells, four-way."
+	_gridOption.add_item("Hex", 0)
+	_gridOption.add_item("Square", 1)
+	_gridOption.select(0)
+	generalGrid.add_child(_gridOption)
 
 	var teams := HBoxContainer.new()
 	teams.name = "Teams"
@@ -253,6 +266,12 @@ func selectedSeed() -> int:
 	return int(seedText) if seedText.is_valid_int() else 0
 
 
+func selectedGridKind() -> String:
+	if _gridOption != null and _gridOption.get_selected_id() == 1:
+		return "square"
+	return "hex_flat"
+
+
 func showError(message: String) -> void:
 	if _error != null:
 		_error.text = message
@@ -281,4 +300,4 @@ func _onStartPressed() -> void:
 		showError(str(loaded.get("error", "")))
 		return
 	_clearError()
-	battle_requested.emit(path, selectedSeed())
+	battle_requested.emit(path, selectedSeed(), selectedGridKind())

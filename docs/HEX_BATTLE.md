@@ -41,6 +41,16 @@ confirms; `Escape` cancels. A right tap cancels aim or selection, while a right
 drag pans the camera and cannot also issue a tactical command. The STATUS
 sheet remains modal, and inspection is read-only.
 
+## Grid option
+
+The setup form has a Grid choice, Hex (default) or Square. Square plays the same
+map cells on a four-way board: the cells keep their stored coordinates, move and
+reach follow orthogonal neighbours, and the board draws square cells. The map's
+hex scenery is not loaded on a square board; the board skin stands in for it.
+The choice is stored on `BattleState.gridKind`, saved, and replayed. Restarting a
+battle keeps its grid. Spell ground footprints are not yet square; see the
+backlog.
+
 ## The board over authored terrain
 
 A hex battle draws the map its author painted. The tactical hexes sit on top as

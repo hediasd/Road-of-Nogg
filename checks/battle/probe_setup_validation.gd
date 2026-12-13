@@ -14,8 +14,8 @@ func _init() -> void:
 	_writeInvalidScenarioFixture()
 	_ui = HexBattleSetupUIScript.new()
 	root.add_child(_ui)
-	_ui.battle_requested.connect(func(scenarioPath: String, seedValue: int) -> void:
-		_requests.append({"path": scenarioPath, "seed": seedValue})
+	_ui.battle_requested.connect(func(scenarioPath: String, seedValue: int, gridKind: String) -> void:
+		_requests.append({"path": scenarioPath, "seed": seedValue, "grid": gridKind})
 	)
 	process_frame.connect(_run, CONNECT_ONE_SHOT)
 
@@ -23,6 +23,7 @@ func _init() -> void:
 func _run() -> void:
 	_checkDiscoveredScenario()
 	_checkSeedValidation()
+	_checkGridOption()
 	_checkShowErrorPreservesForm()
 	_checkSelectionChangeClearsError()
 	_checkInvalidScenario()
@@ -69,6 +70,23 @@ func _checkDiscoveredScenario() -> void:
 		"Player vs CPU should select the playable player scenario")
 	_ui._scenarioOption.select(0)
 	_ui._scenarioOption.item_selected.emit(0)
+
+
+func _checkGridOption() -> void:
+	var option := _ui._root.find_child("GridOption", true, false) as OptionButton
+	_require(option != null, "setup should offer a GridOption")
+	if option == null:
+		return
+	_require(_ui.selectedGridKind() == "hex_flat", "grid should default to hex_flat")
+	_ui._seedField.text = "1"
+	option.select(1)
+	var countBefore := _requests.size()
+	_ui._onStartPressed()
+	_require(_requests.size() == countBefore + 1, "start with Square should emit one request")
+	if _requests.size() > countBefore:
+		_require(_requests[-1].get("grid", "") == "square", "Square should request the square grid")
+	option.select(0)
+	_require(_ui.selectedGridKind() == "hex_flat", "selecting Hex should return hex_flat")
 
 
 func _checkSeedValidation() -> void:
