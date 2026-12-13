@@ -81,6 +81,14 @@ func _initialize() -> void:
 		var hidden := child as MeshInstance3D
 		if hidden != null:
 			hidden.visible = false
+	# Cast shadows OFF for this comparison, too. Hiding the props does not hide their shadows,
+	# which live in the ground's own mask: at noon they paint shadowed sea and shadowed sand on
+	# the ground, while at 22:00 there is no sun to cast them and a lamp shows the plain art.
+	# Every mode then "beat daylight" by the same 1224 px -- exactly the pixels under a noon
+	# building shadow -- which is a lamp lighting ground a building shades at noon, not light
+	# being added. Found 2026-12-13; the claim is about the art, so daylight means unshadowed.
+	var castShadow: float = _framing[Uniforms.K_SHADOW_STRENGTH]
+	_framing[Uniforms.K_SHADOW_STRENGTH] = 0.0
 	_framing[Uniforms.K_TIME_OF_DAY] = 12.0
 	_framing[Uniforms.K_LAMP_MODE] = Uniforms.LAMP_OFF
 	await _apply()
@@ -126,6 +134,7 @@ func _initialize() -> void:
 		var shown := child as MeshInstance3D
 		if shown != null:
 			shown.visible = true
+	_framing[Uniforms.K_SHADOW_STRENGTH] = castShadow
 
 	# --- the buildings are lit too ----------------------------------------------------
 	var lampsOff := await _spriteMean(Uniforms.LAMP_OFF, 22.0)

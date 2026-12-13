@@ -114,15 +114,15 @@ func _initialize() -> void:
 	# mode it carries the original art with all nine buildings still painted flat, so every
 	# patch site differs and the diff swells to the whole frame.
 	var baseline := await _shot(Uniforms.BILLBOARD_FACE, -1)
-	# What one tile measures on screen, so a prop's width can be checked rather than assumed:
-	# every structure here is exactly 1 tile wide.
+	# What one tile measures on screen. A structure's own width comes from its painted width in
+	# map pixels, not from this: see `_spriteWidthAt`.
 	# Dump one structure per mode so the box can be looked at rather than inferred.
 	for m in [Uniforms.BILLBOARD_WORLD, Uniforms.BILLBOARD_FACE]:
 		var s := await _shot(m, 1)
 		s.save_png("user://probe_scratch/worldmap/mode_%s.png" % m)
 	var readout := _camera.framingReadout(SIZE)
-	print("one tile = %.1f px across at this framing; every structure is 1 tile wide" % [
-		float(readout["buffer_px_per_tile"])
+	print("one tile = %.1f px across at this framing; a structure is its painted width / %d tiles wide" % [
+		float(readout["buffer_px_per_tile"]), Uniforms.TILE_PIXELS
 	])
 	var failures := 0
 	for mode in [Uniforms.BILLBOARD_WORLD, Uniforms.BILLBOARD_GAIN, Uniforms.BILLBOARD_FACE]:
@@ -152,14 +152,14 @@ func _initialize() -> void:
 			# a tower's foot row is `?DWWWWD?`, so its outer pixels are sand and orange and a
 			# colour key sees only the middle four -- measuring width from pixels reports a
 			# correct tower as half as wide as it is.
-			var expectedW := _tileWidthAt(index)
+			var expectedW := _spriteWidthAt(index)
 			var art: float = _props.artAspect(index)
 			var expectedH := expectedW * art
 			var err := absf(float(box.size.y) - expectedH) / maxf(1.0, expectedH)
 			worst = maxf(worst, err)
 			measured += 1
 			if index < 3:
-				lines.append("  #%d  %d px tall, expected %.1f   (%.1f px tile, art %.3f)   err %.1f%%" % [
+				lines.append("  #%d  %d px tall, expected %.1f   (%.1f px wide, art %.3f)   err %.1f%%" % [
 					index, box.size.y, expectedH, expectedW, art, err * 100.0
 				])
 		print("%-6s  measured %d/%d   worst aspect error %.1f%%" % [
@@ -186,8 +186,19 @@ func _initialize() -> void:
 	quit(1 if failures > 0 else 0)
 
 
-## One tile's width in screen pixels at a given prop's base, from the camera itself. Every
-## structure on temp2 is exactly one tile wide, so this is the width its sprite should have.
+## The width a prop's sprite should have on screen: its painted width in map pixels, as tiles,
+## times one tile's width at its base, measured from the camera itself.
+##
+## NOT ONE TILE. This used to assume every structure is exactly one tile wide, which stopped
+## being true when the tile law fixed a tile at 16 map pixels (2026-09-05): temp2's structures
+## are painted 8 px wide on its cel grid, so they are half a tile. Measured against a whole
+## tile, gain and face read about 51% short on every structure (a tower 28 px tall against
+## 56.7) while matching the half-tile width to within 3%. Found 2026-12-13.
+func _spriteWidthAt(index: int) -> float:
+	return _tileWidthAt(index) * float(_props.structureAt(index)["w"]) / float(Uniforms.TILE_PIXELS)
+
+
+## One tile's width in screen pixels at a given prop's base, from the camera itself.
 func _tileWidthAt(index: int) -> float:
 	var quads: Array = []
 	for child in _props.get_children():

@@ -5,8 +5,16 @@
 ## un-hazed on ground that had already faded. It did not show at Curved Close only because
 ## temp2's structures sit at 13-22 units against a fog start of 21.
 ##
-## The check is a comparison, not an absolute: with fog closed hard, a prop's pixels and the
-## ground's must both land near the fog colour. A prop that ignores fog stays saturated.
+## The check is a comparison, not an absolute. Each pixel is rendered twice, fog open and fog
+## closed, and how far it moved toward the fog colour is its fog fraction. A prop's pixels must
+## move as far as the ground directly behind them; a prop that ignores fog stays at zero.
+##
+## IT USED TO ASSUME THE FOG WAS COMPLETE. The old check wanted the prop-to-ground colour gap
+## to at least halve, which holds only if the fog at the props is past 50%. With the "closed"
+## settings below it reaches about 47% there (fog start 1, end 26 at height 22), so the gap
+## shrank to 0.53 of itself and the check failed while props and ground fogged alike: on
+## 2026-12-13 prop pixels moved 0.459 of the way and the ground behind them 0.468. Comparing
+## the two fractions is the claim itself, and does not depend on how deep the fog gets.
 extends SceneTree
 
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
@@ -29,7 +37,7 @@ func _initialize() -> void:
 	var region := RegionCatalog.loadRegion("temp2")
 	var fogColor: Color = region["fog_color"]
 	var failures := 0
-	var openGap := 0.0
+	var shots := {}
 
 	for closed in [false, true]:
 		var framing := Uniforms.completeForRegion(
@@ -67,16 +75,27 @@ func _initialize() -> void:
 		for _f in 6:
 			await process_frame
 		var withoutProps := vp.get_texture().get_image()
-
-		var gap := _propVsGround(withProp, withoutProps)
+		shots[closed] = [withProp, withoutProps]
 		print("%s  prop-to-ground colour gap: %.3f" % [
-			"fog open  " if not closed else "fog closed", gap
+			"fog open  " if not closed else "fog closed", _propVsGround(withProp, withoutProps)
 		])
-		if not closed:
-			openGap = gap
-		elif gap > openGap * 0.5:
-			print("  FAIL props are not fogging with the ground: the gap barely closed")
-			failures += 1
+
+	var fractions := _fogFractions(shots[false][0], shots[false][1], shots[true][0], shots[true][1], fogColor)
+	print("fog fraction   props %.3f   ground behind them %.3f   over %d px" % [
+		fractions["prop"], fractions["ground"], int(fractions["count"])
+	])
+	if int(fractions["count"]) < 200:
+		print("  FAIL too few prop pixels to measure (%d)" % int(fractions["count"]))
+		failures += 1
+	# Without this the comparison below passes just as well when nothing fogs at all.
+	if fractions["ground"] < 0.2:
+		print("  FAIL the closed fog barely reached the ground at the props (%.3f)" % fractions["ground"])
+		failures += 1
+	if absf(fractions["prop"] - fractions["ground"]) > 0.1:
+		print("  FAIL props are not fogging with the ground: %.3f vs %.3f" % [
+			fractions["prop"], fractions["ground"]
+		])
+		failures += 1
 
 	print("")
 	print("PROP FOG: %s" % ("PASS" if failures == 0 else "%d FAILURE(S)" % failures))
@@ -101,3 +120,37 @@ func _propVsGround(withProp: Image, withoutProps: Image) -> float:
 			total += d
 			count += 1
 	return total / float(maxi(1, count))
+
+
+## Mean fog fraction of the prop's pixels and of the ground directly behind them. A pixel's
+## fraction is how far it moved from its fog-open colour toward the fog colour, projected onto
+## that line. Pixels already close to the fog colour are skipped: their fraction is undefined.
+func _fogFractions(openWith: Image, openWithout: Image, closedWith: Image, closedWithout: Image,
+		fog: Color) -> Dictionary:
+	var propTotal := 0.0
+	var groundTotal := 0.0
+	var count := 0
+	for y in openWith.get_height():
+		for x in openWith.get_width():
+			var a := openWith.get_pixel(x, y)
+			var b := openWithout.get_pixel(x, y)
+			if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) <= 0.02:
+				continue
+			var propFraction := _fraction(a, closedWith.get_pixel(x, y), fog)
+			var groundFraction := _fraction(b, closedWithout.get_pixel(x, y), fog)
+			if propFraction < -1.0 or groundFraction < -1.0:
+				continue
+			propTotal += propFraction
+			groundTotal += groundFraction
+			count += 1
+	var n := float(maxi(1, count))
+	return {"prop": propTotal / n, "ground": groundTotal / n, "count": count}
+
+
+## -2.0 when the open colour is too close to the fog colour for the fraction to mean anything.
+func _fraction(open: Color, closed: Color, fog: Color) -> float:
+	var toFog := Vector3(fog.r - open.r, fog.g - open.g, fog.b - open.b)
+	if toFog.length_squared() < 0.005:
+		return -2.0
+	var moved := Vector3(closed.r - open.r, closed.g - open.g, closed.b - open.b)
+	return moved.dot(toFog) / toFog.length_squared()
