@@ -1,0 +1,8 @@
+{
+  "BIOME": "snow",
+  "GROUND_AREAS": [[1344, 64, 240, 400]],
+  "DECALS": [
+    {"LABEL": "stepping stones", "CELLS": [[1488, 208], [1504, 208], [1488, 224], [1488, 240]]},
+    {"LABEL": "grass tufts", "CELLS": [[1472, 256], [1488, 272]]}
+  ]
+}
