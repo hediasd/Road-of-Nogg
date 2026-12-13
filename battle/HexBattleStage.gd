@@ -119,6 +119,9 @@ const TERRAIN_HEADLESS_ONLY := "headless_only"
 const TERRAIN_MISSING := "missing"
 const TERRAIN_UNREADABLE := "unreadable"
 const TERRAIN_MISMATCHED := "mismatched"
+## A battle played on a grid its scenery was not painted for. The map's scene is not loaded at all
+## and the board draws itself; nothing is wrong, so there is no notice.
+const TERRAIN_HIDDEN_FOR_GRID := "hidden_for_grid"
 ## Stamped on every exported scene root by the world-map export. The lattice size is the alignment
 ## contract: a scene exported for a different lattice cannot line up cell for cell, however it is
 ## placed, so it is refused rather than drawn wrong.
@@ -218,6 +221,15 @@ func loadTerrain(map: BattleMapDefinition) -> Dictionary:
 		return _reportTerrain(TERRAIN_UNREADABLE, path,
 			"No terrain: %s has no usable painted ground. Re-export map '%s'." % [path, mapID])
 	return _reportTerrain(TERRAIN_LOADED, path, "")
+
+
+## Leaves the map's exported scenery out of this world because the battle is played on another
+## grid (square): the scene is painted for hex cells and would misplace every one. Reports why,
+## without a notice, so the status line stays quiet.
+func hideTerrainForGrid(map: BattleMapDefinition) -> Dictionary:
+	_clearTerrain()
+	var path := map.visualScenePath if map != null else ""
+	return _reportTerrain(TERRAIN_HIDDEN_FOR_GRID, path, "")
 
 
 func terrainRoot() -> Node3D:

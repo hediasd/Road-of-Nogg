@@ -66,6 +66,9 @@ var _defaultFocus := Vector3.ZERO
 var _pendingOrbitMotion := Vector2.ZERO
 var _pendingPanMotion := Vector2.ZERO
 var _pendingPanViewportHeight := 1.0
+## One orbit detent for the framed board: sixty degrees on hex, or whatever the layout asks for
+## (a quarter turn on square, `SquareBattleLayout.yawDetentDegrees`). Set by `frameMap`.
+var _yawDetent := YAW_DETENT_DEGREES
 
 
 func _init() -> void:
@@ -104,6 +107,9 @@ func frameMap(map: BattleMapDefinition, layout: HexBattleLayout) -> void:
 	for cell: Vector2i in cells:
 		bounds = bounds.expand(layout.cellCenter(cell))
 	_focus = bounds.position + bounds.size * 0.5
+	var framedLayout = layout
+	_yawDetent = float(framedLayout.yawDetentDegrees()) \
+		if framedLayout.has_method("yawDetentDegrees") else YAW_DETENT_DEGREES
 	# Distance from the larger horizontal span. Close enough that the board fills the space between
 	# the HUD columns and a unit reads at a glance; at 1.15x span the board sat in the middle third
 	# of the window with units about 16 px tall at 1280x720, too small to follow a fight. The near
@@ -133,11 +139,12 @@ func orbit(degrees: float) -> void:
 	_apply()
 
 
-## Eases by one sixty-degree detent. The final angle is still exact, so cursor projection and the
-## lattice agree when the motion stops, but the board no longer snaps like a debug view.
+## Eases by one detent (sixty degrees on hex, a quarter turn on square). The final angle is still
+## exact, so cursor projection and the lattice agree when the motion stops, but the board no longer
+## snaps like a debug view.
 func orbitDetent(steps: int) -> void:
 	_cancelCameraTween()
-	var target := _yaw + YAW_DETENT_DEGREES * float(steps)
+	var target := _yaw + _yawDetent * float(steps)
 	_cameraTween = create_tween()
 	_cameraTween.tween_method(_setYaw, _yaw, target, CAMERA_EASE_SECONDS) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
@@ -163,6 +170,10 @@ func yaw() -> float:
 
 func orthographicSize() -> float:
 	return _orthographicSize
+
+
+func yawDetentDegrees() -> float:
+	return _yawDetent
 
 
 func pitchDegrees() -> float:

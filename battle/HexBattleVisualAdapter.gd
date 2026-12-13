@@ -9,6 +9,12 @@
 ## board view, the cursor, the markers, the unit models and the spell footprints all ask the same
 ## mapper the exported map was built from, so there is no second definition of where a cell is.
 ##
+## THE LAYOUT FOLLOWS THE STATE'S GRID. A battle played on square (`BattleState.gridKind`) gets a
+## `SquareBattleLayout`, the hex layout's subclass, and everything above follows it unchanged. The
+## few things here that drew a hex shape directly -- the marker fill, the ground trail's walk --
+## ask the layout's grid instead. Effects under `effects/` are not this file's to change; any that
+## build their own hex layout still draw hex on a square board.
+##
 ## EVENT-TIME POSITIONS, NOT CURRENT ONES. Simulation runs ahead of playback -- that is what the
 ## queue is for -- so by the time an animation plays, `BattleState` may have moved the unit again.
 ## Each event therefore captures the positions it happened at and hands those to the effect, which
@@ -18,6 +24,7 @@ class_name HexBattleVisualAdapter
 extends IPlayerTurnVisualAdapter
 
 const HexBattleLayoutScript = preload("res://battle/HexBattleLayout.gd")
+const SquareBattleLayoutScript = preload("res://battle/SquareBattleLayout.gd")
 const HexBattleBoardViewScript = preload("res://battle/HexBattleBoardView.gd")
 const HexBattleMeshFactoryScript = preload("res://battle/HexBattleMeshFactory.gd")
 const HexBattleVfxBridgeScript = preload(
@@ -183,12 +190,12 @@ func _init(root: Node3D, map: BattleMapDefinition, state: BattleState = null) ->
 	_root = root
 	_map = map
 	_state = state
-	layout = HexBattleLayoutScript.new(map)
+	layout = layoutFor(map, state.gridKind if state != null else "")
 
 	boardView = HexBattleBoardViewScript.new()
 	boardView.name = "HexBoardView"
 	_root.add_child(boardView)
-	boardView.build(map)
+	boardView.build(map, layout)
 
 	_overlayRoot = Node3D.new()
 	_overlayRoot.name = "HexOverlays"
@@ -249,6 +256,18 @@ func dispose() -> void:
 
 
 # --- geometry ---------------------------------------------------------------
+
+## The layout a battle on `gridKind` is drawn with. Anything but square is hex, the same default
+## `BattleState.lattice()` reads an unassigned grid as.
+static func layoutFor(map: BattleMapDefinition, gridKind: String) -> HexBattleLayout:
+	if gridKind == GridLattice.KIND_SQUARE:
+		return SquareBattleLayoutScript.new(map)
+	return HexBattleLayoutScript.new(map)
+
+
+func isSquare() -> bool:
+	return layout != null and layout.get_script() == SquareBattleLayoutScript
+
 
 ## The one conversion. Units stand on the surface of their cell, so the model's origin is the
 ## cell centre; nothing else in this file computes a position.
@@ -891,6 +910,8 @@ func _layerHeight(layer: String) -> float:
 
 
 func _buildMarker(color: Color) -> MeshInstance3D:
+	if isSquare():
+		return _buildSquareMarker(color)
 	var marker := MeshInstance3D.new()
 	var mesh := CylinderMesh.new()
 	# Six sides is a hexagon, and it is rotated so its flat edges face the same way the board's do.
@@ -906,6 +927,26 @@ func _buildMarker(color: Color) -> MeshInstance3D:
 	material.albedo_color = color
 	marker.material_override = material
 	marker.add_child(_buildMarkerRim(color))
+	return marker
+
+
+## The square board's marker: the same fill colour and rim as the hex one, on a slab exactly one
+## square cell across, already in board orientation so neither it nor its rim is turned.
+func _buildSquareMarker(color: Color) -> MeshInstance3D:
+	var marker := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	var squareLayout = layout
+	var side: float = squareLayout.cellSide()
+	mesh.size = Vector3(side, MARKER_THICKNESS, side)
+	marker.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = color
+	marker.material_override = material
+	var rim := _buildMarkerRim(color)
+	rim.rotation_degrees = Vector3.ZERO
+	marker.add_child(rim)
 	return marker
 
 
@@ -1207,9 +1248,19 @@ func _groundSpanOf(cells: Array) -> float:
 
 ## Event-time surface samples along the hex line from caster to impact, for ground-bound effects
 ## (the ice trail). Axial interpolation with cube rounding, so it walks the cells a line crosses.
+## On a square board the square lattice's own line walk is used instead; the hex walk below is
+## left exactly as it was.
 func _surfacePath(fromCell: Vector2i, toCell: Vector2i) -> Array[Vector3]:
 	var result: Array[Vector3] = []
 	if not _map.containsCell(fromCell) or not _map.containsCell(toCell):
+		return result
+	if isSquare():
+		for cell: Vector2i in GridLattice.forKind(GridLattice.KIND_SQUARE).lineCells(fromCell, toCell):
+			if not _map.containsCell(cell):
+				continue
+			var world := worldPositionOf(cell)
+			if result.is_empty() or not result.back().is_equal_approx(world):
+				result.append(world)
 		return result
 	var steps := HexGridScript.distance(fromCell, toCell)
 	var fromAxial := HexGridScript.offsetToAxial(fromCell)

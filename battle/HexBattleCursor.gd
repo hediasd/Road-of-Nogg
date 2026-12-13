@@ -22,6 +22,11 @@
 ## TIES ARE BROKEN DETERMINISTICALLY, by the neighbour's own index in `HexGrid`'s established
 ## order, so a cursor sitting exactly between two candidates does not flicker between them from
 ## frame to frame.
+##
+## A SQUARE BOARD USES THE SAME RESOLVER OVER FOUR CANDIDATES. Given the battle's square lattice
+## (`setLattice`), the candidates are its four orthogonal neighbours in that lattice's order, and
+## the same screen-space choice maps the four arrows onto them. With no lattice set the cursor
+## asks `HexGrid` exactly as it always has.
 
 class_name HexBattleCursor
 extends RefCounted
@@ -33,6 +38,19 @@ const DEADZONE := 0.2
 
 var _cell: Vector2i = Vector2i(-1, -1)
 var _valid := false
+## The battle's lattice, or null for the hex default.
+var _lattice: GridLattice = null
+
+
+## The lattice whose neighbours the cursor steps over. Null keeps the hex default.
+func setLattice(lattice: GridLattice) -> void:
+	_lattice = lattice
+
+
+func _neighbours(cell: Vector2i) -> Array[Vector2i]:
+	if _lattice != null:
+		return _lattice.neighbours(cell)
+	return HexGridScript.neighbours(cell)
 
 
 func cell() -> Vector2i:
@@ -72,7 +90,7 @@ func neighbourFor(input: Vector2, project: Callable, map: BattleMapDefinition) -
 	var best := _cell
 	var bestScore := -INF
 	var index := -1
-	for neighbour: Vector2i in HexGridScript.neighbours(_cell):
+	for neighbour: Vector2i in _neighbours(_cell):
 		index += 1
 		# An off-board neighbour is not a direction the cursor can go. Skipped rather than
 		# clamped: clamping would silently redirect the player to a cell they did not aim at.
@@ -101,7 +119,7 @@ func reachableNeighbours(map: BattleMapDefinition) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not _valid:
 		return result
-	for neighbour: Vector2i in HexGridScript.neighbours(_cell):
+	for neighbour: Vector2i in _neighbours(_cell):
 		if map == null or map.containsCell(neighbour):
 			result.append(neighbour)
 	return result

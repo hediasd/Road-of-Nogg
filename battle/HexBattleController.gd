@@ -109,6 +109,8 @@ var _deliberation = null
 var _deliberatingMemberID := -1
 var _scenarioPath := ""
 var _seedValue := 0
+## The grid the current battle is played on. A restart replays the same battle, so it keeps it.
+var _gridKind := BattleSimulatorScript.GRID_KIND_HEX
 ## The presentation speed the player last chose. Carried into a restart, which is the same battle
 ## watched again; pause is not carried, because a restarted battle that opens frozen reads as hung.
 var _speedPreference := HexBattlePlaybackScript.DEFAULT_SPEED
@@ -225,7 +227,14 @@ static func startErrorText(result: Dictionary) -> String:
 
 ## Builds a battle from a scenario. Returns a result rather than reporting through a status line,
 ## so the scene probe can assert WHY a start was refused.
-func startBattle(scenarioPath: String, seedValue: int) -> Dictionary:
+##
+## `gridKind` is the grid the battle is PLAYED on (`"hex_flat"` or `"square"`); the map is still
+## authored as hex either way. Callers that pass two arguments -- the embedded battle, the probes --
+## get hex. On square the map's hex scenery is left out and the board draws itself.
+func startBattle(
+		scenarioPath: String, seedValue: int,
+		gridKind: String = BattleSimulatorScript.GRID_KIND_HEX
+) -> Dictionary:
 	teardownBattle()
 
 	var loaded := BattleScenarioFactoryScript.loadFromPath(scenarioPath)
@@ -238,6 +247,7 @@ func startBattle(scenarioPath: String, seedValue: int) -> Dictionary:
 	var config: BattleSetupConfig = BattleSetupConfigScript.new()
 	config.scenarioPath = scenarioPath
 	config.seed = seedValue
+	config.gridKind = gridKind
 	var validation := config.validate()
 	if not validation.success:
 		return {"ok": false, "step": "validation", "error": "invalid_setup",
@@ -251,9 +261,11 @@ func startBattle(scenarioPath: String, seedValue: int) -> Dictionary:
 
 	_scenarioPath = scenarioPath
 	_seedValue = seedValue
+	_gridKind = gridKind
 	map = scenario.battleMap
 	sim = BattleSimulatorScript.new(seedValue)
-	sim.configureHexState(stateResult["state"], scenario, {"scenarioPath": scenarioPath})
+	sim.configureHexState(stateResult["state"], scenario,
+		{"scenarioPath": scenarioPath, "gridKind": gridKind})
 
 	stage = HexBattleStageScript.new()
 	add_child(stage)
@@ -276,7 +288,11 @@ func startBattle(scenarioPath: String, seedValue: int) -> Dictionary:
 
 	# The authored terrain goes into the stage's own world, under the board. A map without
 	# its generated scene still starts, on the grey board, with a notice saying to re-export.
-	_terrainNotice = str(stage.loadTerrain(map).get("notice", ""))
+	# A square battle leaves the hex-painted scenery out entirely and plays on the drawn board.
+	if adapter.isSquare():
+		_terrainNotice = str(stage.hideTerrainForGrid(map).get("notice", ""))
+	else:
+		_terrainNotice = str(stage.loadTerrain(map).get("notice", ""))
 	adapter.boardView.showOverTerrain(stage.hasTerrain())
 
 	# Frames the battlefield, not the art. The valid cells are what a player acts on; exported
@@ -317,6 +333,9 @@ func startBattle(scenarioPath: String, seedValue: int) -> Dictionary:
 	playback = HexBattlePlaybackScript.new(adapter)
 	playback.setSpeed(_speedPreference)
 	cursor = HexBattleCursorScript.new()
+	# The keyboard steps over the battle's own neighbours: four on square, HexGrid's six on hex.
+	if adapter.isSquare():
+		cursor.setLattice(sim.state.lattice())
 
 	setupUI.setVisibleUI(false)
 	lifecycle = Lifecycle.BATTLE
@@ -1275,14 +1294,15 @@ func _sessionState() -> Dictionary:
 	}
 
 
-## The same scenario and seed again, from the start. Scenario and seed are what make a battle
+## The same scenario, seed and grid again, from the start. Those are what make a battle
 ## reproducible, so they are the whole of what a restart carries (with the chosen speed).
 func restartBattle() -> Dictionary:
 	var path := _scenarioPath
 	var seedValue := _seedValue
+	var gridKind := _gridKind
 	if path.is_empty():
 		return {"ok": false, "error": "no_battle"}
-	var started := startBattle(path, seedValue)
+	var started := startBattle(path, seedValue, gridKind)
 	if not bool(started.get("ok", false)):
 		_enterSetup()
 		setupUI.showError(startErrorText(started))

@@ -13,12 +13,21 @@
 ## A PHYSICAL BOARD UNDER BOTH LOOKS. The lattice sits in a recessed bed inside a broad Mossstone
 ## rim, outer bevel and deep floating wall. Transparent edge pixels in authored art reveal the bed
 ## instead of black, and the smooth outer silhouette keeps staggered rows from reading as saw teeth.
+##
+## A SQUARE BOARD IS THE SAME VIEW WITH A SQUARE LAYOUT. `build` takes the layout the adapter
+## chose; every surface, pick body, hover marker and the raised board come from that layout's
+## polygons, so the square board picks exactly as the hex one does. The square board has no
+## exported scenery (it is painted for hex cells), so instead of the grey fill it draws
+## `SquareBattleBoardSkin`: edge bands, height tone and cliff walls. The grey surfaces stay hidden
+## under it, keeping their pick bodies.
 
 class_name HexBattleBoardView
 extends Node3D
 
 const HexBattleLayoutScript = preload("res://battle/HexBattleLayout.gd")
 const HexBattleMeshFactoryScript = preload("res://battle/HexBattleMeshFactory.gd")
+const SquareBattleLayoutScript = preload("res://battle/SquareBattleLayout.gd")
+const SquareBattleBoardSkinScript = preload("res://battle/SquareBattleBoardSkin.gd")
 
 ## Distinct from every collision layer the frozen square reference or the
 ## world-map editor already claims (the square battle's highest tile-pick
@@ -64,20 +73,35 @@ var _overTerrain := false
 var _boardSlab: MeshInstance3D
 var _hoverMarker: MeshInstance3D
 var _hoveredCell := Vector2i(-1, -1)
+## The square board's look (see SquareBattleBoardSkin), or null on hex.
+var _squareSkin: MeshInstance3D
 
 
 ## Builds one surface per `map.validCells()`, replacing anything from a prior
 ## build. Masked-out cells receive no node at all. A view already set over
-## terrain stays over terrain.
-func build(map: BattleMapDefinition) -> void:
+## terrain stays over terrain. `layout` is the adapter's, so the board and every
+## position the adapter hands out agree; without one the board is hex.
+func build(map: BattleMapDefinition, layout: HexBattleLayout = null) -> void:
 	clear()
 	_map = map
-	_layout = HexBattleLayoutScript.new(map)
+	_layout = layout if layout != null else HexBattleLayoutScript.new(map)
 	_buildBoard()
 	for cell: Vector2i in map.validCells():
 		_buildCell(_layout, cell)
-	if _overTerrain:
+	if isSquare():
+		_squareSkin = SquareBattleBoardSkinScript.build(map, _layout)
+		add_child(_squareSkin)
+	if _overTerrain or isSquare():
 		_applyOverTerrain()
+
+
+## Whether this board was built on a square layout.
+func isSquare() -> bool:
+	return _layout != null and _layout.get_script() == SquareBattleLayoutScript
+
+
+func squareSkin() -> MeshInstance3D:
+	return _squareSkin
 
 
 ## Frees every node this view owns and forgets every surface reference, so a
@@ -88,6 +112,7 @@ func clear() -> void:
 		child.queue_free()
 	_surfaces.clear()
 	_boardSlab = null
+	_squareSkin = null
 	_hoverMarker = null
 	_hoveredCell = Vector2i(-1, -1)
 	_layout = null
@@ -143,8 +168,10 @@ func hoveredCell() -> Vector2i:
 
 
 func _applyOverTerrain() -> void:
+	## On square the skin is the board, so the grey fill never shows; its pick bodies stay live.
+	var fillVisible := not _overTerrain and not isSquare()
 	for cell: Vector2i in _surfaces:
-		(_surfaces[cell] as MeshInstance3D).visible = not _overTerrain
+		(_surfaces[cell] as MeshInstance3D).visible = fillVisible
 
 
 func _buildBoard() -> void:
