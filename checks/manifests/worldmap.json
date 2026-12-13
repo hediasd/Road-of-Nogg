@@ -6,7 +6,7 @@
 		{"script": "res://checks/worldmap/probe_clouds.gd", "marker": "WORLD MAP CLOUDS OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": true, "note": "needs a renderer headless: SCRIPT ERROR: Cannot call method 'get_height' on a null value"},
 		{"script": "res://checks/worldmap/probe_editor_camera.gd", "marker": "WORLD MAP EDITOR CAMERA OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_tile_law.gd", "marker": "WORLD MAP TILE LAW OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
-		{"script": "res://checks/worldmap/probe_validation.gd", "marker": "WORLD MAP VALIDATION OK", "timeout": 120, "expect": "pass", "gate": false, "renderer": false, "note": "Parse Error: Cannot find member 'K_CLOUD_STRENGTH' in base 'WorldMapGroundUniforms'"},
+		{"script": "res://checks/worldmap/probe_validation.gd", "marker": "WORLD MAP VALIDATION OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": true, "note": ""},
 		{"script": "res://checks/worldmap/probe_bake_parity.gd", "marker": "WORLD MAP BAKE PARITY OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_brushes.gd", "marker": "WORLD MAP BRUSHES OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_edit_history.gd", "marker": "WORLD MAP EDIT HISTORY OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
