@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 P1 = (110, 14, 44)    # dark crimson
@@ -43,9 +44,7 @@ def draw_star(buf, size, b, lmax, arms):
 
     def put(x, y, col):
         if 0 <= x < size and 0 <= y < size:
-            px = buf[y][x]
-            for k in range(3):
-                px[k] += col[k]
+            buf[y, x] += col
 
     side = 1 if b < 0.45 else 2
     o = -(side // 2)
@@ -72,12 +71,12 @@ def build_sheet(size, lmax):
     sheet = Image.new("RGB", (size * len(LEVELS), size * len(ARM_ROWS)), (0, 0, 0))
     for r, arms in enumerate(ARM_ROWS):
         for c, b in enumerate(LEVELS):
-            buf = [[[0.0, 0.0, 0.0] for _ in range(size)] for _ in range(size)]
+            # float32 accumulation, then clip and truncate (not round) to bytes,
+            # exactly as the approved tiles were made.
+            buf = np.zeros((size, size, 3), np.float32)
             draw_star(buf, size, b, lmax, arms)
-            for y in range(size):
-                for x in range(size):
-                    rgb = tuple(min(255, int(round(v))) for v in buf[y][x])
-                    sheet.putpixel((c * size + x, r * size + y), rgb)
+            tile = Image.fromarray(np.clip(buf, 0, 255).astype(np.uint8))
+            sheet.paste(tile, (c * size, r * size))
     return sheet
 
 
