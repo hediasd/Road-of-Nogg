@@ -201,7 +201,10 @@ func _onRoadRequested() -> void:
 	get_tree().change_scene_to_file(ROAD_SCENE)
 
 
-func _onBattleRequested(scenarioPath: String, seedValue: int, gridKind: String) -> void:
+func _onBattleRequested(
+		scenarioPath: String, seedValue: int,
+		gridKind: String = BattleSimulatorScript.GRID_KIND_HEX
+) -> void:
 	var started := startBattle(scenarioPath, seedValue, gridKind)
 	if not started.get("ok", false):
 		_enterSetup()
