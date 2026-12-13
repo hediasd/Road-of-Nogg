@@ -1,16 +1,18 @@
-## Cross-filter sparkle aura: pink four-ray stars twinkling round a body's
-## outline, on a held 12 fps clock.
+## Cross-filter sparkle aura: pink pixel-art stars twinkling round a body, on a
+## held 12 fps clock.
 ##
 ## Structurally new, so authored fresh against the `VfxPlayback` contract (no
-## donor). One layer, one draw call: a MultiMesh of camera-facing quads whose
-## every property is computed in `cross_filter_sparkle.gdshader` from the slot
-## index, the seed and the effect's own clock. The only time state here is
+## donor). One layer, one draw call: a MultiMesh of quads whose every property
+## is computed in `cross_filter_sparkle.gdshader` from the slot index, the seed
+## and the effect's own clock. Each lit quad copies one tile of the baked sheet
+## to the screen on a virtual 240-row pixel grid. The only time state here is
 ## `_elapsedTime`, and the shader receives it floored to the profile's frame
 ## rate, so seeks are exact and the held-drawing look survives scrubbing.
 ##
-## Body-bound: it surrounds every cast-context target, or the effect's own
-## position with the standard body box when there is none. The element colour
-## the factory receives is ignored on purpose; the palette is the profile's.
+## Body-bound: it surrounds every cast-context target (up to
+## `Profile.MAX_BODIES`), or the effect's own position with the standard body
+## box when there is none. The element colour the factory receives is ignored
+## on purpose; the palette is baked into the sheet.
 
 class_name CrossFilterSparkleEffect
 extends VfxPlayback
@@ -27,8 +29,9 @@ var _context: VfxCastContext = null
 var _instance: MultiMeshInstance3D
 var _multimesh: MultiMesh
 var _material: ShaderMaterial
+var _sheet: Texture2D
 
-var _groupCount := Profile.GROUP_COUNT
+var _sparklesPerBody := Profile.SPARKLE_COUNT
 var _frameRate := Profile.FRAME_RATE
 var _elapsedTime := 0.0
 var _totalDuration := Profile.BATTLE_DURATION_SECONDS
@@ -59,20 +62,15 @@ static func tunables() -> Array[Dictionary]:
 	return [
 		{"id": "FRAME_RATE", "label": "Frame rate (0 = smooth)", "group": "Timing",
 			"min": 0.0, "max": 24.0, "step": 1.0, "default": Profile.FRAME_RATE, "rebuild": false},
-		{"id": "GROUP_COUNT", "label": "Groups", "group": "Population",
-			"min": 1.0, "max": float(Profile.MAX_INSTANCES / (Profile.CHAIN_SLOTS * Profile.LANE_COUNT)),
-			"step": 1.0,
-			"default": float(Profile.GROUP_COUNT), "rebuild": true},
-		{"id": "IDLE_ACTIVE_CHANCE", "label": "Idle active chance", "group": "Population",
-			"min": 0.0, "max": 1.0, "step": 0.05, "default": Profile.IDLE_ACTIVE_CHANCE, "rebuild": false},
-		{"id": "CHAIN_CHANCE", "label": "Chain chance", "group": "Population",
-			"min": 0.0, "max": 1.0, "step": 0.05, "default": Profile.CHAIN_CHANCE, "rebuild": false},
-		{"id": "EDGE_SPREAD", "label": "Edge spread", "group": "Placement",
-			"min": 0.0, "max": 0.5, "step": 0.01, "default": Profile.EDGE_SPREAD, "rebuild": false},
-		{"id": "RAY_ANGLE_DEGREES", "label": "Ray angle", "group": "Star",
-			"min": 0.0, "max": 90.0, "step": 1.0, "default": Profile.RAY_ANGLE_DEGREES, "rebuild": false},
-		{"id": "RAY_LENGTH", "label": "Ray length", "group": "Star",
-			"min": 0.04, "max": 0.6, "step": 0.01, "default": Profile.RAY_LENGTH, "rebuild": false},
+		{"id": "SPARKLE_COUNT", "label": "Sparkles per body", "group": "Population",
+			"min": 1.0, "max": float(Profile.MAX_SPARKLES_PER_BODY), "step": 1.0,
+			"default": float(Profile.SPARKLE_COUNT), "rebuild": true},
+		{"id": "RING_RADIUS", "label": "Ring radius", "group": "Placement",
+			"min": 0.5, "max": 3.0, "step": 0.05, "default": Profile.RING_RADIUS, "rebuild": false},
+		{"id": "RING_SPREAD", "label": "Ring spread", "group": "Placement",
+			"min": 0.0, "max": 1.5, "step": 0.05, "default": Profile.RING_SPREAD, "rebuild": false},
+		{"id": "DRIFT_UP", "label": "Drift up", "group": "Placement",
+			"min": 0.0, "max": 1.0, "step": 0.01, "default": Profile.DRIFT_UP, "rebuild": false},
 	]
 
 
@@ -150,10 +148,11 @@ func get_live_particle_count() -> int:
 	return 0
 
 
-## Slots submitted to the GPU. Which of them are lit at a given instant is
-## decided in the shader; idle slots collapse to zero-area quads.
+## Slots submitted to the GPU: one per sparkle per surrounded body. Which of
+## them are lit at a given instant is decided in the shader; idle slots
+## collapse to zero-area quads.
 func get_live_instance_count() -> int:
-	return _multimesh.instance_count if _multimesh != null and not _disposed else 0
+	return _multimesh.visible_instance_count if _multimesh != null and not _disposed else 0
 
 
 func get_live_node_count() -> int:
@@ -208,12 +207,22 @@ func _build() -> void:
 		remove_child(_instance)
 		_instance.queue_free()
 		_instance = null
-	_groupCount = tunable_int("GROUP_COUNT", Profile.GROUP_COUNT)
-	var count := _groupCount * Profile.CHAIN_SLOTS * Profile.LANE_COUNT
+	_sparklesPerBody = tunable_int("SPARKLE_COUNT", Profile.SPARKLE_COUNT)
+	assert(_sparklesPerBody >= 1 and _sparklesPerBody <= Profile.MAX_SPARKLES_PER_BODY,
+			"Cross-filter sparkles: %d sparkles per body is outside 1..%d." % [
+				_sparklesPerBody, Profile.MAX_SPARKLES_PER_BODY])
+	# Room for every body the shader can surround; _applyBodies() shows only
+	# the slots of the bodies actually present.
+	var count := _sparklesPerBody * Profile.MAX_BODIES
 	assert(count <= Profile.MAX_INSTANCES,
 			"Cross-filter sparkles: %d instances exceeds MAX_INSTANCES %d." % [count, Profile.MAX_INSTANCES])
-	assert(Profile.PERIOD_MAX_SECONDS >= Profile.PERIOD_MIN_SECONDS,
-			"Cross-filter sparkles: PERIOD_MAX_SECONDS is below the derived minimum.")
+	assert(Profile.LEVELS.size() == Profile.SHEET_COLUMNS
+			and Profile.ROW_WEIGHTS.size() == Profile.SHEET_ROWS,
+			"Cross-filter sparkles: LEVELS and ROW_WEIGHTS must match the sheet's columns and rows.")
+	_sheet = load(Profile.SHEET_PATH) as Texture2D
+	assert(_sheet != null, "Cross-filter sparkles: cannot load %s." % Profile.SHEET_PATH)
+	assert(Vector2i(_sheet.get_width(), _sheet.get_height()) == Profile.SHEET_SIZE,
+			"Cross-filter sparkles: the tile sheet is not %s." % str(Profile.SHEET_SIZE))
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
@@ -247,69 +256,62 @@ func _build() -> void:
 
 func _applyUniforms() -> void:
 	_frameRate = tunable("FRAME_RATE", Profile.FRAME_RATE)
-	var rayLength := tunable("RAY_LENGTH", Profile.RAY_LENGTH)
 	var m := _material
+	m.set_shader_parameter("sheet", _sheet)
+	m.set_shader_parameter("tile_size", Profile.TILE_SIZE)
+	m.set_shader_parameter("tile_centre", Profile.TILE_CENTRE)
+	m.set_shader_parameter("sheet_columns", Profile.SHEET_COLUMNS)
+	m.set_shader_parameter("sheet_rows", Profile.SHEET_ROWS)
+	m.set_shader_parameter("design_height", Profile.RETRO_DESIGN_HEIGHT)
+	m.set_shader_parameter("levels", PackedFloat32Array(Profile.LEVELS))
+	m.set_shader_parameter("row_cumulative", _rowCumulative())
+	m.set_shader_parameter("min_brightness", Profile.MIN_BRIGHTNESS)
 	m.set_shader_parameter("seed", _activeSeed)
 	m.set_shader_parameter("total_duration", _totalDuration)
 	m.set_shader_parameter("settle_seconds", Profile.SETTLE_SECONDS)
-	m.set_shader_parameter("group_count", _groupCount)
-	m.set_shader_parameter("chain_slots", Profile.CHAIN_SLOTS)
-	m.set_shader_parameter("lane_count", Profile.LANE_COUNT)
-	m.set_shader_parameter("idle_active_chance", tunable("IDLE_ACTIVE_CHANCE", Profile.IDLE_ACTIVE_CHANCE))
-	m.set_shader_parameter("chain_chance", tunable("CHAIN_CHANCE", Profile.CHAIN_CHANCE))
-	m.set_shader_parameter("entrance_spread", Profile.ENTRANCE_SPREAD_SECONDS)
-	m.set_shader_parameter("entrance_peak_gain", Profile.ENTRANCE_PEAK_GAIN)
-	m.set_shader_parameter("entrance_decay", Profile.ENTRANCE_DECAY_SECONDS)
+	m.set_shader_parameter("sparkles_per_body", _sparklesPerBody)
+	m.set_shader_parameter("entrance_count", Profile.ENTRANCE_COUNT)
+	m.set_shader_parameter("entrance_window", Profile.ENTRANCE_WINDOW_SECONDS)
+	m.set_shader_parameter("entrance_peak_boost", Profile.ENTRANCE_PEAK_BOOST)
+	m.set_shader_parameter("peak_exponent", Profile.PEAK_EXPONENT)
+	m.set_shader_parameter("rest_start", Profile.REST_START_SECONDS)
+	m.set_shader_parameter("rest_end_margin", Profile.REST_END_MARGIN_SECONDS)
+	m.set_shader_parameter("rest_passes", _restPasses(_totalDuration))
 	m.set_shader_parameter("life_min", Profile.LIFE_MIN_SECONDS)
 	m.set_shader_parameter("life_max", Profile.LIFE_MAX_SECONDS)
-	m.set_shader_parameter("rise_min", Profile.RISE_MIN_SECONDS)
-	m.set_shader_parameter("rise_max", Profile.RISE_MAX_SECONDS)
+	m.set_shader_parameter("rise_seconds", Profile.RISE_SECONDS)
 	m.set_shader_parameter("fall_exponent", Profile.FALL_EXPONENT)
-	m.set_shader_parameter("birth_jitter", Profile.BIRTH_JITTER_SECONDS)
-	m.set_shader_parameter("chain_step_min", Profile.CHAIN_STEP_MIN_SECONDS)
-	m.set_shader_parameter("chain_step_max", Profile.CHAIN_STEP_MAX_SECONDS)
-	m.set_shader_parameter("period_min", Profile.PERIOD_MIN_SECONDS)
-	m.set_shader_parameter("period_max", Profile.PERIOD_MAX_SECONDS)
-	m.set_shader_parameter("peak_min", Profile.PEAK_MIN)
-	m.set_shader_parameter("peak_skew", Profile.PEAK_SKEW)
-	m.set_shader_parameter("chain_peak_min", Profile.CHAIN_PEAK_MIN)
-	m.set_shader_parameter("chain_peak_max", Profile.CHAIN_PEAK_MAX)
+	m.set_shader_parameter("flicker_base", Profile.FLICKER_BASE)
 	m.set_shader_parameter("flicker_depth", Profile.FLICKER_DEPTH)
-	m.set_shader_parameter("flicker_rate_min", Profile.FLICKER_RATE_MIN)
-	m.set_shader_parameter("flicker_rate_max", Profile.FLICKER_RATE_MAX)
-	m.set_shader_parameter("edge_scale", Profile.EDGE_SCALE)
-	m.set_shader_parameter("edge_spread", tunable("EDGE_SPREAD", Profile.EDGE_SPREAD))
-	m.set_shader_parameter("edge_outward_bias", Profile.EDGE_OUTWARD_BIAS)
-	m.set_shader_parameter("drift_up_min", Profile.DRIFT_UP_MIN)
-	m.set_shader_parameter("drift_up_max", Profile.DRIFT_UP_MAX)
-	m.set_shader_parameter("drift_side", Profile.DRIFT_SIDE)
-	m.set_shader_parameter("chain_gap_fraction", Profile.CHAIN_GAP_FRACTION)
-	m.set_shader_parameter("ray_angle_degrees", tunable("RAY_ANGLE_DEGREES", Profile.RAY_ANGLE_DEGREES))
-	m.set_shader_parameter("ray_length", rayLength)
-	m.set_shader_parameter("ray_min_fraction", Profile.RAY_MIN_FRACTION)
-	m.set_shader_parameter("ray_length_exponent", Profile.RAY_LENGTH_EXPONENT)
-	m.set_shader_parameter("ray_gain", Profile.RAY_GAIN)
-	m.set_shader_parameter("ray_exponent", Profile.RAY_EXPONENT)
-	m.set_shader_parameter("ray_taper", Profile.RAY_TAPER)
-	m.set_shader_parameter("ray_width", Profile.RAY_WIDTH)
-	m.set_shader_parameter("ray_min_pixels", Profile.RAY_MIN_PIXELS)
-	m.set_shader_parameter("ray_root_widen", Profile.RAY_ROOT_WIDEN)
-	m.set_shader_parameter("core_base", Profile.CORE_BASE)
-	m.set_shader_parameter("core_gain", Profile.CORE_GAIN)
-	m.set_shader_parameter("core_sigma", Profile.CORE_SIGMA)
-	m.set_shader_parameter("core_sigma_min", Profile.CORE_SIGMA_MIN)
-	m.set_shader_parameter("core_sigma_gain", Profile.CORE_SIGMA_GAIN)
-	m.set_shader_parameter("core_min_pixels", Profile.CORE_MIN_PIXELS)
-	m.set_shader_parameter("halo_gain", Profile.HALO_GAIN)
-	m.set_shader_parameter("halo_sigma_scale", Profile.HALO_SIGMA_SCALE)
-	# The quad has to hold the longest arm and the halo's visible tail.
-	m.set_shader_parameter("quad_half",
-			maxf(rayLength, Profile.CORE_SIGMA * Profile.HALO_SIGMA_SCALE * 3.0) * 1.1)
-	assert(Profile.RAMP_ENERGY.size() == 8 and Profile.RAMP_COLORS.size() == 8,
-			"Cross-filter sparkle ramp must have exactly eight stops.")
-	for k in 8:
-		m.set_shader_parameter("ramp_e%d" % k, Profile.RAMP_ENERGY[k])
-		m.set_shader_parameter("ramp_c%d" % k, Profile.RAMP_COLORS[k])
+	m.set_shader_parameter("flicker_rate", Profile.FLICKER_RATE)
+	m.set_shader_parameter("ring_radius", tunable("RING_RADIUS", Profile.RING_RADIUS))
+	m.set_shader_parameter("ring_spread", tunable("RING_SPREAD", Profile.RING_SPREAD))
+	m.set_shader_parameter("inner_chance", Profile.INNER_CHANCE)
+	m.set_shader_parameter("inner_min", Profile.INNER_MIN)
+	m.set_shader_parameter("inner_max", Profile.INNER_MAX)
+	m.set_shader_parameter("raise", Profile.RAISE)
+	m.set_shader_parameter("drift_up", tunable("DRIFT_UP", Profile.DRIFT_UP))
+
+
+static func _rowCumulative() -> PackedFloat32Array:
+	var sums := PackedFloat32Array()
+	var total := 0.0
+	for weight: float in Profile.ROW_WEIGHTS:
+		total += weight
+	assert(is_equal_approx(total, 1.0), "Cross-filter sparkle row weights must sum to 1.")
+	var running := 0.0
+	for weight: float in Profile.ROW_WEIGHTS:
+		running += weight / total
+		sums.append(running)
+	return sums
+
+
+## Idle slots are reborn once per window about as long as the mock-up's idle
+## window, so a longer playback keeps the same density: one pass in battle
+## mode (2.6 s), three in reference mode (6 s).
+static func _restPasses(duration: float) -> int:
+	var window := duration - Profile.REST_START_SECONDS - Profile.REST_END_MARGIN_SECONDS
+	return maxi(1, roundi(window / Profile.MOCK_REST_WINDOW_SECONDS))
 
 
 ## One body per cast-context target, or the effect's own position with the
@@ -320,6 +322,8 @@ func _applyBodies() -> void:
 	if _context != null:
 		for index in _context.target_world_positions.size():
 			if centres.size() >= Profile.MAX_BODIES:
+				push_warning("Cross-filter sparkles surround only the first %d of %d targets." % [
+					Profile.MAX_BODIES, _context.target_world_positions.size()])
 				break
 			var bounds: AABB = _context.target_body_bounds[index]
 			centres.append(_context.target_world_positions[index] + bounds.get_center())
@@ -329,6 +333,8 @@ func _applyBodies() -> void:
 		centres.append(global_position + bounds.get_center())
 		halves.append(_halvesOf(bounds))
 	var count := centres.size()
+	if _multimesh != null:
+		_multimesh.visible_instance_count = count * _sparklesPerBody
 	while centres.size() < Profile.MAX_BODIES:
 		centres.append(Vector3.ZERO)
 		halves.append(Vector2.ZERO)
