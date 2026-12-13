@@ -6,7 +6,11 @@ param(
 	[string]$Marker,
 	[string]$GodotPath = './Godot_v4.4-stable_win64.exe',
 	[ValidateRange(1, [int]::MaxValue)]
-	[int]$TimeoutSeconds = 60
+	[int]$TimeoutSeconds = 60,
+	## Launch with a window and the project's own renderer instead of --headless, for probes
+	## that read rendered pixels. Never add --rendering-method here: the world map is only
+	## palette-exact on the project renderer, and probe_clouds fails under gl_compatibility.
+	[switch]$Renderer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,7 +93,12 @@ try {
 	$startInfo.CreateNoWindow = $true
 	$startInfo.RedirectStandardOutput = $true
 	$startInfo.RedirectStandardError = $true
-	$startInfo.Arguments = (@('--headless', '--path', '.', '--script', $Script) |
+	$godotArguments = if ($Renderer) {
+		@('--path', '.', '--audio-driver', 'Dummy', '--script', $Script)
+	} else {
+		@('--headless', '--path', '.', '--script', $Script)
+	}
+	$startInfo.Arguments = ($godotArguments |
 		ForEach-Object { ConvertTo-WindowsCommandLineArgument $_ }) -join ' '
 
 	$process = [System.Diagnostics.Process]::new()

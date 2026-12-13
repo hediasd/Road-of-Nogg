@@ -3,8 +3,10 @@
 ## A probe is registered in a manifest under checks/manifests/. Each entry names the script,
 ## the exact marker the probe prints on success, its timeout, whether the sweep expects a pass or a
 ## failure (the runner's own negative control expects a failure), whether the entry gates the sweep,
-## and whether it needs a renderer -- a renderer entry is listed and skipped, because run_probe.ps1
-## always launches Godot headless.
+## and whether it needs a renderer. By default a renderer entry is listed and skipped, because
+## the sweep launches Godot headless. With -Renderer, renderer entries run too, each opening a
+## window on the project's own renderer for a few seconds; combine it with -Filter to keep it
+## short, e.g. -Filter worldmap -Renderer.
 ##
 ## A quarantined entry (gate false) still runs and is still reported; it just cannot fail the sweep.
 ## Its note says why it was quarantined. See docs/DEVELOPMENT.md.
@@ -13,7 +15,8 @@
 param(
 	[string]$Filter = '',
 	[string]$ManifestDirectory = 'checks/manifests',
-	[string]$RunProbePath = 'checks/run_probe.ps1'
+	[string]$RunProbePath = 'checks/run_probe.ps1',
+	[switch]$Renderer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -109,7 +112,7 @@ $failed = 0
 $skipped = 0
 $quarantined = 0
 foreach ($entry in $entries) {
-	if ($entry.Renderer) {
+	if ($entry.Renderer -and -not $Renderer) {
 		# Counted as skipped rather than gated: a gated probe the sweep never ran must not read as
 		# a failure in the final ratio.
 		$skipped += 1
@@ -127,11 +130,15 @@ foreach ($entry in $entries) {
 	$stderrPath = "$logStem.err.log"
 	$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 	## Start-Process does not quote for you, and this repository's path contains a space.
-	$process = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+	$probeArguments = @(
 		'-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $runProbe),
 		'-Script', ('"{0}"' -f $entry.Script), '-Marker', ('"{0}"' -f $entry.Marker),
 		'-TimeoutSeconds', $entry.Timeout
-	) -WorkingDirectory $projectRoot -NoNewWindow -Wait -PassThru `
+	)
+	if ($entry.Renderer) {
+		$probeArguments += '-Renderer'
+	}
+	$process = Start-Process -FilePath 'powershell.exe' -ArgumentList $probeArguments -WorkingDirectory $projectRoot -NoNewWindow -Wait -PassThru `
 		-RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 	$stopwatch.Stop()
 
