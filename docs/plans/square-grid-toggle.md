@@ -14,6 +14,13 @@ square battle's speed-ordered individual turns, its fixed 4v4, or its HUD, and
 it does not load anything from the frozen archive. The archive may be read as a
 source of square geometry; it is never launched, extracted or compared against.
 
+**Revision, 2026-12-13 (user-approved).** GRID-3 found that spell effects
+which read a footprint are not only hex-shaped on square but **misplaced**:
+`HexVfxFootprint.fromCells` builds its own hex layout, so on far columns the
+footprint lands about 7 units off. The user chose to fix it in this cycle. This
+revision adds GRID-6 and moves validation after it. GRID-1 to GRID-4 were
+already committed when it was written; nothing else in their items changed.
+
 ## Outcome
 
 The setup screen has a Grid choice, default Hex. Picking Square plays the chosen
@@ -393,6 +400,70 @@ covers the battle HUD; the setup form is covered by eye in validation.
   added to the two docs points at an existing file.
 - Deferred: the Grid option fits the setup form at the target window sizes.
 
+### GRID-6 — Land footprint spell effects on the battle's own cells
+
+**Model:** Opus 5 / GPT Sol
+
+**Model rationale:** This is a shared-contract migration of a VFX helper that a
+whole library of effects reads. The session has to choose how the battle's
+layout reaches `HexVfxFootprint` without changing a single hex frame, enumerate
+every caller, and prove that with the existing VFX probes. That is boundary
+judgement under a strict compatibility rule, not a recipe.
+
+**Depends on:** GRID-3.
+
+**Touches:**
+- `effects/HexVfxFootprint.gd`
+- `effects/HexBattleVfxBridge.gd`
+- `battle/HexBattleCombatFeedback.gd`
+- `effects/cube_placeholders/*.gd` (only where an effect computes cell
+  geometry itself instead of asking the footprint)
+- `checks/vfx/probe_square_footprint.gd` (new) and its `.uid`
+- `checks/manifests/square_board.json`
+- `BACKLOG.md` (remove only the "Square footprints for spell effects" entry
+  GRID-4 appended, or narrow it to what remains)
+
+**End state:** On a square board, every effect that reads a spell's footprint
+centres and spreads over the square cells the spell actually hit, and
+`containsWorldPoint` and the other footprint queries answer for square cells.
+On hex, every effect's appearance, timing, playback and lifecycle are
+unchanged.
+
+**Implementation (brief):** Read GRID-3's commit body first: it lists the
+twelve affected cube compositions (six in `ImpactComposition`, six in
+`ControlComposition`), the five dormant hex area effects and the ground wash,
+and explains that `SquareBattleLayout` subclasses `HexBattleLayout` and is
+chosen by the visual adapter. Today `HexVfxFootprint.fromCells(cells, map)`
+builds a fresh `HexBattleLayout`; `HexBattleVfxBridge` and
+`effects/VfxDebugWorld.gd` call it. The tension: the battle's layout has to
+reach the footprint, but the footprint is a compatibility surface, and
+`VfxDebugWorld.gd` and the batch-capture tools must keep working untouched
+(they are not in this Touches list). An optional layout argument that defaults
+to today's behaviour is the obvious seam; choose it or something better, and
+say why in the commit body. Footprint queries that assume a hex cell shape
+(`containsWorldPoint`, `worldDiameter`, `densityRadiusHint`) need a square
+answer when the layout is square. The dormant effects need no work beyond what
+the footprint gives them for free. Enumerate every caller of what you change in
+the commit body.
+
+The new probe builds footprints for the same cells under the hex layout and
+under `SquareBattleLayout`, and checks: square centres equal
+`SquareBattleLayout.cellCenter`, square containment matches square cells, and
+hex results equal what `fromCells(cells, map)` returns today. Marker
+`SQUARE_FOOTPRINT_OK`, gated, appended to `checks/manifests/square_board.json`.
+
+**Risk:** Any hex frame that moves breaks the shared-contract rule. The cube
+VFX probes and any stored goldens catch it; a probe that changes its reported
+numbers on hex is a failure, not something to re-baseline.
+
+**Validation:**
+- Self-contained: `run_probe_sweep.ps1 -Filter probe_square_footprint`, then
+  `-Filter checks/vfx/` (every cube VFX probe), then `probe_vfx_contract`
+  (quarantined; record that its output is unchanged), `probe_square_board`,
+  and the headless code check.
+- Deferred: on a square battle, the twelve compositions visibly centre on the
+  cells the spell hit.
+
 ### GRID-5 — Validate square and hex side by side
 
 **Model:** Opus 5 / GPT Sol
@@ -401,13 +472,14 @@ covers the battle HUD; the setup form is covered by eye in validation.
 board looks and whether play feels right on it, across work from two waves —
 the session judging it must not be one that built it.
 
-**Depends on:** GRID-1, GRID-2, GRID-3, GRID-4.
+**Depends on:** GRID-1, GRID-2, GRID-3, GRID-4, GRID-6.
 
 **Touches:**
 - `debug/square-grid-validation/` (new, scratch captures; not committed unless
   a sketch earns promotion)
 - `docs/sketches/` (only if a capture settles a judgement call)
-- any file a defect fix needs, limited to the four items' Touches lists
+- any file a defect fix needs, limited to the Touches lists of GRID-1, GRID-2,
+  GRID-3, GRID-4 and GRID-6, plus `simulation/PassiveSkillResolver.gd`
 
 **End state:** A recorded pass or fail for each deferred check above, with the
 revision and any unrelated in-flight changes. On pass, the cycle closes: the
@@ -436,12 +508,16 @@ from setup, move, melee, cast an area spell, save and reload.
 | 2 | GRID-2 | the simulator must accept `"square"` before the board can start a square battle |
 | 3 | GRID-3 | needs GRID-2 to start a real square battle; owns `HexBattleController.gd` |
 | 4 | GRID-4 | reuses `HexBattleController.gd` after GRID-3 is committed |
-| 5 | GRID-5 | validation, standalone, alone in a quiet tree |
+| 5 | GRID-6 | added by the 2026-12-13 revision; effect files no other item owns |
+| 6 | GRID-5 | validation, standalone, alone in a quiet tree |
 
 Every wave is one item: each depends on the one before, so nothing here can run
-in parallel. Four implementation items, so no convergence review is scheduled.
-Run by subagent dispatch (see `AGENTS.md`, "Running a cycle through
-subagents"): GRID-1, GRID-3 and GRID-5 on Opus; GRID-2 and GRID-4 on Sonnet.
+in parallel. Five implementation items after the revision, so one convergence
+review is due after item 2. That point was already passed when the revision
+was written, so the review runs at the next wave boundary: before GRID-6 is
+dispatched. Run by subagent
+dispatch (see `AGENTS.md`, "Running a cycle through subagents"): GRID-1,
+GRID-3, GRID-6 and GRID-5 on Opus; GRID-2 and GRID-4 on Sonnet.
 
 ## Deliberately excluded
 
@@ -450,7 +526,8 @@ subagents"): GRID-1, GRID-3 and GRID-5 on Opus; GRID-2 and GRID-4 on Sonnet.
 - **Square maps and square authoring** in the map editor. Maps stay hex-authored;
   square reads the same cells. A per-map grid would be its own cycle.
 - **Eight-neighbour square.** The user chose four.
-- **Square footprints in spell VFX.** Editing shared VFX is a separate
-  shared-contract migration; it goes to the backlog.
+- **Square footprints in spell VFX** were excluded at first and brought in by
+  the 2026-12-13 revision as GRID-6, because the footprints were misplaced, not
+  only hex-shaped.
 - **AI retuning for square**, and renaming the hex-prefixed battle files.
 - **Square in road and world-map embedded battles.** They stay hex.
