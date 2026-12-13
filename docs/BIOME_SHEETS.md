@@ -80,6 +80,24 @@ texture; the builder and probe decode the PNG from its raw bytes.
   after slugging (`road dots` becomes `road_dots`).
 - Props come from `props.json` filtered by `BIOME`, never from the picks.
 
+**Cells to keep out of ground areas.** There is no exclude list: to leave a cell
+out, split the area around it into several rects. Leave out two kinds of cell:
+
+- **Another biome's land.** A ground area covers its biome and the borders it
+  shares with others, not a patch of another biome inside the same rect. The
+  desert areas skip the snow sample at 1056,240 (with the faded icons on it), and
+  the forest areas skip the orange-ledge cells of the sand plateau at 1088,704,
+  which belong to the desert's landforms.
+- **Cells under a sprite drawn in ground colours.** Paint-out (below) scores a
+  donor by how many of the dirty cel's ground-coloured pixels it reproduces, so a
+  body drawn in `00a808`, `0b696a` or `54d8d8` comes back as terrain: palms and
+  broadleaf trees become bush checkers, a peak's green face a bush corner, the
+  teal house a bank line, the shrine's pool a river strip. After changing the
+  picks, look at every ground entry whose `PAINTED` is not empty (only those can
+  hold an invented tile) and leave its source cell out if the tile is not real
+  terrain. Ledge cells under towers, canal locks and road stops on rivers, and
+  stepping stones over water give believable terrain and stay.
+
 ## Sheet layout
 
 Tiles are 16 px (the tile law, `WORLDMAP_DESIGN.md` §1), 16 columns wide. Three
@@ -112,16 +130,16 @@ Abridged; one entry of each kind:
 	"SOURCE_SHA256": "…",
 	"TILE": 16,
 	"COLUMNS": 16,
-	"ROWS": 27,
+	"ROWS": 25,
 	"SECTIONS": [
-		{"KIND":"ground","FIRST_ROW":0,"ROWS":22},
-		{"KIND":"decal","FIRST_ROW":22,"ROWS":3},
-		{"KIND":"prop","FIRST_ROW":25,"ROWS":2}
+		{"KIND":"ground","FIRST_ROW":0,"ROWS":20},
+		{"KIND":"decal","FIRST_ROW":20,"ROWS":3},
+		{"KIND":"prop","FIRST_ROW":23,"ROWS":2}
 	],
 	"ENTRIES": [
 		{"ID":"desert.ground.000","KIND":"ground","CELL":[0,0],"SPAN":[1,1],"SOURCE":[896,48],"COLOURS":["ffd363"],"COUNT":646,"PAINTED":[]},
-		{"ID":"desert.decal.dunes.0","KIND":"decal","LABEL":"dunes","CELL":[0,22],"SPAN":[1,1],"SOURCE":[608,144],"COUNT":1},
-		{"ID":"desert.tower","KIND":"prop","LABEL":"tower","CELL":[0,25],"SPAN":[1,1],"SOURCE":[601,266],"FRAME":[6,403,6,13],"FOOT":[2,12]}
+		{"ID":"desert.decal.dunes.0","KIND":"decal","LABEL":"dunes","CELL":[0,20],"SPAN":[1,1],"SOURCE":[608,144],"COUNT":1},
+		{"ID":"desert.tower","KIND":"prop","LABEL":"tower","CELL":[0,23],"SPAN":[1,1],"SOURCE":[601,266],"FRAME":[6,371,6,13],"FOOT":[2,12]}
 	]
 }
 ```
@@ -186,7 +204,9 @@ outlines in `0b696a`, sand inside sprites. Keeping a dirty cel's "ground" pixels
 would keep that residue. The cost is that a covered cel's ground is approximated by
 the nearest clean cel. The builder prints how many painted cels differ from their
 donor in visible ground-coloured pixels. Most of those differences are sprite bodies
-that were removed correctly, but check that count when the picks change.
+that were removed correctly. The count does not single out bodies the donor
+reproduced as terrain; "Cells to keep out of ground areas" under Inputs says how to
+find those.
 
 So every 8 px cel of every ground tile is a clean cel of the source: either the one
 at its own position or the donor that `PAINTED` names.
