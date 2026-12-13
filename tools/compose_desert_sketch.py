@@ -23,7 +23,7 @@ SRC = Image.open(f"{ROOT}/assets/worldmap/source/tilesource.png").convert("RGBA"
 DESC = json.load(open(f"{ROOT}/data/worldmap/biomes/desert.json"))
 ENTRY = {e["ID"]: e for e in DESC["ENTRIES"]}
 
-TW, TH = 24, 16            # tiles
+TW, TH = 16, 11            # tiles: the size the road scene's framing fits beside its panel
 CW, CH = TW * 2, TH * 2    # cels
 CLASS_OF = {
     (0xff, 0xd3, 0x63): "S", (0xbd, 0xd1, 0x06): "G", (0x54, 0xd8, 0xd8): "R",
@@ -88,13 +88,13 @@ def fill(x0, y0, x1, y1, c):
             grid[y][x] = c
 
 
-RIVER_X = 29                       # one cel wide, x 232..240 px
-fill(0, 27, CW, CH, "W")           # sea along the bottom
-fill(36, 22, CW, 27, "W")          # bay in the south-east
-fill(40, 19, CW, 22, "W")
-fill(RIVER_X, 0, RIVER_X + 1, 27, "W")
-fill(36, 3, 45, 10, "G")           # grass rise for the peaks
-fill(2, 4, 12, 7, "S")
+# The road scene draws its panel over the region's east side, so the levels and the town stay
+# west of tile 10 and the east is scenery: the peaks and the bay.
+RIVER_X = 16                       # one cel wide, x 128..136 px
+fill(0, 19, CW, CH, "W")           # sea along the bottom
+fill(25, 13, CW, 19, "W")          # bay in the south-east
+fill(RIVER_X, 0, RIVER_X + 1, 19, "W")
+fill(22, 1, 30, 8, "G")            # grass rise for the peaks
 
 
 def ring(target, c):
@@ -114,7 +114,7 @@ def ring(target, c):
 
 
 ring("W", "G")
-for x, y in ((28, 3), (30, 11), (28, 17), (30, 21), (35, 26), (12, 26), (22, 26), (36, 4), (44, 9)):
+for x, y in ((15, 2), (17, 9), (15, 14), (23, 18), (8, 18), (22, 2), (29, 7)):
     grid[y][x] = "B"                # bush clumps on the banks
 
 # ---- choose a source cel per target cel -------------------------------------------------------
@@ -151,21 +151,21 @@ def paste_prop(entry_id, fx, fy):
 
 
 # ---- decals -----------------------------------------------------------------------------------
-for tx, ty, n in ((1, 9, 0), (2, 9, 1), (1, 10, 3), (2, 10, 4), (3, 10, 5), (4, 11, 2), (5, 11, 1)):
-    paste_tile(f"desert.decal.dunes.{n}", tx * 16, ty * 16 + 8)
-for tx, ty, n in ((19, 12, 0), (21, 13, 1), (8, 14, 0), (15, 15, 1)):
+for tx, ty, n in ((0, 7, 0), (1, 7, 1), (2, 7, 3), (1, 8, 4)):
+    paste_tile(f"desert.decal.dunes.{n}", tx * 16, ty * 16)
+for tx, ty, n in ((3, 10, 0), (9, 10, 1), (13, 8, 0), (15, 9, 1)):
     paste_tile(f"desert.decal.water_ripples.{n}", tx * 16, ty * 16)
 
 # ---- road: town, then four levels, every leg straight -----------------------------------------
-TOWN = (160, 136)
-LEVELS = [(64, 136), (64, 48), (288, 48), (288, 160)]
+TOWN = (80, 96)
+LEVELS = [(24, 96), (24, 32), (160, 32), (160, 112)]
 path = [TOWN] + LEVELS
 H_DOTS, V_DOTS = "desert.decal.road_dots.2", "desert.decal.road_dots.0"
 for (ax, ay), (bx, by) in zip(path, path[1:]):
     if ay == by:
         lo, hi = min(ax, bx) + 8, max(ax, bx) - 8
         if (ax, ay) == TOWN or (bx, by) == TOWN:
-            hi = min(hi, TOWN[0] - 56)
+            hi = min(hi, TOWN[0] - 32)
         for x in range(lo, hi, 16):
             if abs(x + 8 - (RIVER_X * 8 + 4)) < 12:
                 continue
@@ -175,24 +175,24 @@ for (ax, ay), (bx, by) in zip(path, path[1:]):
             paste_tile(V_DOTS, ax - 11, y)
 
 props = []
-props.append(("desert.canal_lock", RIVER_X * 8 + 4, 52))
+props.append(("desert.canal_lock", RIVER_X * 8 + 4, 36))
 for lx, ly in LEVELS:
     props.append(("desert.road_stop", lx, ly + 4))
 # the town, gathered around its square
 props += [
-    ("desert.shrine", 160, 122), ("desert.twin_tower", 136, 128), ("desert.long_house", 186, 126),
-    ("desert.wide_house", 144, 152), ("desert.hut", 178, 150), ("desert.hut", 190, 156),
-    ("desert.tower", 122, 150), ("desert.tower", 204, 140), ("desert.palm", 112, 132),
-    ("desert.palm", 200, 116),
+    ("desert.shrine", 80, 84), ("desert.twin_tower", 58, 92), ("desert.long_house", 104, 90),
+    ("desert.wide_house", 70, 116), ("desert.hut", 96, 112), ("desert.hut", 108, 118),
+    ("desert.tower", 50, 112), ("desert.tower", 114, 104), ("desert.palm", 46, 86),
+    ("desert.palm", 112, 74),
 ]
 # mountains: rocks in the north-west, peaks on the north-east grass
-props += [("desert.rock", x, y) for x, y in ((24, 30), (40, 24), (32, 44), (104, 28), (120, 40),
-                                               (96, 76), (20, 92))]
-props += [("desert.peak", x, y) for x, y in ((304, 40), (322, 64), (342, 44), (334, 30))]
+props += [("desert.rock", x, y) for x, y in ((12, 18), (52, 16), (72, 26), (14, 64), (60, 56))]
+props += [("desert.peak", x, y) for x, y in ((196, 22), (216, 38), (192, 52), (222, 58))]
 # the coast and the river
-props += [("desert.palm", x, y) for x, y in ((268, 196), (256, 176), (304, 150), (216, 210), (120, 212), (276, 120))]
-props += [("desert.scrub", x, y) for x, y in ((92, 172), (224, 96), (256, 120), (40, 184))]
-props += [("desert.cactus", x, y) for x, y in ((112, 96), (248, 96), (24, 160), (200, 70))]
+props += [("desert.palm", x, y) for x, y in ((40, 149), (112, 149), (150, 144), (180, 124),
+                                               (148, 92))]
+props += [("desert.scrub", x, y) for x, y in ((106, 56), (184, 84), (60, 136))]
+props += [("desert.cactus", x, y) for x, y in ((88, 50), (176, 100), (14, 132))]
 for entry_id, fx, fy in sorted(props, key=lambda p: p[2]):
     paste_prop(entry_id, fx, fy)
 
