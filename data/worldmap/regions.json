@@ -85,5 +85,16 @@
 		"GRID": 1,
 		"FOG_COLOR": "bae8e2",
 		"VOID_COLOR": "37aeae"
+	},
+	{
+		"NAME": "desert_sketch",
+		"DESCRIPTION": "A small desert sketch map composed 2026-12-13 from the desert biome sheet by tools/compose_desert_sketch.py: every ground cel and every decal and prop is cut from that sheet, none drawn. 24x16 walk tiles. One town in the middle at tile (10, 8.5), four level discs at (4, 8.5), (4, 3), (18, 3) and (18, 10), joined by straight dotted roads so each leg is one road segment; the road crosses the river on a canal lock. Rocks in the north-west, peaks on grass in the north-east, sea along the south. No road is wired to it yet. Its name, and the town's and levels' names, are Henri's to give.",
+		"KIND": "painted",
+		"TEXTURE": "res://assets/worldmap/regions/desert_sketch.png",
+		"TILES_WIDE": 24,
+		"TILES_TALL": 16,
+		"GRID": 16,
+		"FOG_COLOR": "bae8e2",
+		"VOID_COLOR": "37aeae"
 	}
 ]
