@@ -136,6 +136,31 @@ func _coverageAt(mapPos: Vector2i) -> float:
 ## pixel values to a linear prediction is why this check first came back wrong by a wide,
 ## consistent margin -- 0.6711 observed against 0.5046 predicted at coverage 1.0 -- for every
 ## trial at once, which is the signature of a colour-space mismatch rather than a shader defect.
+func _mapPixel(world: Vector3) -> Vector2i:
+	return Vector2i(roundi(world.x * float(Uniforms.TILE_PIXELS)), roundi(world.z * float(Uniforms.TILE_PIXELS)))
+
+
+func _opaque(c: Color) -> Color:
+	return Color(c.r, c.g, c.b, 1.0)
+
+
+## What a ground colour becomes under a full cloud shadow: darkened by SHADE and snapped to the
+## nearest palette entry -- the same arithmetic probe_clouds.gd's `_shadowOf` checks against
+## the artist's own shadow colours.
+func _snapDarkened(source: Color, palette: PackedColorArray) -> Color:
+	var shaded := Color(source.r * (1.0 - SHADE), source.g * (1.0 - SHADE), source.b * (1.0 - SHADE))
+	var best := _opaque(source)
+	var bestDistance := 1e9
+	for e in palette:
+		var d := (shaded.r - e.r) * (shaded.r - e.r) \
+			+ (shaded.g - e.g) * (shaded.g - e.g) \
+			+ (shaded.b - e.b) * (shaded.b - e.b)
+		if d < bestDistance:
+			bestDistance = d
+			best = _opaque(e)
+	return best
+
+
 func _srgbToLinear(c: float) -> float:
 	return c / 12.92 if c <= 0.04045 else pow((c + 0.055) / 1.055, 2.4)
 
@@ -196,8 +221,43 @@ func _run(region: Dictionary) -> void:
 
 	# A ground point beside the foot, not under the sprite's own screen footprint, so it can be
 	# sampled without the prop occluding it.
-	var besideWorld := base + Vector3(1.5, 0.0, 0.0)
-	var besideMap := Vector2i(roundi(besideWorld.x * float(Uniforms.TILE_PIXELS)), roundi(besideWorld.z * float(Uniforms.TILE_PIXELS)))
+	#
+	# CHOSEN, NOT FIXED. It used to be a fixed 1.5 units east of the base, which on temp2 lands
+	# on e69900 -- the region's darkest sand. Darkened by SHADE and snapped back to the
+	# seven-colour palette, e69900 comes out as e69900 again, so that point could never darken
+	# under any cloud and the check failed while the shader was doing exactly the right thing.
+	# Found 2026-12-13, the first time this probe was run with a renderer in a while. The point
+	# is now the nearest candidate whose own ground colour has somewhere darker to snap to.
+	var palette := PackedColorArray()
+	for i in _props.paletteSize():
+		palette.append(_props.paletteAt(i))
+	var groundImage: Image = (_props.rebuild(region["texture"], "temp2", Uniforms.BILLBOARD_FACE)["ground"] as Texture2D).get_image()
+	_apply(off, region)
+	var besideWorld := Vector3.INF
+	for distance in [1.5, 2.0, 2.5, 3.0]:
+		for direction in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+			var candidate: Vector3 = base + direction * distance
+			var candidateMap := _mapPixel(candidate)
+			if not Rect2i(Vector2i.ZERO, groundImage.get_size()).has_point(candidateMap):
+				continue
+			var colour := groundImage.get_pixelv(candidateMap)
+			if _snapDarkened(colour, palette).is_equal_approx(_opaque(colour)):
+				continue
+			var screen := _camera.unproject_position(candidate)
+			if not Rect2(Vector2.ZERO, Vector2(SIZE)).has_point(screen) \
+					or mask.has(Vector2(int(screen.x), int(screen.y))):
+				continue
+			besideWorld = candidate
+			break
+		if besideWorld != Vector3.INF:
+			break
+	_check("a ground point beside the foot can darken under the palette",
+		besideWorld != Vector3.INF, "searched 1.5-3 units in four directions")
+	if besideWorld == Vector3.INF:
+		besideWorld = base + Vector3(1.5, 0.0, 0.0)
+	var besideMap := _mapPixel(besideWorld)
+	print("  beside point map pixel %s, ground colour %s"
+		% [besideMap, groundImage.get_pixelv(besideMap).to_html(false)])
 
 	# --- pick seeds by CALCULATION rather than luck --------------------------------------
 	#
@@ -232,10 +292,15 @@ func _run(region: Dictionary) -> void:
 		var shadowRect := Rect2i(
 			entry["shadow"], CloudCatalog.pieceAt("temp2", int(entry["piece"]))["shadow"].size
 		)
-		if shadowRect.has_point(mapBase):
+		# Both points or neither: the ground beside the foot is grouped by the coverage at the
+		# BASE, so a seed whose shadow covers one and not the other would put a clear ground
+		# sample in the covered group.
+		var coversBase := shadowRect.has_point(mapBase)
+		var coversBeside := shadowRect.has_point(besideMap)
+		if coversBase and coversBeside:
 			if coveringSeeds.size() < 6:
 				coveringSeeds.append(seed_)
-		elif clearSeeds.size() < 6:
+		elif not coversBase and not coversBeside and clearSeeds.size() < 6:
 			clearSeeds.append(seed_)
 	_check("the search found both a covering and a clear seed",
 		not coveringSeeds.is_empty() and not clearSeeds.is_empty(),
