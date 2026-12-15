@@ -1,0 +1,815 @@
+## ArcBattlePrototype - a fourth battle mode, as a playable prototype.
+##
+## The arena is the tetris battle's backdrop idea with nothing on top of it: a
+## sky, a flat ground plane, and two teams standing on facing arcs, every
+## character a flat pixel-art sprite turned to the camera. The battle itself is
+## a classic JRPG round: fastest first, each fighter picks Attack, a spell or
+## Defend, and the result plays out on the arena.
+##
+## It is also the test bed for the hop-per-digit hit number
+## (`effects/HopDamageNumber.gd`) and the miss dodge. Keys 1-5 switch the number
+## style live, so the candidates can be compared on the same battle; style 5 is
+## the shipping arcing number, for reference.
+##
+## Prototype boundaries: the rules live in `ArcBattleRules.gd` (headless, not
+## `BattleSimulator`), and this scene builds its own small UI from the shared
+## window kit. Nothing here is wired into the hex battle or its setup screen.
+##
+## Keys: arrows + Enter/Space to command and target, Esc to go back, mouse also
+## works. 1-5 number style, H test hits, M test misses, A auto-battle for your
+## team, R new battle.
+
+extends Node
+
+const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
+const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
+const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
+const NoggThemeScript = preload("res://ui/NoggTheme.gd")
+const NoggWindowScript = preload("res://ui/NoggWindow.gd")
+const MenuCursorScript = preload("res://ui/MenuCursor.gd")
+const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
+
+## Placeholder fighters built from sprites already in the project, labelled by
+## slot because naming them is Henri's call. The stats are my defaults for the
+## prototype. `frame` picks one cell of a sheet; the opaque part of that cell is
+## what gets drawn, standing on the ground.
+const KATHERINE := "res://assets/textures/Katherine with Hoshigami Style.png"
+const POT_GIRL := "res://assets/textures/Pot Girl.png"
+const CROAK := "res://assets/textures/Croak.png"
+const ICE_GOLEM := "res://assets/textures/Ice Golem.png"
+const SHEET := "res://assets/textures/Hillslingon.png"
+const ROSTER := [
+	{"label": "A1", "team": 0, "hp": 2100, "atk": 230, "mag": 140, "spd": 14,
+		"texture": KATHERINE, "frame": Rect2i(22, 0, 42, 64)},
+	{"label": "A2", "team": 0, "hp": 1700, "atk": 150, "mag": 270, "spd": 12,
+		"texture": POT_GIRL},
+	{"label": "A3", "team": 0, "hp": 1600, "atk": 120, "mag": 300, "spd": 11,
+		"texture": SHEET, "frame": Rect2i(32, 80, 32, 32)},
+	{"label": "A4", "team": 0, "hp": 1900, "atk": 190, "mag": 160, "spd": 10,
+		"texture": SHEET, "frame": Rect2i(0, 80, 32, 32)},
+	{"label": "B1", "team": 1, "hp": 2400, "atk": 210, "mag": 100, "spd": 13,
+		"texture": CROAK, "frame": Rect2i(0, 0, 48, 32)},
+	{"label": "B2", "team": 1, "hp": 3000, "atk": 240, "mag": 160, "spd": 6,
+		"texture": ICE_GOLEM},
+	{"label": "B3", "team": 1, "hp": 2000, "atk": 200, "mag": 120, "spd": 9,
+		"texture": SHEET, "frame": Rect2i(64, 80, 32, 32)},
+	{"label": "B4", "team": 1, "hp": 2400, "atk": 210, "mag": 100, "spd": 8,
+		"texture": CROAK, "frame": Rect2i(96, 0, 48, 32)},
+]
+
+## Arena. Team A stands on the left arc, team B on the right; each arc is part
+## of one circle around the centre, so the ends of a line sit nearer the enemy
+## than its middle and the two lines face each other.
+const GROUND_SIZE := 80.0
+const GROUND_COLOR := Color(0.39, 0.45, 0.30)
+const GROUND_RING_COLOR := Color(0.33, 0.39, 0.25)
+const GROUND_RING_RADIUS := 6.2
+const ARC_RADIUS := 4.4
+const ARC_SPAN_DEGREES := 90.0
+## World units per sprite pixel, the same for every sprite so they share one
+## pixel density.
+const SPRITE_PIXEL_SIZE := 0.027
+const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
+const CAMERA_POSITION := Vector3(0.0, 3.9, 11.0)
+const CAMERA_TARGET := Vector3(0.0, -0.3, 0.0)
+const CAMERA_FOV := 42.0
+
+## Motion, in seconds and world units.
+const STEP_FORWARD := 0.5
+const STEP_TIME := 0.14
+const LUNGE := 0.45
+const LUNGE_TIME := 0.10
+const CAST_TIME := 0.32
+const TARGET_STAGGER := 0.09
+const DODGE_DISTANCE := 0.55
+const DODGE_HEIGHT := 0.28
+const DODGE_OUT := 0.14
+const DODGE_HOLD := 0.12
+const DODGE_BACK := 0.18
+const HIT_SHAKE := 0.08
+const HIT_SHAKE_TIME := 0.26
+const DOWN_FADE := 0.45
+const AI_THINK := 0.35
+const BETWEEN_TURNS := 0.15
+## Gap between the top of the sprite and the bottom of its number.
+const NUMBER_CLEARANCE := 0.12
+
+## The fifth number style: the shipping arcing number, kept for comparison.
+const STYLE_SHIPPING_ARC := 4
+const SAMPLE_HITS := [8, 64, 512, 4096]
+
+const PHASE_BUSY := "busy"
+const PHASE_COMMAND := "command"
+const PHASE_TARGET := "target"
+const PHASE_OVER := "over"
+
+var rules = RulesScript.new()
+var number_style := HopNumberScript.STYLE_WAVE
+var auto_team_a := false
+
+var _camera: Camera3D
+var _world: Node3D
+var _units := {}
+var _number_layer: Control
+var _theme: Theme
+var _prompt: NoggWindow
+var _command: NoggWindow
+var _command_cursor: MenuCursor
+var _status: NoggWindow
+var _target_marker: Control
+var _help: Label
+var _phase := PHASE_BUSY
+var _command_index := 0
+var _pending_action := ""
+var _targets: Array[int] = []
+var _target_index := 0
+var _seed := 1
+var _battle_generation := 0
+
+
+func _ready() -> void:
+	NoggThemeScript.configure_for_window_height(get_window().size.y)
+	_theme = NoggThemeScript.build_game_theme()
+	_build_world()
+	_build_ui()
+	await get_tree().process_frame
+	start_battle()
+
+
+func _process(_delta: float) -> void:
+	if _target_marker == null:
+		return
+	_target_marker.visible = _phase == PHASE_TARGET and not _targets.is_empty()
+	if _target_marker.visible:
+		var anchor := head_screen_position(_targets[_target_index])
+		_target_marker.position = (anchor - Vector2(_target_marker.size.x * 0.5,
+			_target_marker.size.y)).round()
+
+
+# --- Arena -------------------------------------------------------------------
+
+func _build_world() -> void:
+	var sky_layer := CanvasLayer.new()
+	sky_layer.name = "Sky"
+	sky_layer.layer = -1
+	add_child(sky_layer)
+	var sky := ColorRect.new()
+	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sky.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = SKY_SHADER
+	sky.material = sky_material
+	sky_layer.add_child(sky)
+
+	_world = Node3D.new()
+	_world.name = "Arena"
+	add_child(_world)
+
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_CANVAS
+	environment.background_canvas_max_layer = -1
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.8, 0.8, 0.8)
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var world_environment := WorldEnvironment.new()
+	world_environment.environment = environment
+	_world.add_child(world_environment)
+
+	var ground := MeshInstance3D.new()
+	ground.name = "Ground"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
+	ground.mesh = plane
+	ground.material_override = _flat_material(GROUND_COLOR)
+	_world.add_child(ground)
+
+	# A faint ring marks the arena floor without drawing a board on it.
+	var ring := MeshInstance3D.new()
+	ring.name = "ArenaRing"
+	var disc := CylinderMesh.new()
+	disc.top_radius = GROUND_RING_RADIUS
+	disc.bottom_radius = GROUND_RING_RADIUS
+	disc.height = 0.002
+	disc.radial_segments = 64
+	ring.mesh = disc
+	ring.position.y = 0.002
+	ring.material_override = _flat_material(GROUND_RING_COLOR)
+	_world.add_child(ring)
+
+	_camera = Camera3D.new()
+	_camera.name = "Camera"
+	_camera.fov = CAMERA_FOV
+	_world.add_child(_camera)
+	_camera.look_at_from_position(CAMERA_POSITION, CAMERA_TARGET, Vector3.UP)
+	_camera.current = true
+
+
+func _flat_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = color
+	return material
+
+
+## Where fighter `index` of `count` on `team` stands.
+static func arc_position(team: int, index: int, count: int) -> Vector3:
+	var t := 0.5 if count <= 1 else float(index) / float(count - 1)
+	var angle := deg_to_rad(lerpf(-ARC_SPAN_DEGREES * 0.5, ARC_SPAN_DEGREES * 0.5, t))
+	var side := -1.0 if team == RulesScript.TEAM_A else 1.0
+	return Vector3(side * cos(angle) * ARC_RADIUS, 0.0, sin(angle) * ARC_RADIUS)
+
+
+## Unit vector from a team's line toward the centre of the arena.
+static func toward_centre(team: int) -> Vector3:
+	return Vector3.RIGHT if team == RulesScript.TEAM_A else Vector3.LEFT
+
+
+func _build_units() -> void:
+	for id in _units:
+		(_units[id]["root"] as Node3D).queue_free()
+	_units.clear()
+	var counts := {0: 0, 1: 0}
+	for entry in rules.fighters:
+		counts[int(entry["team"])] += 1
+	var placed := {0: 0, 1: 0}
+	for entry in rules.fighters:
+		var team := int(entry["team"])
+		var home := arc_position(team, placed[team], counts[team])
+		placed[team] += 1
+		_units[int(entry["id"])] = _build_unit(entry, home)
+
+
+func _build_unit(entry: Dictionary, home: Vector3) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "Unit_%d" % int(entry["id"])
+	root.position = home
+	_world.add_child(root)
+
+	var texture := load(str(entry["texture"])) as Texture2D
+	var image := texture.get_image() if texture != null else null
+	if image == null:
+		image = Image.load_from_file(str(entry["texture"]))
+	var frame: Rect2i = entry.get("frame", Rect2i(Vector2i.ZERO, image.get_size()))
+	var used := image.get_region(frame).get_used_rect()
+	if used.size == Vector2i.ZERO:
+		used = Rect2i(Vector2i.ZERO, frame.size)
+
+	var sprite := Sprite3D.new()
+	sprite.name = "Sprite"
+	sprite.texture = texture
+	sprite.region_enabled = true
+	sprite.region_rect = Rect2(frame.position + used.position, used.size)
+	sprite.pixel_size = SPRITE_PIXEL_SIZE
+	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sprite.shaded = false
+	# Opaque prepass rather than discard: sprites still sort cleanly against
+	# each other, and the knock-out fade can actually fade.
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var height := float(used.size.y) * SPRITE_PIXEL_SIZE
+	var width := float(used.size.x) * SPRITE_PIXEL_SIZE
+	sprite.position.y = height * 0.5
+	root.add_child(sprite)
+
+	var shadow := MeshInstance3D.new()
+	shadow.name = "Shadow"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(width * 0.9, width * 0.35)
+	shadow.mesh = quad
+	shadow.rotation_degrees.x = -90.0
+	shadow.position.y = 0.01
+	shadow.material_override = _shadow_material()
+	root.add_child(shadow)
+
+	return {"root": root, "sprite": sprite, "shadow": shadow, "home": home, "height": height}
+
+
+func _shadow_material() -> StandardMaterial3D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, SHADOW_COLOR)
+	gradient.set_color(1, Color(0, 0, 0, 0))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	var material := _flat_material(Color.WHITE)
+	material.albedo_texture = texture
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return material
+
+
+## The point just above a fighter's head, in screen pixels.
+func head_screen_position(id: int) -> Vector2:
+	var unit: Dictionary = _units[id]
+	var root := unit["root"] as Node3D
+	var top := root.global_position + Vector3(0.0, float(unit["height"]) + NUMBER_CLEARANCE, 0.0)
+	return _camera.unproject_position(top)
+
+
+# --- UI ----------------------------------------------------------------------
+
+func _build_ui() -> void:
+	var number_canvas := CanvasLayer.new()
+	number_canvas.name = "Numbers"
+	number_canvas.layer = NoggThemeScript.WORLD_EFFECT_LAYER
+	add_child(number_canvas)
+	_number_layer = Control.new()
+	_number_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_number_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	number_canvas.add_child(_number_layer)
+
+	var ui_canvas := CanvasLayer.new()
+	ui_canvas.name = "UI"
+	ui_canvas.layer = NoggThemeScript.GAME_LAYER
+	add_child(ui_canvas)
+	var ui := Control.new()
+	ui.theme = _theme
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_canvas.add_child(ui)
+
+	_prompt = NoggWindowScript.new()
+	_prompt.name = "Prompt"
+	ui.add_child(_prompt)
+	_command = NoggWindowScript.new()
+	_command.name = "Commands"
+	ui.add_child(_command)
+	_status = NoggWindowScript.new()
+	_status.name = "Party"
+	ui.add_child(_status)
+	_target_marker = TargetMarker.new()
+	_target_marker.visible = false
+	ui.add_child(_target_marker)
+
+	_help = Label.new()
+	_help.name = "Help"
+	_help.add_theme_font_override("font", load(NoggThemeScript.DEV_FONT_PATH))
+	_help.add_theme_font_size_override("font_size", NoggThemeScript.FONT_SIZE_DEV)
+	_help.add_theme_color_override("font_color", NoggThemeScript.DEV_TEXT)
+	_help.add_theme_color_override("font_outline_color", Color.BLACK)
+	_help.add_theme_constant_override("outline_size", 2)
+	ui.add_child(_help)
+	_update_help()
+
+	_layout_ui()
+	get_viewport().size_changed.connect(_layout_ui)
+
+
+func _layout_ui() -> void:
+	if _prompt == null or not _prompt.is_node_ready():
+		await get_tree().process_frame
+	var view := get_viewport().get_visible_rect().size
+	var margin := NoggThemeScript.SCREEN_MARGIN
+	var gap := float(NoggThemeScript.WINDOW_STACK_GAP)
+
+	_prompt.set_row_capacity(1)
+	_prompt.size.x = NoggThemeScript.PROMPT_WIDTH
+	_prompt.position = Vector2(margin, margin)
+
+	_command.set_row_capacity(RulesScript.ACTIONS.size())
+	_command.set_content_indent(NoggThemeScript.CURSOR_GUTTER_WIDTH)
+	_command.size.x = NoggThemeScript.SPELL_WIDTH
+	_command.position = Vector2(margin, view.y - margin - _command.custom_minimum_size.y)
+
+	_status.set_row_capacity(4)
+	_status.size.x = NoggThemeScript.STATUS_WINDOW_WIDTH
+	_status.position = Vector2(
+		_command.position.x + _command.size.x + gap,
+		view.y - margin - _status.custom_minimum_size.y
+	)
+	_help.position = Vector2(margin, _prompt.position.y + _prompt.custom_minimum_size.y + gap)
+
+	if _command_cursor == null:
+		_command_cursor = MenuCursorScript.new()
+		_command_cursor.position.x = NoggThemeScript.CURSOR_INSET
+		_command.add_child(_command_cursor)
+	_command_cursor.reposition_gutter(NoggThemeScript.CURSOR_INSET)
+
+
+func _set_prompt(text: String) -> void:
+	_prompt.clear_rows()
+	_prompt.add_row(text)
+	if not _prompt.visible:
+		_prompt.open()
+
+
+func _refresh_status() -> void:
+	_status.clear_rows()
+	for id in rules.living(RulesScript.TEAM_A) + _fallen(RulesScript.TEAM_A):
+		var entry: Dictionary = rules.fighter(id)
+		var value := "%d/%d" % [int(entry["hp"]), int(entry["max_hp"])]
+		_status.add_row(str(entry["label"]), value, int(entry["hp"]) == 0)
+	if not _status.visible:
+		_status.open()
+
+
+func _fallen(team: int) -> Array[int]:
+	var ids: Array[int] = []
+	for entry in rules.fighters:
+		if int(entry["team"]) == team and int(entry["hp"]) == 0:
+			ids.append(int(entry["id"]))
+	return ids
+
+
+func _show_commands() -> void:
+	_command.clear_rows()
+	for action: String in RulesScript.ACTIONS:
+		_command.add_row(RulesScript.ACTION_LABELS[action])
+	_command.visible = true
+	_command.open()
+	_command.set_active(true)
+	_command_cursor.set_visible_cursor(true)
+	_command_cursor.snap_to_row(_command.row_rect(_command_index))
+
+
+func _hide_commands() -> void:
+	if _command.visible:
+		_command.close()
+	if _command_cursor != null:
+		_command_cursor.set_visible_cursor(false)
+
+
+func _update_help() -> void:
+	var style_name := "Shipping arc" if number_style == STYLE_SHIPPING_ARC \
+		else HopNumberScript.style_name(number_style)
+	_help.text = "Number style %d: %s   (1-5 switch)\nH test hits   M test misses   A auto (%s)   R new battle" % [
+		number_style + 1, style_name, "on" if auto_team_a else "off"]
+
+
+# --- Turn loop ---------------------------------------------------------------
+
+func start_battle() -> void:
+	_battle_generation += 1
+	rules.setup(ROSTER, _seed)
+	_seed += 1
+	_build_units()
+	_hide_commands()
+	_refresh_status()
+	_phase = PHASE_BUSY
+	_next_turn.call_deferred(_battle_generation)
+
+
+func _next_turn(generation: int) -> void:
+	if generation != _battle_generation:
+		return
+	var winner: int = rules.winner()
+	if winner != -1:
+		_phase = PHASE_OVER
+		_set_prompt("%s wins. R for a new battle." % ("Your team" if winner == RulesScript.TEAM_A
+			else "The enemy"))
+		return
+	var id: int = rules.begin_turn()
+	var entry: Dictionary = rules.fighter(id)
+	await _step(id, true)
+	if generation != _battle_generation:
+		return
+	if int(entry["team"]) == RulesScript.TEAM_A and not auto_team_a:
+		_phase = PHASE_COMMAND
+		_set_prompt("%s: choose an action." % entry["label"])
+		_show_commands()
+		return
+	_set_prompt("%s's turn." % entry["label"])
+	await get_tree().create_timer(AI_THINK).timeout
+	if generation != _battle_generation:
+		return
+	var choice: Dictionary = rules.choose_ai(id)
+	_perform(id, str(choice["action"]), int(choice["target"]), generation)
+
+
+func _perform(actor: int, action: String, target: int, generation: int) -> void:
+	_phase = PHASE_BUSY
+	_hide_commands()
+	var entry: Dictionary = rules.fighter(actor)
+	var line := "%s: %s" % [entry["label"], RulesScript.ACTION_LABELS[action]]
+	if target != -1 and action != RulesScript.ACTION_DEFEND:
+		line += " on %s" % rules.fighter(target)["label"]
+	_set_prompt(line + ".")
+	var events: Array[Dictionary] = rules.act(actor, action, target)
+	await _play(actor, action, target, events)
+	if generation != _battle_generation:
+		return
+	await _step(actor, false)
+	_refresh_status()
+	await get_tree().create_timer(BETWEEN_TURNS).timeout
+	_next_turn(generation)
+
+
+## Plays one action's events. Every target reacts at once, each a little after
+## the one before, and the turn waits until the last number has gone.
+func _play(actor: int, action: String, target: int, events: Array[Dictionary]) -> void:
+	var team := int(rules.fighter(actor)["team"])
+	if action == RulesScript.ACTION_ATTACK and target != -1:
+		await _lunge(actor, team)
+	elif action != RulesScript.ACTION_DEFEND:
+		await _cast_flash(actor)
+
+	var wait := 0.0
+	var slot := -1
+	var last_slot_target := -2
+	for event in events:
+		var kind := str(event["kind"])
+		var event_target := int(event["target"])
+		if event_target != last_slot_target and kind != RulesScript.EVENT_DOWN:
+			slot += 1
+			last_slot_target = event_target
+		var delay := maxf(slot, 0) * TARGET_STAGGER
+		var shown := _schedule_event(event, delay)
+		wait = maxf(wait, delay + shown)
+	if wait > 0.0:
+		await get_tree().create_timer(wait).timeout
+
+
+## Starts an event's reaction after `delay` and returns how long it runs.
+func _schedule_event(event: Dictionary, delay: float) -> float:
+	var kind := str(event["kind"])
+	var target := int(event["target"])
+	var run := func() -> void:
+		match kind:
+			RulesScript.EVENT_HIT:
+				_shake(target)
+				_spawn_number(target, str(event["amount"]),
+					NoggThemeScript.TEXT_ACCENT if bool(event["crit"]) else NoggThemeScript.TEXT_PRIMARY)
+			RulesScript.EVENT_MISS:
+				_spawn_number(target, "MISS", NoggThemeScript.TEXT_PRIMARY)
+				_dodge(target)
+			RulesScript.EVENT_HEAL:
+				_spawn_number(target, str(event["amount"]), NoggThemeScript.TEXT_HEAL)
+			RulesScript.EVENT_DOWN:
+				_fall(target)
+	match kind:
+		RulesScript.EVENT_DEFEND:
+			return 0.0
+		RulesScript.EVENT_DOWN:
+			# Falls once its number has had a moment on screen.
+			delay += 0.35
+	if delay <= 0.0:
+		run.call()
+	else:
+		get_tree().create_timer(delay).timeout.connect(run, CONNECT_ONE_SHOT)
+	match kind:
+		RulesScript.EVENT_HIT, RulesScript.EVENT_HEAL:
+			return number_lifetime(str(event["amount"]).length())
+		RulesScript.EVENT_MISS:
+			return maxf(number_lifetime(4), DODGE_OUT + DODGE_HOLD + DODGE_BACK)
+		RulesScript.EVENT_DOWN:
+			return DOWN_FADE + 0.35
+	return 0.0
+
+
+func number_lifetime(length: int) -> float:
+	if number_style == STYLE_SHIPPING_ARC:
+		return BillboardScript.DAMAGE_VISIBLE_DURATION
+	return HopNumberScript.lifetime(number_style, length)
+
+
+## Spawns a hit number (or MISS) above a fighter in the current style. The
+## shipping number can only show integers, so in its style MISS falls back to
+## the first hop style.
+func _spawn_number(id: int, text: String, color: Color) -> void:
+	var anchor := head_screen_position(id)
+	if number_style == STYLE_SHIPPING_ARC and text.is_valid_int():
+		var heal := color == NoggThemeScript.TEXT_HEAL
+		# The shipping number centres itself on the point it is given.
+		var half := float(NoggThemeScript.FONT_SIZE_BODY) * 0.5
+		BillboardScript.spawn(_number_layer, anchor - Vector2(0.0, half), int(text), heal)
+		return
+	var style := HopNumberScript.STYLE_WAVE if number_style == STYLE_SHIPPING_ARC else number_style
+	HopNumberScript.spawn(_number_layer, anchor, text, color, style)
+
+
+# --- Unit motion -------------------------------------------------------------
+
+func _root(id: int) -> Node3D:
+	return _units[id]["root"] as Node3D
+
+
+func _step(id: int, forward: bool) -> void:
+	var unit: Dictionary = _units[id]
+	var team := int(rules.fighter(id)["team"])
+	var home: Vector3 = unit["home"]
+	var goal := home + toward_centre(team) * STEP_FORWARD if forward else home
+	var tween := create_tween()
+	tween.tween_property(_root(id), "position", goal, STEP_TIME)
+	await tween.finished
+
+
+func _lunge(id: int, team: int) -> void:
+	var root := _root(id)
+	var start := root.position
+	var tween := create_tween()
+	tween.tween_property(root, "position", start + toward_centre(team) * LUNGE, LUNGE_TIME)
+	tween.tween_property(root, "position", start, LUNGE_TIME)
+	await get_tree().create_timer(LUNGE_TIME).timeout
+
+
+func _cast_flash(id: int) -> void:
+	var sprite := _units[id]["sprite"] as Sprite3D
+	var tween := create_tween()
+	tween.tween_property(sprite, "modulate", Color(1.0, 0.92, 0.55), CAST_TIME * 0.5)
+	tween.tween_property(sprite, "modulate", Color.WHITE, CAST_TIME * 0.5)
+	await tween.finished
+
+
+## A damped side-to-side shake with three blinks, written as a function of its own
+## clock so it always ends exactly where it started.
+func _shake(id: int) -> void:
+	var root := _root(id)
+	var sprite := _units[id]["sprite"] as Sprite3D
+	var start := root.position
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		var p := t / HIT_SHAKE_TIME
+		root.position = start + Vector3(HIT_SHAKE * sin(p * TAU * 3.0) * (1.0 - p), 0.0, 0.0)
+		sprite.visible = p >= 1.0 or int(p * 6.0) % 2 == 1
+	, 0.0, HIT_SHAKE_TIME, HIT_SHAKE_TIME)
+
+
+## The miss: a quick hop sideways, away from the attackers, a short hold, and a
+## smaller hop back home.
+func _dodge(id: int) -> void:
+	var root := _root(id)
+	var start := root.position
+	var away := -toward_centre(int(rules.fighter(id)["team"]))
+	var total := DODGE_OUT + DODGE_HOLD + DODGE_BACK
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		root.position = start + dodge_offset(t, away)
+	, 0.0, total, total)
+
+
+static func dodge_offset(t: float, away: Vector3) -> Vector3:
+	if t <= 0.0:
+		return Vector3.ZERO
+	if t < DODGE_OUT:
+		var p := t / DODGE_OUT
+		return away * DODGE_DISTANCE * p + Vector3.UP * 4.0 * DODGE_HEIGHT * p * (1.0 - p)
+	if t < DODGE_OUT + DODGE_HOLD:
+		return away * DODGE_DISTANCE
+	var q := clampf((t - DODGE_OUT - DODGE_HOLD) / DODGE_BACK, 0.0, 1.0)
+	return away * DODGE_DISTANCE * (1.0 - q) + Vector3.UP * 2.0 * DODGE_HEIGHT * q * (1.0 - q)
+
+
+func _fall(id: int) -> void:
+	var sprite := _units[id]["sprite"] as Sprite3D
+	var shadow := _units[id]["shadow"] as MeshInstance3D
+	var tween := create_tween()
+	tween.tween_property(sprite, "modulate:a", 0.0, DOWN_FADE)
+	tween.tween_callback(func() -> void: shadow.visible = false)
+
+
+# --- Test hooks --------------------------------------------------------------
+
+func test_numbers(misses: bool) -> void:
+	var foes: Array[int] = rules.living(RulesScript.TEAM_B)
+	for index in range(foes.size()):
+		var id := foes[index]
+		var event := {"kind": RulesScript.EVENT_MISS if misses else RulesScript.EVENT_HIT,
+			"target": id, "amount": SAMPLE_HITS[index % SAMPLE_HITS.size()], "crit": false}
+		# Reactions only: test hits move nothing in the rules.
+		var delay := index * TARGET_STAGGER
+		var run := func() -> void:
+			if misses:
+				_spawn_number(id, "MISS", NoggThemeScript.TEXT_PRIMARY)
+				_dodge(id)
+			else:
+				_shake(id)
+				_spawn_number(id, str(event["amount"]), NoggThemeScript.TEXT_PRIMARY)
+		if delay <= 0.0:
+			run.call()
+		else:
+			get_tree().create_timer(delay).timeout.connect(run, CONNECT_ONE_SHOT)
+
+
+# --- Input -------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		if key >= KEY_1 and key <= KEY_5:
+			number_style = key - KEY_1
+			_update_help()
+			get_viewport().set_input_as_handled()
+			return
+		match key:
+			KEY_H, KEY_M:
+				if _phase != PHASE_BUSY:
+					test_numbers(key == KEY_M)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_A:
+				auto_team_a = not auto_team_a
+				_update_help()
+				if auto_team_a and (_phase == PHASE_COMMAND or _phase == PHASE_TARGET):
+					var choice: Dictionary = rules.choose_ai(rules.current_id)
+					_perform(rules.current_id, str(choice["action"]), int(choice["target"]),
+						_battle_generation)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_R:
+				if _phase != PHASE_BUSY:
+					start_battle()
+				get_viewport().set_input_as_handled()
+				return
+
+	if _phase == PHASE_COMMAND:
+		_command_input(event)
+	elif _phase == PHASE_TARGET:
+		_target_input(event)
+
+
+func _command_input(event: InputEvent) -> void:
+	var count := RulesScript.ACTIONS.size()
+	if event.is_action_pressed("ui_up"):
+		_command_index = posmod(_command_index - 1, count)
+		_command_cursor.move_to_row(_command.row_rect(_command_index))
+	elif event.is_action_pressed("ui_down"):
+		_command_index = posmod(_command_index + 1, count)
+		_command_cursor.move_to_row(_command.row_rect(_command_index))
+	elif event.is_action_pressed("ui_accept"):
+		_choose_command(_command_index)
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		var local: Vector2 = event.position - _command.global_position
+		for index in range(count):
+			if _command.row_rect(index).has_point(local):
+				_command_index = index
+				_choose_command(index)
+				break
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _choose_command(index: int) -> void:
+	var action: String = RulesScript.ACTIONS[index]
+	var actor: int = rules.current_id
+	if not rules.needs_target(action):
+		_perform(actor, action, -1, _battle_generation)
+		return
+	_pending_action = action
+	_targets = rules.targets_for(action, actor)
+	_targets.sort_custom(func(a: int, b: int) -> bool:
+		return (_units[a]["home"] as Vector3).z < (_units[b]["home"] as Vector3).z)
+	_target_index = 0
+	_phase = PHASE_TARGET
+	_command.set_active(false)
+	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
+
+
+func _target_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_up") or event.is_action_pressed("ui_left"):
+		_target_index = posmod(_target_index - 1, _targets.size())
+	elif event.is_action_pressed("ui_down") or event.is_action_pressed("ui_right"):
+		_target_index = posmod(_target_index + 1, _targets.size())
+	elif event.is_action_pressed("ui_accept"):
+		_perform(rules.current_id, _pending_action, _targets[_target_index], _battle_generation)
+	elif event.is_action_pressed("ui_cancel"):
+		_phase = PHASE_COMMAND
+		_command.set_active(true)
+		_set_prompt("%s: choose an action." % rules.fighter(rules.current_id)["label"])
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		var best := -1
+		var best_distance := INF
+		for index in range(_targets.size()):
+			var unit: Dictionary = _units[_targets[index]]
+			var head := head_screen_position(_targets[index])
+			var feet := _camera.unproject_position((unit["root"] as Node3D).global_position)
+			var centre := (head + feet) * 0.5
+			var distance: float = centre.distance_to(event.position)
+			if distance < best_distance and distance < maxf(feet.y - head.y, 40.0):
+				best = index
+				best_distance = distance
+		if best == -1:
+			return
+		_target_index = best
+		_perform(rules.current_id, _pending_action, _targets[best], _battle_generation)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+## Gold downward triangle over the fighter being aimed at, bobbing gently.
+class TargetMarker:
+	extends Control
+
+	var _clock := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var width := float(NoggThemeScript.CURSOR_WIDTH) * 1.4
+		size = Vector2(width, width * 0.8)
+
+	func _process(delta: float) -> void:
+		_clock += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var bob := roundf(sin(_clock * TAU * 1.5) * size.y * 0.15) - size.y * 0.2
+		var outline := PackedVector2Array([
+			Vector2(-1, bob - 1), Vector2(size.x + 1, bob - 1), Vector2(size.x * 0.5, size.y + bob + 1)])
+		draw_colored_polygon(outline, NoggThemeScript.OUTLINE)
+		var fill := PackedVector2Array([
+			Vector2(0, bob), Vector2(size.x, bob), Vector2(size.x * 0.5, size.y + bob)])
+		draw_colored_polygon(fill, NoggThemeScript.CURSOR)
