@@ -60,34 +60,44 @@ const ROSTER := [
 ## Arena. Team A stands on the left arc, team B on the right; each arc is part
 ## of one circle around the centre, so the ends of a line sit nearer the enemy
 ## than its middle and the two lines face each other.
-const GROUND_SIZE := 80.0
-const GROUND_COLOR := Color(0.39, 0.45, 0.30)
-const GROUND_RING_COLOR := Color(0.33, 0.39, 0.25)
-const GROUND_RING_RADIUS := 6.2
-const ARC_RADIUS := 4.4
-const ARC_SPAN_DEGREES := 90.0
-## World units per sprite pixel, the same for every sprite so they share one
-## pixel density.
-const SPRITE_PIXEL_SIZE := 0.027
+##
+## The ground is a small square board floating in the sky, gameboard-sized:
+## just big enough for both lines, with the sky showing past every edge.
+const BOARD_SIZE := 6.4
+const BOARD_THICKNESS := 0.3
+const BOARD_TOP_COLOR := Color(0.39, 0.45, 0.30)
+const BOARD_SIDE_COLOR := Color(0.24, 0.20, 0.15)
+const ARC_RADIUS := 2.5
+const ARC_SPAN_DEGREES := 116.0
+## The circle's centre sits a little toward the camera, so the lines use the
+## board's front half too and the back fighters are not crowded by the front.
+const ARC_CENTRE_Z := 0.45
+## Every sprite is fitted inside a SPRITE_BOX x SPRITE_BOX pixel box (larger
+## art is scaled down with nearest-neighbour; smaller art keeps its size), and
+## every sprite pixel is the same world size, so all fighters share one pixel
+## density.
+const SPRITE_BOX := 32
+const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
-const CAMERA_POSITION := Vector3(0.0, 3.9, 11.0)
-const CAMERA_TARGET := Vector3(0.0, -0.3, 0.0)
-const CAMERA_FOV := 42.0
+const CAMERA_POSITION := Vector3(0.0, 5.8, 10.2)
+const CAMERA_TARGET := Vector3(0.0, -0.9, 0.3)
+const CAMERA_FOV := 36.0
 
 ## Motion, in seconds and world units.
-const STEP_FORWARD := 0.5
+const STEP_FORWARD := 0.3
 const STEP_TIME := 0.14
-const LUNGE := 0.45
+const LUNGE := 0.3
 const LUNGE_TIME := 0.10
 const CAST_TIME := 0.32
 const TARGET_STAGGER := 0.09
-const DODGE_DISTANCE := 0.55
-const DODGE_HEIGHT := 0.28
+const DODGE_DISTANCE := 0.35
+const DODGE_HEIGHT := 0.18
 const DODGE_OUT := 0.14
 const DODGE_HOLD := 0.12
 const DODGE_BACK := 0.18
-const HIT_SHAKE := 0.08
-const HIT_SHAKE_TIME := 0.26
+## Taking a hit: snap this far away from the attackers, stay, snap back.
+const KNOCK_DISTANCE := 0.1
+const KNOCK_HOLD := 0.16
 const DOWN_FADE := 0.45
 const AI_THINK := 0.35
 const BETWEEN_TURNS := 0.15
@@ -175,26 +185,24 @@ func _build_world() -> void:
 	world_environment.environment = environment
 	_world.add_child(world_environment)
 
-	var ground := MeshInstance3D.new()
-	ground.name = "Ground"
+	# The board's body, with its top face at y = 0, and a separate top so the
+	# edge reads as a slab rather than a flat sheet.
+	var board := MeshInstance3D.new()
+	board.name = "Board"
+	var box := BoxMesh.new()
+	box.size = Vector3(BOARD_SIZE, BOARD_THICKNESS, BOARD_SIZE)
+	board.mesh = box
+	board.position.y = -BOARD_THICKNESS * 0.5
+	board.material_override = _flat_material(BOARD_SIDE_COLOR)
+	_world.add_child(board)
+	var top := MeshInstance3D.new()
+	top.name = "BoardTop"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(GROUND_SIZE, GROUND_SIZE)
-	ground.mesh = plane
-	ground.material_override = _flat_material(GROUND_COLOR)
-	_world.add_child(ground)
-
-	# A faint ring marks the arena floor without drawing a board on it.
-	var ring := MeshInstance3D.new()
-	ring.name = "ArenaRing"
-	var disc := CylinderMesh.new()
-	disc.top_radius = GROUND_RING_RADIUS
-	disc.bottom_radius = GROUND_RING_RADIUS
-	disc.height = 0.002
-	disc.radial_segments = 64
-	ring.mesh = disc
-	ring.position.y = 0.002
-	ring.material_override = _flat_material(GROUND_RING_COLOR)
-	_world.add_child(ring)
+	plane.size = Vector2(BOARD_SIZE, BOARD_SIZE)
+	top.mesh = plane
+	top.position.y = 0.002
+	top.material_override = _flat_material(BOARD_TOP_COLOR)
+	_world.add_child(top)
 
 	_camera = Camera3D.new()
 	_camera.name = "Camera"
@@ -216,7 +224,7 @@ static func arc_position(team: int, index: int, count: int) -> Vector3:
 	var t := 0.5 if count <= 1 else float(index) / float(count - 1)
 	var angle := deg_to_rad(lerpf(-ARC_SPAN_DEGREES * 0.5, ARC_SPAN_DEGREES * 0.5, t))
 	var side := -1.0 if team == RulesScript.TEAM_A else 1.0
-	return Vector3(side * cos(angle) * ARC_RADIUS, 0.0, sin(angle) * ARC_RADIUS)
+	return Vector3(side * cos(angle) * ARC_RADIUS, 0.0, ARC_CENTRE_Z + sin(angle) * ARC_RADIUS)
 
 
 ## Unit vector from a team's line toward the centre of the arena.
@@ -249,16 +257,11 @@ func _build_unit(entry: Dictionary, home: Vector3) -> Dictionary:
 	var image := texture.get_image() if texture != null else null
 	if image == null:
 		image = Image.load_from_file(str(entry["texture"]))
-	var frame: Rect2i = entry.get("frame", Rect2i(Vector2i.ZERO, image.get_size()))
-	var used := image.get_region(frame).get_used_rect()
-	if used.size == Vector2i.ZERO:
-		used = Rect2i(Vector2i.ZERO, frame.size)
+	var art := fit_sprite(image, entry.get("frame", Rect2i(Vector2i.ZERO, image.get_size())))
 
 	var sprite := Sprite3D.new()
 	sprite.name = "Sprite"
-	sprite.texture = texture
-	sprite.region_enabled = true
-	sprite.region_rect = Rect2(frame.position + used.position, used.size)
+	sprite.texture = ImageTexture.create_from_image(art)
 	sprite.pixel_size = SPRITE_PIXEL_SIZE
 	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sprite.shaded = false
@@ -266,8 +269,8 @@ func _build_unit(entry: Dictionary, home: Vector3) -> Dictionary:
 	# each other, and the knock-out fade can actually fade.
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	var height := float(used.size.y) * SPRITE_PIXEL_SIZE
-	var width := float(used.size.x) * SPRITE_PIXEL_SIZE
+	var height := float(art.get_height()) * SPRITE_PIXEL_SIZE
+	var width := float(art.get_width()) * SPRITE_PIXEL_SIZE
 	sprite.position.y = height * 0.5
 	root.add_child(sprite)
 
@@ -282,6 +285,20 @@ func _build_unit(entry: Dictionary, home: Vector3) -> Dictionary:
 	root.add_child(shadow)
 
 	return {"root": root, "sprite": sprite, "shadow": shadow, "home": home, "height": height}
+
+
+## The opaque part of `frame`, scaled down with nearest-neighbour to fit a
+## SPRITE_BOX square when it is bigger. Never scaled up.
+static func fit_sprite(image: Image, frame: Rect2i) -> Image:
+	var cell := image.get_region(frame)
+	var used := cell.get_used_rect()
+	var art := cell.get_region(used) if used.size != Vector2i.ZERO else cell
+	var longest := maxi(art.get_width(), art.get_height())
+	if longest > SPRITE_BOX:
+		var scale := float(SPRITE_BOX) / float(longest)
+		art.resize(maxi(1, roundi(art.get_width() * scale)),
+			maxi(1, roundi(art.get_height() * scale)), Image.INTERPOLATE_NEAREST)
+	return art
 
 
 func _shadow_material() -> StandardMaterial3D:
@@ -527,7 +544,7 @@ func _schedule_event(event: Dictionary, delay: float) -> float:
 	var run := func() -> void:
 		match kind:
 			RulesScript.EVENT_HIT:
-				_shake(target)
+				_knock(target)
 				_spawn_number(target, str(event["amount"]),
 					NoggThemeScript.TEXT_ACCENT if bool(event["crit"]) else NoggThemeScript.TEXT_PRIMARY)
 			RulesScript.EVENT_MISS:
@@ -611,18 +628,19 @@ func _cast_flash(id: int) -> void:
 	await tween.finished
 
 
-## A damped side-to-side shake with three blinks, written as a function of its own
-## clock so it always ends exactly where it started.
-func _shake(id: int) -> void:
+## Taking a hit: one abrupt step away from the attackers, a short stay, and an
+## abrupt step back. No easing, no shake, no blink -- two position changes.
+func _knock(id: int) -> void:
 	var root := _root(id)
-	var sprite := _units[id]["sprite"] as Sprite3D
 	var start := root.position
+	root.position = start + knock_offset(int(rules.fighter(id)["team"]))
 	var tween := create_tween()
-	tween.tween_method(func(t: float) -> void:
-		var p := t / HIT_SHAKE_TIME
-		root.position = start + Vector3(HIT_SHAKE * sin(p * TAU * 3.0) * (1.0 - p), 0.0, 0.0)
-		sprite.visible = p >= 1.0 or int(p * 6.0) % 2 == 1
-	, 0.0, HIT_SHAKE_TIME, HIT_SHAKE_TIME)
+	tween.tween_interval(KNOCK_HOLD)
+	tween.tween_callback(func() -> void: root.position = start)
+
+
+static func knock_offset(team: int) -> Vector3:
+	return -toward_centre(team) * KNOCK_DISTANCE
 
 
 ## The miss: a quick hop sideways, away from the attackers, a short hold, and a
@@ -673,7 +691,7 @@ func test_numbers(misses: bool) -> void:
 				_spawn_number(id, "MISS", NoggThemeScript.TEXT_PRIMARY)
 				_dodge(id)
 			else:
-				_shake(id)
+				_knock(id)
 				_spawn_number(id, str(event["amount"]), NoggThemeScript.TEXT_PRIMARY)
 		if delay <= 0.0:
 			run.call()

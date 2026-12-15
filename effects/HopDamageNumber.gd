@@ -1,5 +1,5 @@
 ## HopDamageNumber - a hit number that appears in place, then hops one digit at
-## a time, left to right. Also carries "MISS" the same way.
+## a time, left to right, and is simply gone. Also carries "MISS" the same way.
 ##
 ## Built for the arc battle prototype as its own effect, not as a change to
 ## `DamageNumberBillboard`: that one is the shipping hit number and a
@@ -8,13 +8,15 @@
 ## `art_pixel()` sets the grid -- so a hopping digit is drawn exactly like an
 ## arcing one and the two can be compared fairly side by side.
 ##
-## Several styles exist because this is an investigation: they are the
-## candidate answers to "how should the digits hop", switchable live in the
-## prototype. Every style keeps the same structure:
+## Every style has the same structure:
 ##
 ##   appear (full size, outlined) -> lead-in -> a hop that walks left to right,
-##   one digit every `stagger` seconds -> hold -> outline drops, fill lightens,
-##   fade (the exit idiom of the shipping number, copied here).
+##   one digit every `stagger` seconds -> a short beat -> removed outright.
+##
+## NO FADE. Henri wants the PS1 / SNES read (2026-12-15): the number does its
+## jump and disappears on a single frame. Nothing lingers, dims, flashes out or
+## dissolves; the short beat after the last digit lands is only so the value
+## can be read once it is still.
 ##
 ## The whole motion is a closed-form function of the effect's clock
 ## (`digit_offset`), so seeking and playing land on the same pixel, and the
@@ -34,26 +36,22 @@ const STYLE_POP_IN := 3
 ## of a 1 G hop; a hop of height h lasts `hop_time * sqrt(h)`, which is what one
 ## gravity gives, so a smaller second bounce is also a quicker one.
 ##
-## - Wave: the plain reading of the request. The number shows, then one hop
-##   ripples across it.
-## - Slow wave: the same with a wider stagger and a higher hop, so each digit's
-##   turn is easy to see.
+## - Wave: the number shows, then one hop ripples across it.
+## - Slow wave: a wider stagger and a higher hop, so each digit's turn is easy
+##   to see.
 ## - Double bounce: each digit hops, lands, and hops again at a third the height.
 ## - Pop-in wave: a digit is hidden until its hop starts, so the number is
 ##   written out left to right by the hop itself.
 const STYLES := [
 	{"name": "Wave", "lead_in": 0.08, "stagger": 0.05, "hops": [1.0],
-		"hop_time": 0.20, "hold": 0.45, "pop_in": false},
+		"hop_time": 0.20, "hold": 0.20, "pop_in": false},
 	{"name": "Slow wave", "lead_in": 0.10, "stagger": 0.09, "hops": [1.5],
-		"hop_time": 0.20, "hold": 0.40, "pop_in": false},
+		"hop_time": 0.20, "hold": 0.20, "pop_in": false},
 	{"name": "Double bounce", "lead_in": 0.08, "stagger": 0.05, "hops": [1.0, 0.35],
-		"hop_time": 0.20, "hold": 0.40, "pop_in": false},
+		"hop_time": 0.20, "hold": 0.15, "pop_in": false},
 	{"name": "Pop-in wave", "lead_in": 0.0, "stagger": 0.06, "hops": [1.0],
-		"hop_time": 0.20, "hold": 0.45, "pop_in": true},
+		"hop_time": 0.20, "hold": 0.20, "pop_in": true},
 ]
-
-const FLASH_DURATION := 0.12
-const FLASH_LIGHTEN := 0.25
 
 ## Same floor as the shipping number: Nogg Terminal draws nothing below 6.
 const MIN_FONT_STRIKE := 6
@@ -63,7 +61,6 @@ static var _font: Font = null
 var _style := STYLE_WAVE
 var _glyph_height := 1.0
 var _digits: Array = []
-var _digit_base_y := 0.0
 
 
 static func style_count() -> int:
@@ -88,13 +85,14 @@ static func hop_start(style: int, index: int) -> float:
 	return float(spec["lead_in"]) + float(index) * float(spec["stagger"])
 
 
-## When the outline drops and the fade begins.
-static func flash_start(style: int, count: int) -> float:
-	return hop_start(style, maxi(count, 1) - 1) + hop_span(style) + float(STYLES[style]["hold"])
+## When the last digit is back on its line.
+static func landed_at(style: int, count: int) -> float:
+	return hop_start(style, maxi(count, 1) - 1) + hop_span(style)
 
 
+## The number is removed at this instant, all at once.
 static func lifetime(style: int, count: int) -> float:
-	return flash_start(style, count) + FLASH_DURATION
+	return landed_at(style, count) + float(STYLES[style]["hold"])
 
 
 ## Vertical offset of digit `index` at `seconds`, in glyph heights; negative is
@@ -157,20 +155,17 @@ func _build(screen_position: Vector2, text: String, color: Color, style: int) ->
 	for index in range(text.length()):
 		var glyph = BillboardScript.DamageGlyph.new()
 		glyph.name = "Glyph_%d" % index
-		glyph.position = Vector2(float(x) * pixel, _digit_base_y)
+		glyph.position = Vector2(float(x) * pixel, 0.0)
 		glyph.configure(_font, text.substr(index, 1), advances[index], art_font_size, color, pixel)
 		add_child(glyph)
 		_digits.append(glyph)
 		x += advances[index]
 
 	var total := lifetime(style, _digits.size())
-	var flash_color := color.lightened(FLASH_LIGHTEN)
-	_applyClock(0.0, color, flash_color)
+	_applyClock(0.0)
 	var tween := create_tween()
-	tween.tween_method(
-		func(seconds: float) -> void: _applyClock(seconds, color, flash_color),
-		0.0, total, total
-	).set_trans(Tween.TRANS_LINEAR)
+	tween.tween_method(_applyClock, 0.0, total, total).set_trans(Tween.TRANS_LINEAR)
+	# Gone on one frame: no fade, no flash.
 	tween.tween_callback(func() -> void:
 		if is_instance_valid(self):
 			queue_free()
@@ -178,15 +173,10 @@ func _build(screen_position: Vector2, text: String, color: Color, style: int) ->
 	return tween
 
 
-func _applyClock(seconds: float, color: Color, flash_color: Color) -> void:
+func _applyClock(seconds: float) -> void:
 	var art: float = BillboardScript.art_pixel()
-	var flash_at := flash_start(_style, _digits.size())
-	var flashing := seconds >= flash_at
 	for index in range(_digits.size()):
 		var glyph = _digits[index]
 		var offset := digit_offset(_style, index, seconds) * _glyph_height
-		glyph.position.y = _digit_base_y + roundf(offset / art) * art
+		glyph.position.y = roundf(offset / art) * art
 		glyph.visible = digit_visible(_style, index, seconds)
-		glyph.setFlashing(flashing, flash_color if flashing else color)
-	modulate.a = clampf(1.0 - (seconds - flash_at) / FLASH_DURATION, 0.0, 1.0) \
-		if flashing else 1.0
