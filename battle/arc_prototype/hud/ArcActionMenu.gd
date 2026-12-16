@@ -20,6 +20,16 @@ const SHADOW := Color8(0, 0, 0)
 const INACTIVE_TINT := Color(0.6, 0.6, 0.6)
 const POINTER_FILL := Color8(255, 255, 255)
 
+## The selected action's bar, measured from Suikoden II's command window: a
+## white line along the top and left, a near-black line along the bottom and
+## right, a slate fill between. It starts 2 pixels before the text and ends 4
+## after it.
+const HIGHLIGHT_LIGHT := Color8(255, 255, 255)
+const HIGHLIGHT_DARK := Color8(9, 9, 9)
+const HIGHLIGHT_FILL := Color(58 / 255.0, 83 / 255.0, 91 / 255.0, 0.92)
+const HIGHLIGHT_BEFORE := 2
+const HIGHLIGHT_AFTER := 4
+
 var labels: Array[String] = []
 var _index := 0
 var _active := true
@@ -106,6 +116,8 @@ func _draw() -> void:
 	if labels.is_empty():
 		return
 	frame(_window_rect(), Color.WHITE if _active else INACTIVE_TINT)
+	if _active:
+		_highlight(_index)
 	for i in labels.size():
 		var cell := _cell_rect(i)
 		var color := INK if _active or i == _index else DIM
@@ -114,3 +126,15 @@ func _draw() -> void:
 		var cell := _cell_rect(_index)
 		var bob := int(_clock * 3.75) % 2
 		pointer(cell.position + Vector2i(bob, 2), POINTER_FILL, SHADOW)
+
+
+## Suikoden II's selection bar behind action `i`'s label.
+func _highlight(i: int) -> void:
+	var cell := _cell_rect(i)
+	var bar := Rect2i(cell.position.x + GUTTER - HIGHLIGHT_BEFORE, cell.position.y - 1,
+		HIGHLIGHT_BEFORE + text_width(labels[i]) + HIGHLIGHT_AFTER, PITCH)
+	fill(bar.grow(-1), HIGHLIGHT_FILL)
+	fill(Rect2i(bar.position.x, bar.position.y, bar.size.x - 1, 1), HIGHLIGHT_LIGHT)
+	fill(Rect2i(bar.position.x, bar.position.y, 1, bar.size.y - 1), HIGHLIGHT_LIGHT)
+	fill(Rect2i(bar.position.x + 1, bar.end.y - 1, bar.size.x - 1, 1), HIGHLIGHT_DARK)
+	fill(Rect2i(bar.end.x - 1, bar.position.y + 1, 1, bar.size.y - 1), HIGHLIGHT_DARK)
