@@ -85,6 +85,7 @@ The analysis is split into individual focused modules in the `references/` folde
 UI aspect modules:
 
 - 🪟 [UI 01: JRPG Battle Interfaces on SNES, PS1 and Saturn](./ui_01_jrpg_battle_interfaces.md)
+- 🪟 [UI 02: Battle Status Layouts in Strategy and Tactics RPGs](./ui_02_battle_status_layouts.md)
 
 ---
 

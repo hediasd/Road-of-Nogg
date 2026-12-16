@@ -42,3 +42,8 @@ godot_test*.txt
 # Exported gameplay scenes under scenes/generated/ ARE committed: the battle cannot show its ground
 # without them, and ignoring them let a folder move lose them silently. Rebuild them with
 # tools/export_battle_scenes.gd; probe_battle_scene_parity checks the committed copies.
+
+# Reference screenshots of other games: kept on disk for study, never
+# published from this public repository. The index lives in references/.
+/references/ui_screens/*
+!/references/ui_screens/.gdignore
