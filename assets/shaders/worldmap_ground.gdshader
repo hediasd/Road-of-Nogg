@@ -79,6 +79,19 @@ uniform int shadow_color_mode : hint_range(0, 1) = 0;
 uniform vec4 palette[16];
 uniform int palette_size = 0;
 
+// Each map pixel's FIXED shadow colour, from data/worldmap/palette.json (alpha 0 where the
+// colour names none). Snapping a darkened colour to its nearest neighbour guesses, and guesses
+// wrong wherever the palette holds no darker relative: darkened white lands nearest a teal, so
+// shadowed white buildings turned blue. A partner is the artist's answer instead of the guess.
+// Two colours may share one partner on purpose. Baked per pixel on the CPU, so the lookup is
+// exact and needs no colour comparison here. See docs/PALETTE.md.
+uniform sampler2D shadow_partner : source_color, hint_default_transparent, filter_nearest, repeat_disable;
+uniform bool has_shadow_partner = false;
+// The shade at which a partnered colour switches to its partner: the bottom of the band where
+// darken-and-snap already reproduced the artist's own pairs (WORLDMAP_DESIGN.md section 12).
+// Below it a shadow is too faint to change any colour, partnered or not.
+const float SHADOW_PARTNER_FROM = 0.25;
+
 vec3 snap_to_palette(vec3 c) {
 	if (palette_size <= 0) { return c; }
 	vec3 best = palette[0].rgb;
@@ -422,7 +435,13 @@ void fragment() {
 	float shade = max(cast_shade, cloud_shade);
 	if (shade > 0.0) {
 		vec3 shaded = albedo * (1.0 - shade);
-		albedo = shadow_color_mode == 1 ? snap_to_palette(shaded) : shaded;
+		vec4 partner = (shadow_color_mode == 1 && has_shadow_partner && !off_map)
+			? texture(shadow_partner, uv) : vec4(0.0);
+		if (partner.a > 0.5) {
+			albedo = shade >= SHADOW_PARTNER_FROM ? partner.rgb : albedo;
+		} else {
+			albedo = shadow_color_mode == 1 ? snap_to_palette(shaded) : shaded;
+		}
 	}
 
 	// The day's light, with the night withheld wherever a lamp reaches. Ground and props take

@@ -15,6 +15,7 @@ extends SceneTree
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const FramingCatalog = preload("res://worldmap/WorldMapFramingCatalog.gd")
 const RegionCatalog = preload("res://worldmap/WorldMapRegionCatalog.gd")
+const ShadowPartners = preload("res://worldmap/WorldMapShadowPartners.gd")
 const CloudField = preload("res://worldmap/WorldMapCloudField.gd")
 
 const SEA := "37aeae"
@@ -120,6 +121,10 @@ func _offPalette(counts: Dictionary) -> int:
 	var allowed := {}
 	for c in _palette:
 		allowed[_hex(c)] = true
+	# A fixed shadow partner from data/worldmap/palette.json is on palette by definition, even
+	# where this region never painted it (temp2 has white but not its khaki shadow).
+	for hex in ShadowPartners.paletteHexes():
+		allowed[hex] = true
 	var total := 0
 	for key in counts.keys():
 		if not allowed.has(key):

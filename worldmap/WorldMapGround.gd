@@ -15,6 +15,7 @@ extends MeshInstance3D
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const GROUND_SHADER = preload("res://assets/shaders/worldmap_ground.gdshader")
 const CloudShadowLayer = preload("res://worldmap/WorldMapCloudShadows.gd")
+const ShadowPartners = preload("res://worldmap/WorldMapShadowPartners.gd")
 
 ## Curvature is a quadratic, so it needs far fewer segments than its span suggests to look
 ## smooth -- 64 holds up at the explorer's maximum k of 0.02 across a 250-unit plane. This
@@ -86,6 +87,11 @@ func configure(tiles: Vector2, texture: Texture2D, framing: Dictionary,
 	_ensureMaterial()
 	for sampler in Uniforms.REGION_SAMPLERS:
 		_material.set_shader_parameter(sampler, texture)
+	# Baked from the texture the ground actually shows -- the painted-out one when structures
+	# stand up -- so a partner always belongs to the colour under it. See docs/PALETTE.md.
+	var partners := ShadowPartners.bake(texture)
+	_material.set_shader_parameter(Uniforms.U_SHADOW_PARTNER, partners)
+	_material.set_shader_parameter(Uniforms.U_HAS_SHADOW_PARTNER, partners != null)
 	Uniforms.applyToMaterial(_material, complete, region_origin, region_size)
 	_applyAuthoringSurface()
 

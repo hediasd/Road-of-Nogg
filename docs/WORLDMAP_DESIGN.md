@@ -873,6 +873,17 @@ shadow does not get darker again for standing under a cloud too; summing would l
 between two palette entries and force the snap to guess. Measured with both active at once: 0
 pixels off temp2's seven-colour palette.
 
+### Fixed shadow partners replace the guess (2026-12-16)
+
+Darken-and-snap only works where the palette holds a darker relative of the colour. White
+`f5fff5` has none, so darkened white landed nearest a teal and every shadowed white building
+turned blue. Each palette colour now names its shadow outright in `data/worldmap/palette.json`
+(white takes a derived khaki, `d5c79b`), `WorldMapShadowPartners` bakes the partner per map
+pixel from the texture the ground shows, and the shader uses it from shade 0.25 up -- the bottom
+of the band the table above found. Colours with no partner still darken and snap. Sea and sand
+keep exactly the colours the table derived. The palette, its shadow rules and every pair are in
+[PALETTE.md](./PALETTE.md).
+
 ### Softness dithers; it does not blur
 
 The art's alpha is binary -- 55,872 fully clear pixels, 9,664 fully opaque, zero partial -- so

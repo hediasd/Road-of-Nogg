@@ -1,0 +1,29 @@
+{
+	"DESCRIPTION": "The world map palette: every colour by exact RGB, with the fixed colour it takes in shadow. The ground shader swaps a shadowed pixel for its SHADOW partner instead of darkening it and snapping to the nearest colour, which is what turned white buildings teal. An empty SHADOW means the colour only appears as a shadow, or has no partner yet; those still darken and snap. ROLE is a working description, not a name. ORIGIN is 'source' for a colour painted in assets/worldmap/source/tilesource.png and 'derived' for one derived from the palette's shadow rules (docs/PALETTE.md).",
+	"COLOURS": [
+		{"HEX": "ffd363", "ROLE": "sand", "SHADOW": "e69900", "ORIGIN": "source"},
+		{"HEX": "ffd262", "ROLE": "sand twin", "SHADOW": "e69900", "ORIGIN": "source"},
+		{"HEX": "37aeae", "ROLE": "sea", "SHADOW": "0b696a", "ORIGIN": "source"},
+		{"HEX": "54d8d8", "ROLE": "river", "SHADOW": "37aeae", "ORIGIN": "source"},
+		{"HEX": "bdd106", "ROLE": "grass", "SHADOW": "5f7b12", "ORIGIN": "source"},
+		{"HEX": "ccffca", "ROLE": "snow ground", "SHADOW": "89d689", "ORIGIN": "source"},
+		{"HEX": "00a808", "ROLE": "bush", "SHADOW": "0a5932", "ORIGIN": "source"},
+		{"HEX": "0b696a", "ROLE": "bank line", "SHADOW": "053d3d", "ORIGIN": "source"},
+		{"HEX": "08696a", "ROLE": "bank line twin", "SHADOW": "053d3d", "ORIGIN": "source"},
+		{"HEX": "e69900", "ROLE": "sand ink", "SHADOW": "d36614", "ORIGIN": "source"},
+		{"HEX": "f5fff5", "ROLE": "white", "SHADOW": "d5c79b", "ORIGIN": "source"},
+		{"HEX": "f6fff6", "ROLE": "white twin", "SHADOW": "d5c79b", "ORIGIN": "source"},
+		{"HEX": "f8f6d8", "ROLE": "cream", "SHADOW": "eba514", "ORIGIN": "source"},
+		{"HEX": "eba514", "ROLE": "amber", "SHADOW": "d36614", "ORIGIN": "source"},
+		{"HEX": "d36614", "ROLE": "rust", "SHADOW": "c84a00", "ORIGIN": "source"},
+		{"HEX": "5f7b12", "ROLE": "olive", "SHADOW": "2b4429", "ORIGIN": "source"},
+		{"HEX": "021500", "ROLE": "outline", "SHADOW": "021500", "ORIGIN": "source"},
+		{"HEX": "000000", "ROLE": "black", "SHADOW": "000000", "ORIGIN": "source"},
+		{"HEX": "89d689", "ROLE": "snow shadow", "SHADOW": "", "ORIGIN": "source"},
+		{"HEX": "0a5932", "ROLE": "bush shadow", "SHADOW": "", "ORIGIN": "source"},
+		{"HEX": "2b4429", "ROLE": "olive shadow", "SHADOW": "", "ORIGIN": "source"},
+		{"HEX": "c84a00", "ROLE": "deep rust", "SHADOW": "", "ORIGIN": "source"},
+		{"HEX": "053d3d", "ROLE": "bank line shadow", "SHADOW": "", "ORIGIN": "derived"},
+		{"HEX": "d5c79b", "ROLE": "white shadow (khaki)", "SHADOW": "", "ORIGIN": "derived"}
+	]
+}

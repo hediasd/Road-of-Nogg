@@ -101,6 +101,9 @@ const U_NIGHT_AMOUNT := "night_amount"
 const U_SHADOW_COLOR_MODE := "shadow_color_mode"
 const U_PALETTE := "palette"
 const U_PALETTE_SIZE := "palette_size"
+## Each map pixel's fixed shadow colour, baked by `WorldMapShadowPartners`; see docs/PALETTE.md.
+const U_SHADOW_PARTNER := "shadow_partner"
+const U_HAS_SHADOW_PARTNER := "has_shadow_partner"
 
 const REGION_SAMPLERS := [U_REGION_NEAREST, U_REGION_NEAREST_MIP, U_REGION_LINEAR_MIP]
 
