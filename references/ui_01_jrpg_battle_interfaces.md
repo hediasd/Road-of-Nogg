@@ -216,9 +216,12 @@ Proposed principle (for the user to adopt, amend or reject):
    1990s programmer did deceleration.
 3. **Transparency comes in fixed recipes, never as an arbitrary alpha.** A
    body is either opaque, or a 50% blend of an authored colour with the scene
-   (B/2+F/2), or a darken that keeps the scene's hue. Window bodies never take
-   their colour from what is behind them. *Why:* section 2's blend modes;
-   Suikoden II's body keeps the floor's hue.
+   (B/2+F/2), or a 50% darken that keeps the scene's hue so it still reads as
+   scene. A darken deep enough that the scene stops reading as scene and
+   becomes the panel's apparent colour is ruled out: the prototype's 75%
+   black over blue sky reads as a navy panel nobody chose. *Why:* section 2's
+   blend modes; Suikoden II's body darkens the floor to about 0.4 and the
+   floor's texture still shows.
 4. **Fades are stepped,** at most 16 steps for brightness and at most 8 for a
    blend. A window opens by a wipe or unroll in whole rows, or instantly; it
    never scales up while fading in. *Why:* INIDISP has 16 levels; HDMA can
