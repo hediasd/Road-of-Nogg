@@ -30,8 +30,12 @@ and a new colour's shadow, must follow them.
   -27). Greens and teals keep their hue.
 - **Chroma.** Pale colours gain saturation in shadow; saturated mid-tones lose it.
 - **Shadows may be shared.** Two colours can collapse onto one shadow colour, and that is
-  intended: river shades to the sea colour, sand ink and amber both shade to rust.
+  intended: river shades to the sea colour, and sand and its twin share `e69900`.
 - **The darkest colours keep themselves.** The outline and black do not change in shadow.
+- **The road and its levels never take shadow.** The level discs and the road dots are overworld
+  items, not terrain, so their colours name themselves as their shadow and a cloud passes over
+  them without changing them. Their colours are used by nothing else in the biome sheets, apart
+  from 2 px of rust on the canal lock.
 
 ## Colours and their shadows
 
@@ -46,19 +50,29 @@ and a new colour's shadow, must follow them.
 | `ccffca` | snow ground | `89d689` | artist pair |
 | `00a808` | bush | `0a5932` | source colour |
 | `0b696a` | bank line | `053d3d` | shadow is **derived** |
-| `e69900` | sand ink | `d36614` | shares rust with amber |
+| `e69900` | sand ink | `d36614` | shadow is the road-dot rust |
 
 ### Ink and structures
 
 | Colour | Role | Shadow | Notes |
 |---|---|---|---|
 | `f5fff5` | white | `d5c79b` | khaki, **derived**: 0.84 lightness, turned warm like cream |
-| `f8f6d8` | cream | `eba514` | artist ramp |
-| `eba514` | amber | `d36614` | artist ramp |
-| `d36614` | rust | `c84a00` | artist ramp |
 | `5f7b12` | olive | `2b4429` | source colour |
 | `021500` | outline | `021500` | keeps itself |
 | `000000` | black | `000000` | keeps itself |
+
+### The road and its levels
+
+These keep their colour in shadow.
+
+| Colour | Role |
+|---|---|
+| `f8f6d8` | level disc on sand |
+| `eba514` | level disc ring on sand |
+| `d36614` | road dots, and the level disc's rim |
+| `eaf5c6` | level disc on grass |
+| `dda502` | level disc ring on grass |
+| `c56502` | level disc rim on grass |
 
 ### Twins
 
@@ -80,7 +94,7 @@ These appear only as another colour's shadow, so they have no partner of their o
 | `89d689` | snow shadow | source |
 | `0a5932` | bush shadow | source |
 | `2b4429` | olive shadow | source |
-| `c84a00` | deep rust | source |
+| `c84a00` | deep rust (no colour shades to it now) | source |
 | `053d3d` | bank line shadow | **derived** |
 | `d5c79b` | white shadow (khaki) | **derived** |
 

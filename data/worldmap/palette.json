@@ -1,5 +1,5 @@
 {
-	"DESCRIPTION": "The world map palette: every colour by exact RGB, with the fixed colour it takes in shadow. The ground shader swaps a shadowed pixel for its SHADOW partner instead of darkening it and snapping to the nearest colour, which is what turned white buildings teal. An empty SHADOW means the colour only appears as a shadow, or has no partner yet; those still darken and snap. ROLE is a working description, not a name. ORIGIN is 'source' for a colour painted in assets/worldmap/source/tilesource.png and 'derived' for one derived from the palette's shadow rules (docs/PALETTE.md).",
+	"DESCRIPTION": "The world map palette: every colour by exact RGB, with the fixed colour it takes in shadow. The ground shader swaps a shadowed pixel for its SHADOW partner instead of darkening it and snapping to the nearest colour, which is what turned white buildings teal. A SHADOW equal to its own HEX means the colour never takes shadow: the road and its level discs are overworld items, not terrain. An empty SHADOW means the colour only appears as a shadow, or has no partner yet; those still darken and snap. ROLE is a working description, not a name. ORIGIN is 'source' for a colour painted in assets/worldmap/source/tilesource.png and 'derived' for one derived from the palette's shadow rules (docs/PALETTE.md).",
 	"COLOURS": [
 		{"HEX": "ffd363", "ROLE": "sand", "SHADOW": "e69900", "ORIGIN": "source"},
 		{"HEX": "ffd262", "ROLE": "sand twin", "SHADOW": "e69900", "ORIGIN": "source"},
@@ -13,9 +13,12 @@
 		{"HEX": "e69900", "ROLE": "sand ink", "SHADOW": "d36614", "ORIGIN": "source"},
 		{"HEX": "f5fff5", "ROLE": "white", "SHADOW": "d5c79b", "ORIGIN": "source"},
 		{"HEX": "f6fff6", "ROLE": "white twin", "SHADOW": "d5c79b", "ORIGIN": "source"},
-		{"HEX": "f8f6d8", "ROLE": "cream", "SHADOW": "eba514", "ORIGIN": "source"},
-		{"HEX": "eba514", "ROLE": "amber", "SHADOW": "d36614", "ORIGIN": "source"},
-		{"HEX": "d36614", "ROLE": "rust", "SHADOW": "c84a00", "ORIGIN": "source"},
+		{"HEX": "f8f6d8", "ROLE": "level disc (sand)", "SHADOW": "f8f6d8", "ORIGIN": "source"},
+		{"HEX": "eba514", "ROLE": "level disc ring (sand)", "SHADOW": "eba514", "ORIGIN": "source"},
+		{"HEX": "d36614", "ROLE": "road dots and level disc rim", "SHADOW": "d36614", "ORIGIN": "source"},
+		{"HEX": "eaf5c6", "ROLE": "level disc (grass)", "SHADOW": "eaf5c6", "ORIGIN": "source"},
+		{"HEX": "dda502", "ROLE": "level disc ring (grass)", "SHADOW": "dda502", "ORIGIN": "source"},
+		{"HEX": "c56502", "ROLE": "level disc rim (grass)", "SHADOW": "c56502", "ORIGIN": "source"},
 		{"HEX": "5f7b12", "ROLE": "olive", "SHADOW": "2b4429", "ORIGIN": "source"},
 		{"HEX": "021500", "ROLE": "outline", "SHADOW": "021500", "ORIGIN": "source"},
 		{"HEX": "000000", "ROLE": "black", "SHADOW": "000000", "ORIGIN": "source"},
