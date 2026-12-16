@@ -95,7 +95,7 @@ func _cell_rect(i: int) -> Rect2i:
 func _draw() -> void:
 	if labels.is_empty():
 		return
-	panel(window_rect(), BODY_NAVY, Color.WHITE if _active else INACTIVE_TINT)
+	frame(window_rect(), Color.WHITE if _active else INACTIVE_TINT)
 	highlight(_cell_rect(_index), 1.0 if _active else 0.45)
 	for i in labels.size():
 		var cell := _cell_rect(i)

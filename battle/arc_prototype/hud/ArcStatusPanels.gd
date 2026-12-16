@@ -5,8 +5,8 @@
 ##   standing at the panel's inner edge. The right one is the target; it
 ##   slides in while a target is being chosen and while the action lands.
 ## - Rosters (Ogre Battle Gaiden): one panel per team on opposite corners,
-##   matching the board's diagonal. Team A is bottom-left on navy, team B is
-##   top-right on dark red. Each fighter is a slim row: marker, name,
+##   matching the board's diagonal: team A bottom-left, team B top-right,
+##   both in the game's own window art. Each fighter is a slim row: marker, name,
 ##   current/max HP, bar. A whole team costs one frame.
 ## - The row being chosen as a target gets Suikoden II's selection bar and a
 ##   bobbing pointer from the centre side; the acting fighter's marker turns
@@ -291,7 +291,7 @@ func _hp_line(right: int, y: int, unit: Dictionary, down: bool) -> void:
 
 func _draw_roster(team: int) -> void:
 	var rect := roster_rect(team)
-	panel(rect, BODY_NAVY if team == 0 else BODY_WINE)
+	frame(rect)
 	var inner := rect.grow(-FRAME)
 	for id in _order[team]:
 		var unit: Dictionary = _units[id]
@@ -324,10 +324,9 @@ func _draw_roster(team: int) -> void:
 ## size, feet on the bottom rule.
 func _draw_header(rect: Rect2i, id: int, mirrored: bool) -> void:
 	var unit: Dictionary = _units[id]
-	var team := int(unit["team"])
 	var down := _is_down(unit)
 	rect.position.x += tremble_offset(float(unit["tremble_t"]))
-	panel(rect, BODY_NAVY if team == 0 else BODY_WINE)
+	frame(rect)
 	var inner := rect.grow(-FRAME)
 
 	var sprite_w := 0

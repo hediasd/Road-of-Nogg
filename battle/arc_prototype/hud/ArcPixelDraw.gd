@@ -6,11 +6,10 @@
 ## look is old-school; the behaviour (trembling, draining, sliding) runs per
 ## frame on top of it.
 ##
-## Frames, bars and the selection highlight are drawn here in code, after the
-## user's approved references (measured in
+## Window art is the game's own black-and-white window,
+## `assets/ui/MenuFull.png`, read as a nine-patch and never modified. Two
+## details follow the user's approved references (measured in
 ## `references/ui_02_battle_status_layouts.md`):
-## - Panel: Hoshigami's thin frame, a 1-pixel dark outline and a 1-pixel grey
-##   rule with rounded corners, around a nearly opaque body.
 ## - Highlight: Suikoden II's selection bar, a light line along the top and
 ##   left, a dark line along the bottom and right, and a pale slate fill.
 ## - Bar: Hoshigami's thin gauge, a 1-pixel track above and below a 2-pixel
@@ -24,8 +23,13 @@ const VIRTUAL_LINES := 240
 ## Every window keeps this much from the screen edge, and this much between
 ## its frame and its content.
 const MARGIN := 8
-const FRAME := 2
 const PAD := 6
+
+const FRAME_TEXTURE := preload("res://assets/ui/MenuFull.png")
+## MenuFull is 48x48: a 4-pixel border (black, white, white, black) with
+## corners rounded inside 6 pixels, so a 6-pixel slice keeps them whole.
+const FRAME_SLICE := 6
+const FRAME := 4
 
 const TERMINAL := preload("res://assets/Fonts/NoggTerminal_NoggTerminal.res")
 const TERMINAL_SIZE := 12
@@ -35,13 +39,6 @@ const HERALD_SIZE := 13
 const INK := Color8(247, 247, 247)
 const DIM := Color8(150, 154, 166)
 const SHADOW := Color8(0, 0, 0)
-
-## Hoshigami's frame and body, measured.
-const OUTLINE := Color8(24, 24, 16)
-const RULE := Color8(97, 97, 88)
-const BODY_NAVY := Color(21 / 255.0, 33 / 255.0, 68 / 255.0, 0.94)
-## Team B's body: a dark red, after Ogre Battle Gaiden's red enemy panel.
-const BODY_WINE := Color(72 / 255.0, 20 / 255.0, 26 / 255.0, 0.94)
 
 ## Suikoden II's highlight, measured.
 const HIGHLIGHT_LIGHT := Color8(255, 255, 255)
@@ -107,22 +104,19 @@ static func fit_host(container: SubViewportContainer, view: Vector2i) -> void:
 			(child as Control).size = Vector2(virtual)
 
 
-## A rect with its corners cut by `cut` pixels, as three rects.
-func _cut_rect(rect: Rect2i, cut: int, color: Color) -> void:
-	if rect.size.x <= cut * 2 or rect.size.y <= cut * 2:
-		fill(rect, color)
-		return
-	fill(Rect2i(rect.position.x + cut, rect.position.y, rect.size.x - cut * 2, rect.size.y), color)
-	fill(Rect2i(rect.position.x, rect.position.y + cut, cut, rect.size.y - cut * 2), color)
-	fill(Rect2i(rect.end.x - cut, rect.position.y + cut, cut, rect.size.y - cut * 2), color)
+static var _frame_box: StyleBoxTexture
 
 
-## A window: dark outline, grey rule, rounded corners, `body` inside. The
-## content area is `rect.grow(-FRAME)`.
-func panel(rect: Rect2i, body: Color = BODY_NAVY, tint: Color = Color.WHITE) -> void:
-	_cut_rect(rect, 2, OUTLINE * tint)
-	_cut_rect(rect.grow(-1), 2, RULE * tint)
-	_cut_rect(rect.grow(-FRAME), 1, body * tint)
+## A window in the MenuFull art. The content area is `rect.grow(-FRAME)`.
+func frame(rect: Rect2i, tint: Color = Color.WHITE) -> void:
+	if _frame_box == null:
+		_frame_box = StyleBoxTexture.new()
+		_frame_box.texture = FRAME_TEXTURE
+		_frame_box.set_texture_margin_all(FRAME_SLICE)
+		_frame_box.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+		_frame_box.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	_frame_box.modulate_color = tint
+	draw_style_box(_frame_box, Rect2(rect))
 
 
 ## The selection bar behind a row or a menu item. `strength` below 1 fades it
