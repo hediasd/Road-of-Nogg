@@ -1,5 +1,6 @@
 {
 	"probes": [
-		{"script": "res://checks/battle/probe_arc_prototype.gd", "marker": "ARC_PROTOTYPE_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/battle/probe_arc_prototype.gd", "marker": "ARC_PROTOTYPE_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/battle/probe_arc_spell_rules.gd", "marker": "ARC_SPELL_RULES_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }
