@@ -14,14 +14,14 @@
 ## Prototype boundaries: the rules live in `ArcBattleRules.gd` (headless, not
 ## `BattleSimulator`), and the HUD is the prototype's own (`hud/`): a card per
 ## fighter down each side, team A left and team B right, a prompt plate, and a
-## command wheel. It is drawn on a ~240-line pixel canvas in the old
+## two-column action menu. It is drawn on a ~240-line pixel canvas in the old
 ## black-and-white window art, with modern behaviour on top (cards tremble on
-## hits, HP drains, the wheel turns). Nothing here is wired into the hex battle
-## or its setup screen.
+## hits, HP counts and drains). Windows may overlap. Nothing here is wired into
+## the hex battle or its setup screen.
 ##
-## Keys: up/down (or the mouse wheel) turn the command wheel, Enter/Space or a
-## click chooses, arrows pick a target, Esc goes back; targets can be clicked on
-## the arena or on their card. 1-5 number style, H test hits, M test misses, A
+## Keys: arrows move in the action menu, Enter/Space or a click chooses, arrows
+## pick a target, Esc goes back; targets can be clicked on the arena or on
+## their card. 1-5 number style, H test hits, M test misses, A
 ## auto-battle for your team, R new battle, F1 hides or shows the key help.
 
 extends Node
@@ -32,7 +32,7 @@ const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
-const WheelScript = preload("res://battle/arc_prototype/hud/ArcCommandWheel.gd")
+const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const PromptScript = preload("res://battle/arc_prototype/hud/ArcPromptPlate.gd")
 const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
 
@@ -136,7 +136,7 @@ var _number_layer: Control
 var _theme: Theme
 var _hud_host: SubViewportContainer
 var _cards
-var _wheel
+var _menu
 var _prompt
 var _target_marker: Control
 var _help: Label
@@ -364,18 +364,19 @@ func _build_ui() -> void:
 	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui_canvas.add_child(ui)
 
-	# The pixel HUD: one canvas holding the cards, the wheel and the prompt.
+	# The pixel HUD: one canvas holding the cards, the action menu and the
+	# prompt, in that order, so the menu draws over the bottom cards.
 	var hud := Control.new()
 	hud.name = "Hud"
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cards = CardsScript.new()
 	_cards.name = "Cards"
-	_wheel = WheelScript.new()
-	_wheel.name = "Wheel"
-	_wheel.visible = false
+	_menu = MenuScript.new()
+	_menu.name = "Actions"
+	_menu.visible = false
 	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
-	for part: Control in [_cards, _wheel, _prompt]:
+	for part: Control in [_cards, _menu, _prompt]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
@@ -393,6 +394,8 @@ func _build_ui() -> void:
 	_help.add_theme_color_override("font_color", NoggThemeScript.DEV_TEXT)
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 2)
+	# Dev key help starts hidden to keep the screen clear; F1 shows it.
+	_help.visible = false
 	ui.add_child(_help)
 	_update_help()
 
@@ -403,7 +406,7 @@ func _build_ui() -> void:
 func _layout_ui() -> void:
 	var view := get_viewport().get_visible_rect().size
 	PixelDrawScript.fit_host(_hud_host, Vector2i(view))
-	# Dev key help: bottom-left, under team A's cards and clear of the wheel.
+	# Dev key help: bottom-left, under team A's cards.
 	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
 		view.y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
 
@@ -425,11 +428,11 @@ func _show_commands() -> void:
 	var labels: Array[String] = []
 	for action: String in RulesScript.ACTIONS:
 		labels.append(str(RulesScript.ACTION_LABELS[action]))
-	_wheel.open(labels, _command_index)
+	_menu.open(labels, _command_index)
 
 
 func _hide_commands() -> void:
-	_wheel.close()
+	_menu.close()
 
 
 func _update_help() -> void:
@@ -737,29 +740,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _command_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_up"):
-		_wheel.step(-1)
+		_menu.move(0, -1)
 	elif event.is_action_pressed("ui_down"):
-		_wheel.step(1)
+		_menu.move(0, 1)
+	elif event.is_action_pressed("ui_left"):
+		_menu.move(-1, 0)
+	elif event.is_action_pressed("ui_right"):
+		_menu.move(1, 0)
 	elif event.is_action_pressed("ui_accept"):
-		_command_index = _wheel.index()
+		_command_index = _menu.index()
 		_choose_command(_command_index)
-	elif event is InputEventMouseButton and event.pressed:
-		var button := (event as InputEventMouseButton).button_index
-		if button == MOUSE_BUTTON_WHEEL_UP:
-			_wheel.step(-1)
-		elif button == MOUSE_BUTTON_WHEEL_DOWN:
-			_wheel.step(1)
-		elif button == MOUSE_BUTTON_LEFT:
-			var hit = _wheel.item_at(_to_hud(event.position))
-			if hit == null:
-				return
-			if int(hit) == 0:
-				_command_index = _wheel.index()
-				_choose_command(_command_index)
-			else:
-				_wheel.step(int(hit))
-		else:
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		var cell: int = _menu.cell_at(_to_hud(event.position))
+		if cell == -1:
 			return
+		_command_index = cell
+		_menu.open(_menu.labels, cell)
+		_choose_command(cell)
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -777,7 +775,7 @@ func _choose_command(index: int) -> void:
 		return (_units[a]["home"] as Vector3).z < (_units[b]["home"] as Vector3).z)
 	_target_index = 0
 	_phase = PHASE_TARGET
-	_wheel.set_active(false)
+	_menu.set_active(false)
 	_cards.set_target(_targets[_target_index])
 	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
 
@@ -793,7 +791,7 @@ func _target_input(event: InputEvent) -> void:
 		_perform(rules.current_id, _pending_action, _targets[_target_index], _battle_generation)
 	elif event.is_action_pressed("ui_cancel"):
 		_phase = PHASE_COMMAND
-		_wheel.set_active(true)
+		_menu.set_active(true)
 		_cards.set_target(-1)
 		_set_prompt("%s: choose an action." % rules.fighter(rules.current_id)["label"])
 	elif event is InputEventMouseButton and event.pressed \

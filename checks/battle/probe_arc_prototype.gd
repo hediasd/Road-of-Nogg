@@ -22,7 +22,7 @@ const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const PrototypeScript = preload("res://battle/arc_prototype/ArcBattlePrototype.gd")
 const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
-const WheelScript = preload("res://battle/arc_prototype/hud/ArcCommandWheel.gd")
+const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const SCENE := "res://scenes/ArcBattlePrototype.tscn"
 
 const MARKER_OK := "ARC_PROTOTYPE_OK"
@@ -197,8 +197,8 @@ func _check_scene() -> void:
 	await process_frame
 
 
-## The card tremble shakes, decays and stops; the wheel fades and leans its
-## neighbours both ways from the selection.
+## The card tremble shakes, decays and stops, and a card is wide enough for a
+## four-digit current/max HP line.
 func _check_hud_math() -> void:
 	_require(CardsScript.tremble_offset(0.0) == 0, "a tremble should start centred")
 	var moved := false
@@ -212,19 +212,15 @@ func _check_hud_math() -> void:
 	_require(moved, "a card tremble never moves the card")
 	_require(biggest <= int(CardsScript.TREMBLE_PIXELS), "a card tremble shakes past its amplitude")
 	_require(CardsScript.tremble_offset(CardsScript.TREMBLE_TIME) == 0, "a card tremble does not stop")
-	_require(is_equal_approx(WheelScript.alpha_at(0.0), 1.0), "the selected action is not at full strength")
-	_require(WheelScript.alpha_at(1.0) < 1.0 and WheelScript.alpha_at(1.0) > WheelScript.alpha_at(2.0),
-		"the wheel's neighbours do not fade with distance")
-	_require(WheelScript.alpha_at(float(WheelScript.ALPHAS.size())) == 0.0, "the wheel shows too far")
-	var above: Vector2 = WheelScript.offset_at(-1.0)
-	var below: Vector2 = WheelScript.offset_at(1.0)
-	_require(above.y < 0.0 and below.y > 0.0, "the wheel's neighbours are not above and below")
-	_require(above.x > 0.0 and below.x > 0.0, "the wheel's neighbours do not lean right")
+	var draw = CardsScript.new()
+	var inner_width: int = CardsScript.CARD_WIDTH - CardsScript.FRAME_BORDER * 2 - CardsScript.PAD * 2
+	_require(draw.text_width("9999/9999") <= inner_width, "a card is too narrow for its HP line")
+	draw.free()
 
 
 ## In the running scene: one card per fighter, team A's on the left half and
 ## team B's on the right; a hit trembles its card and the number counts down;
-## the wheel wraps.
+## the action menu moves by cells and never lands on an empty one.
 func _check_hud(scene: Node) -> void:
 	var cards = scene._cards
 	var hud_width: float = (cards as Control).size.x
@@ -242,12 +238,20 @@ func _check_hud(scene: Node) -> void:
 	await create_timer(CardsScript.COUNT_TIME + 0.1).timeout
 	_require(cards.shown_hp(victim) == maxi(0, before - 300), "the card's HP did not count down to the new value")
 	_require(not cards.is_trembling(victim), "a card keeps trembling")
-	var wheel = scene._wheel
-	var labels: Array[String] = ["a", "b", "c"]
-	wheel.open(labels, 0)
-	wheel.step(-1)
-	_require(wheel.index() == 2, "the wheel does not wrap past the first action")
-	wheel.close()
+	var menu = scene._menu
+	var labels: Array[String] = ["a", "b", "c", "d", "e"]
+	menu.open(labels, 0)
+	menu.move(1, 0)
+	_require(menu.index() == 1, "the menu does not move right")
+	menu.move(0, 1)
+	_require(menu.index() == 3, "the menu does not move down")
+	menu.move(0, 1)
+	_require(menu.index() == 4, "moving down into an empty cell should land on the row's last action")
+	menu.move(1, 0)
+	_require(menu.index() == 4, "the menu moved into an empty cell")
+	var cell: Rect2i = menu._cell_rect(1)
+	_require(menu.cell_at(Vector2(cell.get_center())) == 1, "a menu cell does not answer a click")
+	menu.close()
 
 
 func _require(condition: bool, message: String) -> void:

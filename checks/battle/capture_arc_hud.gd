@@ -1,9 +1,9 @@
 ## Renders the arc prototype's card HUD at the moments that matter, so it can be
 ## looked at without playing:
 ##
-##   command.png      A1's turn: active card out, the command wheel open
-##   wheel.png        the wheel turning one step down, sampled over time
-##   target.png       choosing a target: wheel dimmed, target card out with pointer
+##   command.png      A1's turn: active card out, the action menu open
+##   moved.png        the same after the pointer moves right and down
+##   target.png       choosing a target: menu dimmed, target card out with pointer
 ##   hit.png          the enemy column while a card takes a hit (tremble, count,
 ##                    damage chunk), sampled over time
 ##
@@ -18,7 +18,6 @@ const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const OUT_DIR := "res://battle_output/arc_hud"
 const VIEW := Vector2i(1280, 720)
 const TIME_SCALE := 0.1
-const WHEEL_SAMPLES := [0.0, 0.02, 0.05, 0.09, 0.2]
 const HIT_SAMPLES := [0.0, 0.03, 0.06, 0.10, 0.16, 0.28, 0.45, 0.70]
 
 var _scene: Node
@@ -38,12 +37,11 @@ func _run() -> void:
 	await create_timer(1.4).timeout
 	_save(await _grab(), "command")
 
-	var wheel_crop := Rect2i(300, 420, 680, 300)
+	_scene._menu.move(1, 0)
+	_scene._menu.move(0, 1)
+	_save(await _grab(), "moved")
+	_scene._menu.open(_scene._menu.labels, 0)
 	var frames: Array[Image] = []
-	await _timed(WHEEL_SAMPLES, func() -> void: _scene._wheel.step(1), wheel_crop, frames)
-	_save(_stack(frames), "wheel")
-	_scene._wheel.step(-1)
-	await create_timer(0.3).timeout
 
 	_scene._choose_command(0)
 	await create_timer(0.3).timeout

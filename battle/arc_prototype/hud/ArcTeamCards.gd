@@ -1,6 +1,9 @@
 ## The two card columns: team A down the left edge, team B down the right, one
-## card per fighter in roster order (sized for up to six a side). A card shows
-## the fighter's mini-sprite, name, HP number and gauge, and status.
+## card per fighter in roster order, stacked from the top (sized for up to six
+## a side). A card is narrow: a portrait cropped from the top of the fighter's
+## sprite with the name and a status line beside it, then a full-width
+## current/max HP row and gauge. The status line is the room kept for more
+## information later.
 ##
 ## Old-school look, modern behaviour:
 ## - A hit makes the card tremble: a decaying side-to-side shake, whole pixels.
@@ -18,10 +21,12 @@ extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 const MAX_PER_SIDE := 6
 const MARGIN := 4
 const GAP := 3
-const CARD_WIDTH := 104
-const CARD_HEIGHT_MAX := 48
-const SPRITE_BOX := 32
-const PAD := 2
+const CARD_WIDTH := 88
+## Four cards at this height end above the action menu.
+const CARD_HEIGHT_MAX := 42
+## The portrait: the top of the sprite, centred, at its own pixel size.
+const PORTRAIT := Vector2i(24, 18)
+const PAD := 3
 ## Slide toward the centre for the actor or a target, in art pixels, and how
 ## long the slide takes.
 const LIFT := 6
@@ -197,9 +202,7 @@ func _card_rect(id: int) -> Rect2i:
 	var team := int(card["team"])
 	var ids: Array = _order[team]
 	var h := _card_height(team)
-	var total := h * ids.size() + GAP * (ids.size() - 1)
-	var top := (int(size.y) - total) / 2
-	var y := top + ids.find(id) * (h + GAP)
+	var y := MARGIN + ids.find(id) * (h + GAP)
 	var lift := int(round(float(card["lift"]) * LIFT))
 	var shake := tremble_offset(float(card["tremble_t"]))
 	var x := MARGIN + lift if team == 0 else int(size.x) - MARGIN - CARD_WIDTH - lift
@@ -219,32 +222,34 @@ func _draw_card(id: int) -> void:
 	frame(rect, tint)
 
 	var inner := rect.grow(-FRAME_BORDER)
-	# Mini-sprite, whole size if it fits, else scaled to fit; bottom-centred.
-	var box := mini(SPRITE_BOX, inner.size.y - PAD * 2)
-	var sprite_area := Rect2i(inner.position.x + PAD, inner.position.y + (inner.size.y - box) / 2, box, box)
+	var ink := INK if not down else DIM
+	# Portrait: the top of the sprite at its own size, centred, never scaled.
+	var portrait := Rect2i(inner.position + Vector2i(1, 0), PORTRAIT)
 	var texture := card["sprite"] as Texture2D
 	if texture != null:
-		var tex_size := Vector2(texture.get_size())
-		var fit := minf(1.0, minf(box / tex_size.x, box / tex_size.y))
-		var draw_size := Vector2i((tex_size * fit).round())
-		var at := Vector2i(sprite_area.position.x + (box - draw_size.x) / 2, sprite_area.end.y - draw_size.y)
-		draw_texture_rect(texture, Rect2(at, draw_size), false, tint)
+		var tex := Vector2i(texture.get_size())
+		var crop := Vector2i(mini(tex.x, PORTRAIT.x), mini(tex.y, PORTRAIT.y))
+		var source := Rect2i(Vector2i((tex.x - crop.x) / 2, 0), crop)
+		var at := Vector2i(portrait.position.x + (PORTRAIT.x - crop.x) / 2, portrait.end.y - crop.y)
+		draw_texture_rect_region(texture, Rect2(at, crop), Rect2(source), tint)
 
-	var text_x := sprite_area.end.x + 4
-	var text_right := inner.end.x - PAD - 1
-	var column := text_right - text_x
-	var ink := INK if not down else DIM
-	var y := inner.position.y + 1
-	text(Vector2i(text_x, y), str(card["label"]), ink, SHADOW, HERALD, HERALD_SIZE)
+	var text_x := portrait.end.x + 3
+	text(Vector2i(text_x, inner.position.y + 1), str(card["label"]), ink, SHADOW, HERALD, HERALD_SIZE)
+	var status := STATUS_DOWN if down else (STATUS_DEFEND if bool(card["defending"]) else "")
+	if status != "":
+		text(Vector2i(text_x, inner.position.y + 10), status, DIM if down else GAUGE_WARN, SHADOW)
 
-	var hp := int(round(float(card["shown"])))
+	# Current / max across the full width; the max is quieter than the current.
 	var ratio := float(card["hp"]) / float(card["max"])
-	var number := str(hp)
-	var row_y := y + 12
-	text(Vector2i(text_right - text_width(number), row_y), number, LOW if ratio < 0.25 and not down else ink, SHADOW)
-	text(Vector2i(text_x, row_y), "HP", DIM, SHADOW)
+	var current := str(int(round(float(card["shown"]))))
+	var maximum := "/%d" % int(card["max"])
+	var right := inner.end.x - PAD
+	var row_y := inner.position.y + 19
+	text(Vector2i(right - text_width(maximum), row_y), maximum, DIM, SHADOW)
+	text(Vector2i(right - text_width(maximum) - text_width(current), row_y), current,
+		LOW if ratio < 0.25 and not down else ink, SHADOW)
 
-	var gauge := Rect2i(text_x, row_y + 11, column, 4)
+	var gauge := Rect2i(inner.position.x + PAD, inner.end.y - 4, inner.size.x - PAD * 2, 4)
 	fill(gauge, SHADOW)
 	var g := gauge.grow(-1)
 	fill(g, GAUGE_EMPTY)
@@ -255,10 +260,6 @@ func _draw_card(id: int) -> void:
 	if fill_w > 0:
 		var color := GAUGE_OK if ratio >= 0.5 else (GAUGE_WARN if ratio >= 0.25 else GAUGE_LOW)
 		fill(Rect2i(g.position, Vector2i(fill_w, g.size.y)), color * tint)
-
-	var status := STATUS_DOWN if down else (STATUS_DEFEND if bool(card["defending"]) else "")
-	if status != "" and gauge.end.y + 1 + 8 <= inner.end.y:
-		text(Vector2i(text_x, gauge.end.y + 1), status, DIM if down else GAUGE_WARN, SHADOW)
 
 	if id == _target:
 		var bob := int(_clock * 7.5) % 2
