@@ -318,9 +318,11 @@ look, to build once there is a real map rather than a test one:
   lid, open onto a warm `e69900` floor 2 px down.
 - The pool building's pool lies flat in a 2 px basin; its small house is a
   separate box.
-- Rocks and peaks use the DS Pokémon tree trick: the bottom 2 rows lie flat and
-  the rest sits on one quad hinged there and leaning back 70° from the ground,
-  of length rows / 16 × sin 60° / sin(70° + 60°). Standing them upright,
+- Rocks and peaks use the DS Pokémon tree trick: the whole sprite sits on one
+  quad hinged at its bottom edge and leaning back 70° from the ground, of
+  length rows / 16 × sin 60° / sin(70° + 60°). Do not lay a base row flat as
+  DS trees do: at low camera tilts a flat row shrinks below one pixel and
+  vanishes, which reads as the mountain being cut off. Standing them upright,
   voxels and stepped terrain were all rejected.
 - A mountain's painted shadow stays flat on the ground. The body is a cone
   around the summit (centre: middle of the top opaque row); in each row, pixels
