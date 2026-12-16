@@ -84,8 +84,8 @@ const ARC_CENTRE_Z := 0.45
 const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
-const CAMERA_POSITION := Vector3(0.0, 5.8, 10.2)
-const CAMERA_TARGET := Vector3(0.0, -0.9, 0.3)
+const CAMERA_POSITION := Vector3(0.0, 7.6, 13.0)
+const CAMERA_TARGET := Vector3(0.0, -2.0, -0.2)
 const CAMERA_FOV := 36.0
 
 ## Motion, in seconds and world units.
@@ -191,13 +191,16 @@ func _build_world() -> void:
 	_world.add_child(world_environment)
 
 	# The board's body, with its top face at y = 0, and a separate top so the
-	# edge reads as a slab rather than a flat sheet.
+	# edge reads as a slab rather than a flat sheet. It turns with the
+	# formation, so the two lines sit square on it, across from each other.
+	var board_turn := deg_to_rad(FORMATION_TURN_DEGREES)
 	var board := MeshInstance3D.new()
 	board.name = "Board"
 	var box := BoxMesh.new()
 	box.size = Vector3(BOARD_SIZE, BOARD_THICKNESS, BOARD_SIZE)
 	board.mesh = box
 	board.position.y = -BOARD_THICKNESS * 0.5
+	board.rotation.y = board_turn
 	board.material_override = _flat_material(BOARD_SIDE_COLOR)
 	_world.add_child(board)
 	var top := MeshInstance3D.new()
@@ -206,6 +209,7 @@ func _build_world() -> void:
 	plane.size = Vector2(BOARD_SIZE, BOARD_SIZE)
 	top.mesh = plane
 	top.position.y = 0.002
+	top.rotation.y = board_turn
 	top.material_override = _flat_material(BOARD_TOP_COLOR)
 	_world.add_child(top)
 

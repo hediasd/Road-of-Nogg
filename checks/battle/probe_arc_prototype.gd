@@ -182,7 +182,9 @@ func _check_scene() -> void:
 	var facing_b: Vector3 = PrototypeScript.toward_centre(1)
 	_require(facing_b.x < 0.0 and facing_b.z > 0.0, "team B should face down and to the left")
 	for unit in scene._units.values():
-		var home: Vector3 = unit["home"]
+		# The board turns with the formation, so test in the board's own frame.
+		var home: Vector3 = (unit["home"] as Vector3).rotated(Vector3.UP,
+			-deg_to_rad(PrototypeScript.FORMATION_TURN_DEGREES))
 		var half: float = PrototypeScript.BOARD_SIZE * 0.5
 		_require(absf(home.x) < half and absf(home.z) < half, "a fighter stands off the board")
 	scene.queue_free()
