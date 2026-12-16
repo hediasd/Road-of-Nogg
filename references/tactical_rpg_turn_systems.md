@@ -82,6 +82,10 @@ The analysis is split into individual focused modules in the `references/` folde
 - 🛡️ [17: Defensive Mechanics & Status Effects](./trpg_17_defensive_mechanics_and_status_effects.md)
 - ⬛ [18: Grid Mechanics & Large Monsters](./trpg_18_grid_mechanics_and_large_monsters.md)
 
+UI aspect modules:
+
+- 🪟 [UI 01: JRPG Battle Interfaces on SNES, PS1 and Saturn](./ui_01_jrpg_battle_interfaces.md)
+
 ---
 
 ## Master Comparison Matrix
