@@ -57,9 +57,10 @@ const ROSTER := [
 		"texture": CROAK, "frame": Rect2i(96, 0, 48, 32)},
 ]
 
-## Arena. Team A stands on the left arc, team B on the right; each arc is part
-## of one circle around the centre, so the ends of a line sit nearer the enemy
-## than its middle and the two lines face each other.
+## Arena. Team A stands on an arc in the board's bottom-left corner (nearest
+## the camera), team B on one in the top-right corner; each arc is part of one
+## circle around the centre, so the ends of a line sit nearer the enemy than its
+## middle and the two lines face each other across the board's diagonal.
 ##
 ## The ground is a small square board floating in the sky, gameboard-sized:
 ## just big enough for both lines, with the sky showing past every edge.
@@ -69,6 +70,10 @@ const BOARD_TOP_COLOR := Color(0.39, 0.45, 0.30)
 const BOARD_SIDE_COLOR := Color(0.24, 0.20, 0.15)
 const ARC_RADIUS := 2.5
 const ARC_SPAN_DEGREES := 116.0
+## How far the whole formation is turned about the vertical axis: 0 would put
+## the teams straight left and right; 45 puts them on the diagonal, team A
+## toward the bottom-left corner and team B toward the top-right.
+const FORMATION_TURN_DEGREES := 45.0
 ## The circle's centre sits a little toward the camera, so the lines use the
 ## board's front half too and the back fighters are not crowded by the front.
 const ARC_CENTRE_Z := 0.45
@@ -224,12 +229,14 @@ static func arc_position(team: int, index: int, count: int) -> Vector3:
 	var t := 0.5 if count <= 1 else float(index) / float(count - 1)
 	var angle := deg_to_rad(lerpf(-ARC_SPAN_DEGREES * 0.5, ARC_SPAN_DEGREES * 0.5, t))
 	var side := -1.0 if team == RulesScript.TEAM_A else 1.0
-	return Vector3(side * cos(angle) * ARC_RADIUS, 0.0, ARC_CENTRE_Z + sin(angle) * ARC_RADIUS)
+	var flat := Vector3(side * cos(angle) * ARC_RADIUS, 0.0, sin(angle) * ARC_RADIUS)
+	return flat.rotated(Vector3.UP, deg_to_rad(FORMATION_TURN_DEGREES)) + Vector3(0.0, 0.0, ARC_CENTRE_Z)
 
 
 ## Unit vector from a team's line toward the centre of the arena.
 static func toward_centre(team: int) -> Vector3:
-	return Vector3.RIGHT if team == RulesScript.TEAM_A else Vector3.LEFT
+	var flat := Vector3.RIGHT if team == RulesScript.TEAM_A else Vector3.LEFT
+	return flat.rotated(Vector3.UP, deg_to_rad(FORMATION_TURN_DEGREES))
 
 
 func _build_units() -> void:

@@ -121,7 +121,8 @@ func _check_dodge() -> void:
 	for team in [RulesScript.TEAM_A, RulesScript.TEAM_B]:
 		var knock: Vector3 = PrototypeScript.knock_offset(team)
 		var back: Vector3 = -PrototypeScript.toward_centre(team)
-		_require(knock.dot(back) > 0.0 and absf(knock.y) < EPSILON and absf(knock.z) < EPSILON,
+		_require(knock.dot(back) > 0.0 and absf(knock.y) < EPSILON
+				and knock.normalized().dot(back.normalized()) > 1.0 - EPSILON,
 			"team %d: the knock is not a flat step away from the attackers" % team)
 
 
@@ -160,15 +161,26 @@ func _check_scene() -> void:
 	for frame in range(10):
 		await process_frame
 	var sprites := 0
-	var left := 0
-	for unit in scene._units.values():
+	var own_half := 0
+	for id in scene._units:
+		var unit: Dictionary = scene._units[id]
 		if (unit["sprite"] as Sprite3D).texture != null:
 			sprites += 1
-		if (unit["home"] as Vector3).x < 0.0:
-			left += 1
+		# Every fighter stands on its own team's side of the line through the
+		# centre: behind the centre, seen along its team's facing direction.
+		var team := int(scene.rules.fighter(int(id))["team"])
+		if (unit["home"] as Vector3).dot(PrototypeScript.toward_centre(team)) < 0.0:
+			own_half += 1
 	_require(sprites == PrototypeScript.ROSTER.size(),
 		"scene shows %d of %d fighters" % [sprites, PrototypeScript.ROSTER.size()])
-	_require(left == 4, "team A should stand on the left arc, found %d there" % left)
+	_require(own_half == PrototypeScript.ROSTER.size(),
+		"%d of %d fighters stand on their own side of the board" % [own_half, PrototypeScript.ROSTER.size()])
+	# Team A's line faces up-right (toward the far right corner), team B's
+	# faces down-left.
+	var facing_a: Vector3 = PrototypeScript.toward_centre(0)
+	_require(facing_a.x > 0.0 and facing_a.z < 0.0, "team A should face up and to the right")
+	var facing_b: Vector3 = PrototypeScript.toward_centre(1)
+	_require(facing_b.x < 0.0 and facing_b.z > 0.0, "team B should face down and to the left")
 	for unit in scene._units.values():
 		var home: Vector3 = unit["home"]
 		var half: float = PrototypeScript.BOARD_SIZE * 0.5
