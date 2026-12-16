@@ -4,7 +4,9 @@
 ## sky, a flat ground plane, and two teams standing on facing arcs, every
 ## character a flat pixel-art sprite turned to the camera. The battle itself is
 ## a classic JRPG round: fastest first, each fighter picks Attack, a spell or
-## Defend, and the result plays out on the arena.
+## Defend, and the result plays out on the arena. The player's menu offers
+## Attack and Spell; its other entries are placeholders, and Defend is left to
+## the AI.
 ##
 ## It is also the test bed for the hop-per-digit hit number
 ## (`effects/HopDamageNumber.gd`) and the miss dodge. Keys 1-5 switch the number
@@ -94,8 +96,22 @@ const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 const CAMERA_POSITION := Vector3(0.0, 7.6, 13.0)
-const CAMERA_TARGET := Vector3(0.0, -2.0, -0.2)
-const CAMERA_FOV := 36.0
+const CAMERA_TARGET := Vector3(0.0, -1.4, -0.2)
+const CAMERA_FOV := 28.0
+
+## The player's command menu, in reading order across three columns, as the
+## user listed it. Item, A, B and Run have nothing behind them yet.
+const MENU_ENTRIES := [
+	{"label": "Attack", "actions": [RulesScript.ACTION_ATTACK]},
+	{"label": "Spell", "actions": [RulesScript.ACTION_SPELL_ONE, RulesScript.ACTION_SPELL_ALL, RulesScript.ACTION_HEAL]},
+	{"label": "Item", "actions": []},
+	{"label": "A", "actions": []},
+	{"label": "B", "actions": []},
+	{"label": "Run", "actions": []},
+]
+## Room in the main menu: column gap and inner padding, in art pixels.
+const MENU_COLUMN_GAP := 12
+const MENU_PAD := 6
 
 ## Motion, in seconds and world units.
 const STEP_FORWARD := 0.3
@@ -145,9 +161,9 @@ var _prompt
 var _target_marker: Control
 var _help: Label
 var _phase := PHASE_BUSY
-## Main-menu entries: {"label", "actions"}. Actions whose labels share a
-## "Group: " prefix become one entry named after the group, opening a
-## sub-list of the rest of their labels; the others are one entry each.
+## Main-menu entries: {"label", "actions"}, from `MENU_ENTRIES`. An entry with
+## several actions opens a sub-list of the rest of their labels (after the
+## "Spell: " prefix); one with none is shown dim and does nothing yet.
 var _entries: Array[Dictionary] = []
 var _command_index := 0
 var _sub_open := false
@@ -384,6 +400,10 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
+	_menu.columns = 3
+	_menu.uniform = true
+	_menu.column_gap = MENU_COLUMN_GAP
+	_menu.pad = MENU_PAD
 	_sub_menu = MenuScript.new()
 	_sub_menu.name = "SubActions"
 	_sub_menu.columns = 1
@@ -440,21 +460,14 @@ func _refresh_status() -> void:
 
 func _show_commands() -> void:
 	_entries.clear()
-	var groups := {}
-	for action: String in RulesScript.ACTIONS:
-		var label := str(RulesScript.ACTION_LABELS[action])
-		var split := label.find(": ")
-		if split == -1:
-			_entries.append({"label": label, "actions": [action]})
-			continue
-		var group := label.substr(0, split)
-		if not groups.has(group):
-			groups[group] = {"label": group, "actions": []}
-			_entries.append(groups[group])
-		(groups[group]["actions"] as Array).append(action)
 	var labels: Array[String] = []
-	for entry in _entries:
+	var disabled: Array[int] = []
+	for entry: Dictionary in MENU_ENTRIES:
+		if (entry["actions"] as Array).is_empty():
+			disabled.append(_entries.size())
+		_entries.append(entry)
 		labels.append(str(entry["label"]))
+	_menu.disabled = disabled
 	_command_index = clampi(_command_index, 0, labels.size() - 1)
 	_menu.open(labels, _command_index)
 	_close_sub()
@@ -473,7 +486,7 @@ func _open_sub(index: int) -> void:
 		var label := str(RulesScript.ACTION_LABELS[action])
 		labels.append(label.substr(label.find(": ") + 2))
 	var cell: Rect2i = _menu.cell_rect(index)
-	var anchor := Vector2i(cell.position.x - PixelDrawScript.FRAME_BORDER - MenuScript.PAD,
+	var anchor := Vector2i(cell.position.x - PixelDrawScript.FRAME_BORDER - int(_sub_menu.pad),
 		cell.position.y)
 	if _sub_index >= labels.size():
 		_sub_index = 0
@@ -851,6 +864,8 @@ func _command_input(event: InputEvent) -> void:
 ## Main entry `index`: a group opens its sub-list, anything else is chosen.
 func _choose_command(index: int) -> void:
 	var actions: Array = _entries[index]["actions"]
+	if actions.is_empty():
+		return
 	if actions.size() > 1:
 		_open_sub(index)
 		return

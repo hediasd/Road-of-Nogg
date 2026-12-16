@@ -2,7 +2,9 @@
 ## right, then down). The selected entry sits in Suikoden II's selection bar;
 ## there is no pointer. Cells past the last entry stay empty.
 ##
-## The main menu is two columns at the bottom centre. A sub-list (the spells)
+## The main menu is three columns of equal width at the bottom centre, with
+## room around its entries; entries with nothing behind them yet are drawn dim
+## and cannot be chosen. A sub-list (the spells)
 ## is the same window with one column, opened above the entry that owns it
 ## (see `open_above`). Windows may overlap the cards; they draw above them.
 
@@ -35,6 +37,13 @@ const HIGHLIGHT_AFTER := 4
 var labels: Array[String] = []
 ## Grid width. The row count follows from the number of entries.
 var columns := 2
+## Space between columns, and between the frame and the entries.
+var column_gap := COLUMN_GAP
+var pad := PAD
+## Whether every column takes the widest entry's width.
+var uniform := false
+## Entries drawn dim that cannot be chosen.
+var disabled: Array[int] = []
 var _index := 0
 var _active := true
 ## Where a sub-list's bottom-left corner goes; unset for the main menu.
@@ -103,18 +112,22 @@ func cell_at(point: Vector2) -> int:
 	return -1
 
 
+func is_disabled(i: int) -> bool:
+	return disabled.has(i)
+
+
 func _column_width(col: int) -> int:
 	var w := 0
-	for i in range(col, labels.size(), columns):
+	for i in (range(labels.size()) if uniform else range(col, labels.size(), columns)):
 		w = maxi(w, text_width(labels[i]))
 	return GUTTER + w + HIGHLIGHT_AFTER
 
 
 func window_rect() -> Rect2i:
-	var w := FRAME_BORDER + PAD + PAD + FRAME_BORDER
+	var w := FRAME_BORDER + pad + pad + FRAME_BORDER
 	for col in columns:
-		w += _column_width(col) + (COLUMN_GAP if col > 0 else 0)
-	var h := FRAME_BORDER + PAD + rows() * PITCH + PAD + FRAME_BORDER - 2
+		w += _column_width(col) + (column_gap if col > 0 else 0)
+	var h := FRAME_BORDER + pad + rows() * PITCH + pad + FRAME_BORDER - 2
 	if _anchor.x >= 0:
 		var x := clampi(_anchor.x, 0, int(size.x) - w)
 		return Rect2i(x, _anchor.y - SUB_RISE - h, w, h)
@@ -130,10 +143,10 @@ func _cell_rect(i: int) -> Rect2i:
 	var window := window_rect()
 	var col := i % columns
 	var row := i / columns
-	var x := window.position.x + FRAME_BORDER + PAD
+	var x := window.position.x + FRAME_BORDER + pad
 	for c in col:
-		x += _column_width(c) + COLUMN_GAP
-	var y := window.position.y + FRAME_BORDER + PAD - 1 + row * PITCH
+		x += _column_width(c) + column_gap
+	var y := window.position.y + FRAME_BORDER + pad - 1 + row * PITCH
 	return Rect2i(x, y, _column_width(col), PITCH)
 
 
@@ -145,7 +158,7 @@ func _draw() -> void:
 		_highlight(_index)
 	for i in labels.size():
 		var cell := _cell_rect(i)
-		var color := INK if _active or i == _index else DIM
+		var color := DIM if is_disabled(i) or not (_active or i == _index) else INK
 		text(cell.position + Vector2i(GUTTER, 0), labels[i], color, SHADOW)
 
 

@@ -24,6 +24,8 @@ extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
 const MAX_PER_SIDE := 6
 const MARGIN := 4
+## The columns start this far down, below the prompt's line.
+const TOP := 18
 const GAP := 3
 const CARD_WIDTH := 88
 ## Four cards at this height end above the action menu.
@@ -38,9 +40,9 @@ const LIFT_TIME := 0.08
 
 ## How much of a tucked card stays on screen, in art pixels.
 const PEEK := 28
-## Slide times: out quickly, back a little slower.
+## Slide times, out and back.
 const OUT_TIME := 0.10
-const IN_TIME := 0.18
+const IN_TIME := 0.08
 ## A hit or heal keeps the card out this long after it lands (count and
 ## drain take 0.20 s of it).
 const NEWS_TIME := 1.0
@@ -49,7 +51,7 @@ const NEWS_TIME := 1.0
 ## this long after the mouse leaves.
 const HOVER_REACH := 32
 const HOVER_KEEP := 12
-const HOVER_LINGER := 0.4
+const HOVER_LINGER := 0.1
 
 const TREMBLE_TIME := 0.20
 const TREMBLE_PIXELS := 3.0
@@ -271,7 +273,7 @@ func _pointer_near(team: int) -> bool:
 
 func _card_height(team: int) -> int:
 	var n := maxi(1, (_order[team] as Array).size())
-	return mini(CARD_HEIGHT_MAX, (int(size.y) - MARGIN * 2 - GAP * (n - 1)) / n)
+	return mini(CARD_HEIGHT_MAX, (int(size.y) - TOP - MARGIN - GAP * (n - 1)) / n)
 
 
 func _card_rect(id: int) -> Rect2i:
@@ -279,7 +281,7 @@ func _card_rect(id: int) -> Rect2i:
 	var team := int(card["team"])
 	var ids: Array = _order[team]
 	var h := _card_height(team)
-	var y := MARGIN + ids.find(id) * (h + GAP)
+	var y := TOP + ids.find(id) * (h + GAP)
 	var lift := int(round(float(card["lift"]) * LIFT))
 	var shake := tremble_offset(float(card["tremble_t"]))
 	# Eased so the slide starts fast and settles.

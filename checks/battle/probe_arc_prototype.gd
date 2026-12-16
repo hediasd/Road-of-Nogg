@@ -245,6 +245,11 @@ func _check_hud(scene: Node) -> void:
 	await _check_tucking(scene, cards, hud_width)
 	var menu = scene._menu
 	var labels: Array[String] = ["a", "b", "c", "d", "e"]
+	# Grid movement, checked on two columns whatever the menu's own layout.
+	var own_columns: int = menu.columns
+	var own_uniform: bool = menu.uniform
+	menu.columns = 2
+	menu.uniform = false
 	menu.open(labels, 0)
 	menu.move(1, 0)
 	_require(menu.index() == 1, "the menu does not move right")
@@ -256,13 +261,25 @@ func _check_hud(scene: Node) -> void:
 	_require(menu.index() == 4, "the menu moved into an empty cell")
 	var cell: Rect2i = menu._cell_rect(1)
 	_require(menu.cell_at(Vector2(cell.get_center())) == 1, "a menu cell does not answer a click")
+	menu.columns = own_columns
+	menu.uniform = own_uniform
 	scene._show_commands()
 	var spell := -1
 	for i in scene._entries.size():
 		if (scene._entries[i]["actions"] as Array).size() > 1:
 			spell = i
 	_require(spell != -1, "the spells do not share one menu entry")
-	_require(scene._entries.size() < RulesScript.ACTIONS.size(), "grouping the spells left the menu as long")
+	_require(menu.columns == 3 and menu.rows() == 2, "the main menu is not three columns by two rows")
+	var first_width: int = menu.cell_rect(0).size.x
+	for i in menu.labels.size():
+		_require(menu.cell_rect(i).size.x == first_width, "the main menu's columns differ in width")
+	for i in scene._entries.size():
+		if (scene._entries[i]["actions"] as Array).is_empty():
+			_require(menu.is_disabled(i), "an entry with no actions is not shown dim")
+			var phase: String = scene._phase
+			scene._choose_command(i)
+			_require(scene._phase == phase and not scene._sub_open,
+				"choosing an entry with no actions did something")
 	scene._choose_command(spell)
 	_require(scene._sub_open and scene._sub_menu.visible, "the spell entry does not open its sub-list")
 	var sub_window: Rect2i = scene._sub_menu.window_rect()
