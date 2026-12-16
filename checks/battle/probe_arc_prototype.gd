@@ -67,8 +67,7 @@ func _auto_battle(seed_value: int) -> Array:
 			_require(hp >= 0 and hp <= int(entry["max_hp"]),
 				"seed %d: %s has hp %d of %d" % [seed_value, entry["label"], hp, entry["max_hp"]])
 		for event in events:
-			_require(str(event["kind"]) in [RulesScript.EVENT_HIT, RulesScript.EVENT_MISS,
-				RulesScript.EVENT_HEAL, RulesScript.EVENT_DEFEND, RulesScript.EVENT_DOWN],
+			_require(str(event["kind"]) in RulesScript.EVENT_KINDS,
 				"seed %d: unknown event %s" % [seed_value, event])
 	return [rules, log]
 
@@ -224,7 +223,7 @@ func _check_hud_math() -> void:
 ## the action menu moves by cells and never lands on an empty one. Cards rest
 ## tucked with only a strip on screen, and come out for a hit, for targeting,
 ## for the mouse near their column and for the peek-all key. The spells share
-## one main-menu entry whose sub-list opens above it.
+## one main-menu entry that opens the spell window in its place.
 func _check_hud(scene: Node) -> void:
 	var cards = scene._cards
 	var hud_width: float = (cards as Control).size.x
@@ -264,9 +263,9 @@ func _check_hud(scene: Node) -> void:
 	scene._show_commands()
 	var spell := -1
 	for i in scene._entries.size():
-		if (scene._entries[i]["actions"] as Array).size() > 1:
+		if bool(scene._entries[i].get("spells", false)):
 			spell = i
-	_require(spell != -1, "the spells do not share one menu entry")
+	_require(spell != -1, "no main-menu entry opens the spell window")
 	_require(menu.columns == 2 and menu.rows() == 3, "the main menu is not two columns by three rows")
 	var screen := Rect2i(Vector2i.ZERO, Vector2i((menu as Control).size)).grow(-MenuScript.SCREEN_MARGIN)
 	_require(screen.encloses(menu.window_rect()), "the main menu breaks the screen margin")
@@ -274,20 +273,57 @@ func _check_hud(scene: Node) -> void:
 	for i in menu.labels.size():
 		_require(menu.cell_rect(i).size.x == first_width, "the main menu's columns differ in width")
 	for i in scene._entries.size():
-		if (scene._entries[i]["actions"] as Array).is_empty():
+		if (scene._entries[i]["actions"] as Array).is_empty() and not bool(scene._entries[i].get("spells", false)):
 			_require(menu.is_disabled(i), "an entry with no actions is not shown dim")
 			var phase: String = scene._phase
 			scene._choose_command(i)
 			_require(scene._phase == phase and not scene._sub_open,
 				"choosing an entry with no actions did something")
+	# Walker of the Woods (A1, id 0) has the full Level I-IV wood ladder; the
+	# player's turn is waiting, so borrowing it for the window is harmless.
+	scene.rules.current_id = 0
+	var actor := 0
+	var sets: Array = scene.rules.spell_sets(actor)
 	scene._choose_command(spell)
-	_require(scene._sub_open and scene._sub_menu.visible, "the spell entry does not open its sub-list")
-	var sub_window: Rect2i = scene._sub_menu.window_rect()
+	var window = scene._sub_menu
+	_require(scene._sub_open and window.visible, "the spell entry does not open the spell window")
+	_require(window.title == "Spell", "the spell window is not titled Spell")
 	_require(not menu.visible, "the main menu stays up under the spell window")
-	_require(screen.encloses(sub_window) and screen.encloses(scene._sub_menu.tab_rect()),
+	_require(sets.size() >= 2, "the acting fighter has fewer than two spell sets")
+	var tabs := 0
+	for i in sets.size():
+		if window.tab_at(Vector2(window._set_tab_rect(i).get_center())) == i:
+			tabs += 1
+	_require(tabs == sets.size(), "the spell window shows %d tabs for %d sets" % [tabs, sets.size()])
+	var window_rect: Rect2i = window.window_rect()
+	_require(screen.encloses(window_rect) and screen.encloses(window.tab_rect()),
 		"the spell window or its tab breaks the screen margin")
-	_require(sub_window.size.x >= menu.window_rect().size.x, "the spell window is narrower than the main menu")
-	scene._close_sub()
+	for i in sets.size():
+		_require(screen.encloses(window._set_tab_rect(i)), "spell tab %d breaks the screen margin" % i)
+	_require(window_rect.size.x >= menu.window_rect().size.x, "the spell window is narrower than the main menu")
+	_require(window.selected_set() == 0, "the spell window does not open on the first set")
+	window.move(1, 0)
+	_require(window.selected_set() == 1, "right does not change the set")
+	window.move(-1, 0)
+	_require(window.selected_set() == 0, "left does not change the set")
+	# A row that cannot be cast is ignored on accept: Walker's wood set ends in
+	# a Level IV that needs three bars and starts empty.
+	window.move(1, 0)
+	var last: int = (sets[1]["spells"] as Array).size() - 1
+	window.select(last)
+	var chosen: Dictionary = window.selected_spell()
+	_require(not bool(chosen["castable"]), "the top Level IV is castable on empty bars")
+	var phase_before: String = scene._phase
+	scene._cast_selected()
+	_require(scene._phase == phase_before and scene._sub_open,
+		"a non-castable spell was cast on accept")
+	# Esc restores the main menu.
+	var cancel := InputEventAction.new()
+	cancel.action = "ui_cancel"
+	cancel.pressed = true
+	scene._command_input(cancel)
+	_require(not scene._sub_open and not window.visible and menu.visible,
+		"Esc does not restore the main menu")
 	menu.close()
 
 

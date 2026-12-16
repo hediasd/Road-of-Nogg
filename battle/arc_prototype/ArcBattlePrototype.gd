@@ -6,7 +6,8 @@
 ## a classic JRPG round: fastest first, each fighter picks Attack, a spell or
 ## Defend, and the result plays out on the arena. The player's menu offers
 ## Attack and Spell; its other entries are placeholders, and Defend is left to
-## the AI.
+## the AI. Every fighter is a catalog monster (its name is the roster's
+## `monster` key) and casts its catalog spells under the canonical rules.
 ##
 ## It is also the test bed for the hop-per-digit hit number
 ## (`effects/HopDamageNumber.gd`) and the miss dodge. Keys 1-5 switch the number
@@ -22,7 +23,9 @@
 ## the hex battle or its setup screen.
 ##
 ## Keys: arrows move in the action menu, Enter/Space or a click chooses (Spell
-## opens a sub-list), arrows pick a target, Esc goes back; targets can be
+## opens the spell window: left and right change the element tab, up and down
+## the spell, Enter or a click casts a castable one), arrows pick a target, Esc
+## goes back; targets can be
 ## clicked on the arena or on their card. Cards rest tucked at the screen
 ## edges: the mouse near a column brings it out, and holding Tab brings all of
 ## them out. 1-5 number style, H test hits, M test misses, A
@@ -37,12 +40,14 @@ const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
+const SpellWindowScript = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
 const PromptScript = preload("res://battle/arc_prototype/hud/ArcPromptPlate.gd")
 const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
 
-## Placeholder fighters built from sprites already in the project, labelled by
-## slot because naming them is Henri's call. The stats are my defaults for the
-## prototype. `frame` picks one cell of a sheet; the opaque part of that cell is
+## Fighters built from sprites already in the project, labelled by slot because
+## naming them is Henri's call. Each plays a catalog monster (my default pairing
+## of sprite and monster); stats, elements and spells come from the catalog via
+## the rules. `frame` picks one cell of a sheet; the opaque part of that cell is
 ## what gets drawn, standing on the ground.
 const KATHERINE := "res://assets/textures/Katherine with Hoshigami Style.png"
 const POT_GIRL := "res://assets/textures/Pot Girl.png"
@@ -50,21 +55,21 @@ const CROAK := "res://assets/textures/Croak.png"
 const ICE_GOLEM := "res://assets/textures/Ice Golem.png"
 const SHEET := "res://assets/textures/Hillslingon.png"
 const ROSTER := [
-	{"label": "A1", "team": 0, "hp": 2100, "atk": 230, "mag": 140, "spd": 14,
+	{"label": "A1", "team": 0, "monster": "Walker of the Woods",
 		"texture": KATHERINE, "frame": Rect2i(22, 0, 42, 64)},
-	{"label": "A2", "team": 0, "hp": 1700, "atk": 150, "mag": 270, "spd": 12,
+	{"label": "A2", "team": 0, "monster": "Healer Mage",
 		"texture": POT_GIRL},
-	{"label": "A3", "team": 0, "hp": 1600, "atk": 120, "mag": 300, "spd": 11,
+	{"label": "A3", "team": 0, "monster": "Polar Weather Wizard",
 		"texture": SHEET, "frame": Rect2i(32, 80, 32, 32)},
-	{"label": "A4", "team": 0, "hp": 1900, "atk": 190, "mag": 160, "spd": 10,
+	{"label": "A4", "team": 0, "monster": "Paper Cat",
 		"texture": SHEET, "frame": Rect2i(0, 80, 32, 32)},
-	{"label": "B1", "team": 1, "hp": 2400, "atk": 210, "mag": 100, "spd": 13,
+	{"label": "B1", "team": 1, "monster": "Lilypad Tender",
 		"texture": CROAK, "frame": Rect2i(0, 0, 48, 32)},
-	{"label": "B2", "team": 1, "hp": 3000, "atk": 240, "mag": 160, "spd": 6,
+	{"label": "B2", "team": 1, "monster": "Snowzilla",
 		"texture": ICE_GOLEM},
-	{"label": "B3", "team": 1, "hp": 2000, "atk": 200, "mag": 120, "spd": 9,
+	{"label": "B3", "team": 1, "monster": "Megidos",
 		"texture": SHEET, "frame": Rect2i(64, 80, 32, 32)},
-	{"label": "B4", "team": 1, "hp": 2400, "atk": 210, "mag": 100, "spd": 8,
+	{"label": "B4", "team": 1, "monster": "Kraken Summoner",
 		"texture": CROAK, "frame": Rect2i(96, 0, 48, 32)},
 ]
 
@@ -100,10 +105,11 @@ const CAMERA_TARGET := Vector3(0.0, -0.9, -0.2)
 const CAMERA_FOV := 25.0
 
 ## The player's command menu, in reading order across two columns, as the
-## user listed it. Item, A, B and Run have nothing behind them yet.
+## user listed it. Spell opens the spell window (`"spells": true`); Item, A, B
+## and Run have nothing behind them yet.
 const MENU_ENTRIES := [
 	{"label": "Attack", "actions": [RulesScript.ACTION_ATTACK]},
-	{"label": "Spell", "actions": [RulesScript.ACTION_SPELL_ONE, RulesScript.ACTION_SPELL_ALL, RulesScript.ACTION_HEAL]},
+	{"label": "Spell", "actions": [], "spells": true},
 	{"label": "Item", "actions": []},
 	{"label": "A", "actions": []},
 	{"label": "B", "actions": []},
@@ -158,18 +164,19 @@ var _theme: Theme
 var _hud_host: SubViewportContainer
 var _cards
 var _menu
-## The spells' sub-list, opened above their entry in the main menu.
+## The spell window, opened in the main menu's place.
 var _sub_menu
 var _prompt
 var _target_marker: Control
 var _help: Label
 var _phase := PHASE_BUSY
-## Main-menu entries: {"label", "actions"}, from `MENU_ENTRIES`. An entry with
-## several actions opens a sub-list of the rest of their labels (after the
-## "Spell: " prefix); one with none is shown dim and does nothing yet.
+## Main-menu entries: {"label", "actions"[, "spells"]}, from `MENU_ENTRIES`. The
+## "spells" entry opens the spell window; one with no actions and no spells is
+## shown dim and does nothing yet.
 var _entries: Array[Dictionary] = []
 var _command_index := 0
 var _sub_open := false
+var _sub_set := 0
 var _sub_index := 0
 var _pending_action := ""
 var _targets: Array[int] = []
@@ -403,15 +410,14 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
-	_sub_menu = MenuScript.new()
-	_sub_menu.name = "SubActions"
+	_sub_menu = SpellWindowScript.new()
+	_sub_menu.name = "SpellWindow"
 	for menu in [_menu, _sub_menu]:
 		menu.pitch = MENU_PITCH
 		menu.cell_width = MENU_CELL_WIDTH
 		menu.column_gap = MENU_COLUMN_GAP
 		menu.pad = MENU_PAD
 	_menu.columns = 2
-	_sub_menu.columns = 1
 	_sub_menu.visible = false
 	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
@@ -468,7 +474,7 @@ func _show_commands() -> void:
 	var labels: Array[String] = []
 	var disabled: Array[int] = []
 	for entry: Dictionary in MENU_ENTRIES:
-		if (entry["actions"] as Array).is_empty():
+		if (entry["actions"] as Array).is_empty() and not bool(entry.get("spells", false)):
 			disabled.append(_entries.size())
 		_entries.append(entry)
 		labels.append(str(entry["label"]))
@@ -483,20 +489,16 @@ func _hide_commands() -> void:
 	_menu.close()
 
 
-## Opens the list behind main entry `index` in the main menu's place: a
-## window at least as wide, titled with the entry's label.
+## Opens the spell window in the main menu's place: at least as wide, titled
+## with the entry's label, fed from the acting fighter's spell view.
 func _open_sub(index: int) -> void:
-	var labels: Array[String] = []
-	for action: String in _entries[index]["actions"]:
-		var label := str(RulesScript.ACTION_LABELS[action])
-		labels.append(label.substr(label.find(": ") + 2))
-	if _sub_index >= labels.size():
-		_sub_index = 0
+	var sets: Array = rules.spell_sets(rules.current_id)
+	_sub_set = clampi(_sub_set, 0, maxi(0, sets.size() - 1))
 	_sub_open = true
 	_sub_menu.min_width = _menu.window_rect().size.x
 	_sub_menu.title = str(_entries[index]["label"])
 	_menu.close()
-	_sub_menu.open(labels, _sub_index)
+	_sub_menu.open_sets(sets, _sub_set, _sub_index)
 
 
 ## Closes the list and puts the main menu back, active.
@@ -576,7 +578,9 @@ func _perform(actor: int, action: String, target: int, generation: int) -> void:
 	_cards.set_candidates([])
 	_cards.set_target(-1)
 	var entry: Dictionary = rules.fighter(actor)
-	var line := "%s: %s" % [entry["label"], RulesScript.ACTION_LABELS[action]]
+	_sub_set = 0
+	_sub_index = 0
+	var line := "%s: %s" % [entry["label"], rules.action_label(action)]
 	if target != -1 and action != RulesScript.ACTION_DEFEND:
 		line += " on %s" % rules.fighter(target)["label"]
 	_set_prompt(line + ".")
@@ -635,7 +639,7 @@ func _schedule_event(event: Dictionary, delay: float) -> float:
 			RulesScript.EVENT_DOWN:
 				_fall(target)
 	match kind:
-		RulesScript.EVENT_DEFEND:
+		RulesScript.EVENT_DEFEND, RulesScript.EVENT_EFFECT:
 			return 0.0
 		RulesScript.EVENT_DOWN:
 			# Falls once its number has had a moment on screen.
@@ -828,54 +832,86 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _command_input(event: InputEvent) -> void:
-	var menu = _sub_menu if _sub_open else _menu
-	if event.is_action_pressed("ui_up"):
-		menu.move(0, -1)
-	elif event.is_action_pressed("ui_down"):
-		menu.move(0, 1)
-	elif event.is_action_pressed("ui_left"):
-		menu.move(-1, 0)
-	elif event.is_action_pressed("ui_right"):
-		menu.move(1, 0)
-	elif event.is_action_pressed("ui_accept"):
-		if _sub_open:
-			_sub_index = _sub_menu.index()
-			_choose_action(_entries[_command_index]["actions"][_sub_index])
-		else:
-			_command_index = _menu.index()
-			_choose_command(_command_index)
-	elif event.is_action_pressed("ui_cancel"):
-		if not _sub_open:
+	if _sub_open:
+		if not _spell_input(event):
 			return
-		_close_sub()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_up"):
+		_menu.move(0, -1)
+	elif event.is_action_pressed("ui_down"):
+		_menu.move(0, 1)
+	elif event.is_action_pressed("ui_left"):
+		_menu.move(-1, 0)
+	elif event.is_action_pressed("ui_right"):
+		_menu.move(1, 0)
+	elif event.is_action_pressed("ui_accept"):
+		_command_index = _menu.index()
+		_choose_command(_command_index)
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
-		var point := _to_hud(event.position)
-		var sub_cell: int = _sub_menu.cell_at(point) if _sub_open else -1
-		if sub_cell != -1:
-			_sub_index = sub_cell
-			_sub_menu.select(sub_cell)
-			_choose_action(_entries[_command_index]["actions"][sub_cell])
-		else:
-			var cell: int = _menu.cell_at(point)
-			if cell == -1:
-				return
-			_close_sub()
-			_command_index = cell
-			_menu.select(cell)
-			_choose_command(cell)
+		var cell: int = _menu.cell_at(_to_hud(event.position))
+		if cell == -1:
+			return
+		_command_index = cell
+		_menu.select(cell)
+		_choose_command(cell)
 	else:
 		return
 	get_viewport().set_input_as_handled()
 
 
-## Main entry `index`: a group opens its sub-list, anything else is chosen.
-func _choose_command(index: int) -> void:
-	var actions: Array = _entries[index]["actions"]
-	if actions.is_empty():
+## Input in the spell window; false when the event is not for it.
+func _spell_input(event: InputEvent) -> bool:
+	if event.is_action_pressed("ui_up"):
+		_sub_menu.move(0, -1)
+	elif event.is_action_pressed("ui_down"):
+		_sub_menu.move(0, 1)
+	elif event.is_action_pressed("ui_left"):
+		_sub_menu.move(-1, 0)
+	elif event.is_action_pressed("ui_right"):
+		_sub_menu.move(1, 0)
+	elif event.is_action_pressed("ui_accept"):
+		_cast_selected()
+	elif event.is_action_pressed("ui_cancel"):
+		_close_sub()
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index == MOUSE_BUTTON_LEFT:
+		var point := _to_hud(event.position)
+		var tab: int = _sub_menu.tab_at(point)
+		var cell: int = _sub_menu.cell_at(point)
+		if tab != -1:
+			_sub_menu.move_set(tab - _sub_menu.selected_set())
+		elif cell != -1:
+			_sub_menu.select(cell)
+			_cast_selected()
+		else:
+			return false
+	else:
+		return false
+	_sub_set = _sub_menu.selected_set()
+	_sub_index = _sub_menu.index()
+	return true
+
+
+## Casts the spell window's selected spell, if it can be cast now.
+func _cast_selected() -> void:
+	var spell: Dictionary = _sub_menu.selected_spell()
+	if spell.is_empty() or not bool(spell["castable"]):
 		return
-	if actions.size() > 1:
+	_sub_set = _sub_menu.selected_set()
+	_sub_index = _sub_menu.index()
+	_choose_action(str(spell["name"]))
+
+
+## Main entry `index`: Spell opens the spell window, anything else is chosen.
+func _choose_command(index: int) -> void:
+	var entry: Dictionary = _entries[index]
+	if bool(entry.get("spells", false)):
 		_open_sub(index)
+		return
+	var actions: Array = entry["actions"]
+	if actions.is_empty():
 		return
 	_choose_action(actions[0])
 
@@ -895,7 +931,7 @@ func _choose_action(action: String) -> void:
 	_sub_menu.set_active(false)
 	_cards.set_candidates(_targets)
 	_cards.set_target(_targets[_target_index])
-	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
+	_set_prompt("%s: choose a target." % rules.action_label(action))
 
 
 func _target_input(event: InputEvent) -> void:
