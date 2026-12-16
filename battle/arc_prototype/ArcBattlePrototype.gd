@@ -96,10 +96,10 @@ const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 const CAMERA_POSITION := Vector3(0.0, 7.6, 13.0)
-const CAMERA_TARGET := Vector3(0.0, -1.4, -0.2)
-const CAMERA_FOV := 28.0
+const CAMERA_TARGET := Vector3(0.0, -0.9, -0.2)
+const CAMERA_FOV := 25.0
 
-## The player's command menu, in reading order across three columns, as the
+## The player's command menu, in reading order across two columns, as the
 ## user listed it. Item, A, B and Run have nothing behind them yet.
 const MENU_ENTRIES := [
 	{"label": "Attack", "actions": [RulesScript.ACTION_ATTACK]},
@@ -400,7 +400,7 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
-	_menu.columns = 3
+	_menu.columns = 2
 	_menu.uniform = true
 	_menu.column_gap = MENU_COLUMN_GAP
 	_menu.pad = MENU_PAD

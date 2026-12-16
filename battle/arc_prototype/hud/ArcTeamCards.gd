@@ -13,8 +13,9 @@
 ##   slides out while it matters: its fighter is acting, it can be targeted
 ##   right now, it was just hit or healed (until the count and drain end, plus
 ##   a short hold), the mouse is near its column, or the peek-all key is held.
-## - The acting fighter's card slides a little further toward the centre; a
-##   target's card does too and gets a bobbing pointer.
+## - Out, a card always stands in the same place; being the actor or the
+##   target never moves it. The target gets a bobbing pointer. Only a damage
+##   hit moves a card, with a short, quick tremble.
 ## - A downed fighter's card greys out.
 ##
 ## Observes the battle; never touches rules state. The prototype calls `sync`
@@ -23,39 +24,37 @@
 extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
 const MAX_PER_SIDE := 6
-const MARGIN := 4
+const MARGIN := SCREEN_MARGIN
 ## The columns start this far down, below the prompt's line.
 const TOP := 18
 const GAP := 3
-const CARD_WIDTH := 88
+const CARD_WIDTH := 92
 ## Four cards at this height end above the action menu.
-const CARD_HEIGHT_MAX := 42
+const CARD_HEIGHT_MAX := 46
 ## The portrait: the top of the sprite, centred, at its own pixel size.
 const PORTRAIT := Vector2i(24, 18)
 const PAD := 3
-## Slide toward the centre for the actor or a target, in art pixels, and how
-## long the slide takes.
-const LIFT := 6
-const LIFT_TIME := 0.08
+## Room between the frame and the content, on top of the frame's own border.
+const INSET := 2
 
 ## How much of a tucked card stays on screen, in art pixels.
 const PEEK := 28
 ## Slide times, out and back.
 const OUT_TIME := 0.10
-const IN_TIME := 0.08
+const IN_TIME := 0.05
 ## A hit or heal keeps the card out this long after it lands (count and
 ## drain take 0.20 s of it).
-const NEWS_TIME := 1.0
+const NEWS_TIME := 0.5
 ## The mouse brings a column out within this distance of its tucked strip,
 ## and keeps it out within this distance of the card's out edge; it stays out
 ## this long after the mouse leaves.
 const HOVER_REACH := 32
 const HOVER_KEEP := 12
-const HOVER_LINGER := 0.1
+const HOVER_LINGER := 0.0
 
-const TREMBLE_TIME := 0.20
-const TREMBLE_PIXELS := 3.0
-const TREMBLE_HZ := 24.0
+const TREMBLE_TIME := 0.12
+const TREMBLE_PIXELS := 2.0
+const TREMBLE_HZ := 32.0
 const COUNT_TIME := 0.15
 const CHUNK_HOLD := 0.08
 const CHUNK_DRAIN := 0.12
@@ -112,7 +111,7 @@ func setup(fighters: Array, sprites: Dictionary) -> void:
 			"team": team, "label": str(entry["label"]), "max": float(entry["max_hp"]),
 			"hp": hp, "shown": hp, "count_from": hp, "count_t": COUNT_TIME,
 			"chunk": hp, "chunk_t": CHUNK_HOLD + CHUNK_DRAIN, "chunk_from": hp,
-			"tremble_t": TREMBLE_TIME, "lift": 0.0, "defending": false,
+			"tremble_t": TREMBLE_TIME, "defending": false,
 			"out": 0.0, "news_t": NEWS_TIME,
 			"sprite": sprites.get(id),
 		}
@@ -243,8 +242,6 @@ func _process(delta: float) -> void:
 		card["shown"] = lerpf(float(card["count_from"]), float(card["hp"]),
 			float(card["count_t"]) / COUNT_TIME)
 		card["news_t"] = float(card["news_t"]) + delta
-		var lifted := int(id) == _active or int(id) == _target
-		card["lift"] = move_toward(float(card["lift"]), 1.0 if lifted else 0.0, delta / LIFT_TIME)
 		var out := _wants_out(int(id))
 		card["out"] = move_toward(float(card["out"]), 1.0 if out else 0.0,
 			delta / (OUT_TIME if out else IN_TIME))
@@ -258,6 +255,7 @@ func _wants_out(id: int) -> bool:
 	var card: Dictionary = _cards[id]
 	return _peek_all or id == _active or id == _target or _candidates.has(id) \
 		or float(card["news_t"]) < NEWS_TIME \
+		or bool(_hovering[int(card["team"])]) \
 		or float(_hover_t[int(card["team"])]) < HOVER_LINGER
 
 
@@ -282,12 +280,11 @@ func _card_rect(id: int) -> Rect2i:
 	var ids: Array = _order[team]
 	var h := _card_height(team)
 	var y := TOP + ids.find(id) * (h + GAP)
-	var lift := int(round(float(card["lift"]) * LIFT))
 	var shake := tremble_offset(float(card["tremble_t"]))
 	# Eased so the slide starts fast and settles.
 	var p := 1.0 - pow(1.0 - float(card["out"]), 2.0)
 	var reach := int(round(lerpf(PEEK - CARD_WIDTH, MARGIN, p)))
-	var x := reach + lift if team == 0 else int(size.x) - reach - CARD_WIDTH - lift
+	var x := reach if team == 0 else int(size.x) - reach - CARD_WIDTH
 	return Rect2i(x + shake, y, CARD_WIDTH, h)
 
 
@@ -303,7 +300,7 @@ func _draw_card(id: int) -> void:
 	var tint := DOWN_TINT if down else Color.WHITE
 	frame(rect, tint)
 
-	var inner := rect.grow(-FRAME_BORDER)
+	var inner := rect.grow(-(FRAME_BORDER + INSET))
 	var ink := INK if not down else DIM
 	# Portrait: the top of the sprite at its own size, centred, never scaled.
 	var portrait := Rect2i(inner.position + Vector2i(1, 0), PORTRAIT)

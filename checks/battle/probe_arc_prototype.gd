@@ -213,7 +213,8 @@ func _check_hud_math() -> void:
 	_require(biggest <= int(CardsScript.TREMBLE_PIXELS), "a card tremble shakes past its amplitude")
 	_require(CardsScript.tremble_offset(CardsScript.TREMBLE_TIME) == 0, "a card tremble does not stop")
 	var draw = CardsScript.new()
-	var inner_width: int = CardsScript.CARD_WIDTH - CardsScript.FRAME_BORDER * 2 - CardsScript.PAD * 2
+	var inner_width: int = CardsScript.CARD_WIDTH - (CardsScript.FRAME_BORDER + CardsScript.INSET) * 2 \
+		- CardsScript.PAD * 2
 	_require(draw.text_width("9999/9999") <= inner_width, "a card is too narrow for its HP line")
 	draw.free()
 
@@ -269,7 +270,9 @@ func _check_hud(scene: Node) -> void:
 		if (scene._entries[i]["actions"] as Array).size() > 1:
 			spell = i
 	_require(spell != -1, "the spells do not share one menu entry")
-	_require(menu.columns == 3 and menu.rows() == 2, "the main menu is not three columns by two rows")
+	_require(menu.columns == 2 and menu.rows() == 3, "the main menu is not two columns by three rows")
+	var screen := Rect2i(Vector2i.ZERO, Vector2i((menu as Control).size)).grow(-MenuScript.SCREEN_MARGIN)
+	_require(screen.encloses(menu.window_rect()), "the main menu breaks the screen margin")
 	var first_width: int = menu.cell_rect(0).size.x
 	for i in menu.labels.size():
 		_require(menu.cell_rect(i).size.x == first_width, "the main menu's columns differ in width")

@@ -13,6 +13,9 @@ extends Control
 
 const VIRTUAL_LINES := 240
 
+## Every window keeps at least this much from the screen edge, in art pixels.
+const SCREEN_MARGIN := 8
+
 const FRAME_TEXTURE := preload("res://assets/ui/MenuFull.png")
 ## MenuFull is 48x48: a 4-pixel border (black, white, white, black) with
 ## corners rounded inside 6 pixels, so a 6-pixel slice keeps them whole.

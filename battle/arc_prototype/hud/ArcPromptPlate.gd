@@ -5,7 +5,6 @@
 extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
 const PAD := 6
-const TOP := 4
 const INK := Color8(247, 247, 247)
 const SHADOW := Color8(0, 0, 0)
 
@@ -21,7 +20,7 @@ func _draw() -> void:
 	if line == "":
 		return
 	var w := FRAME_BORDER + PAD + text_width(line) + PAD + FRAME_BORDER
-	var h := FRAME_BORDER * 2 + 15
-	var rect := Rect2i((int(size.x) - w) / 2, TOP, w, h)
+	var h := FRAME_BORDER * 2 + 17
+	var rect := Rect2i((int(size.x) - w) / 2, SCREEN_MARGIN, w, h)
 	frame(rect)
-	text(rect.position + Vector2i(FRAME_BORDER + PAD, FRAME_BORDER + 2), line, INK, SHADOW)
+	text(rect.position + Vector2i(FRAME_BORDER + PAD, FRAME_BORDER + 3), line, INK, SHADOW)

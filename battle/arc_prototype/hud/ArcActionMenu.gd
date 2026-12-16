@@ -2,7 +2,7 @@
 ## right, then down). The selected entry sits in Suikoden II's selection bar;
 ## there is no pointer. Cells past the last entry stay empty.
 ##
-## The main menu is three columns of equal width at the bottom centre, with
+## The main menu is two columns of equal width at the bottom centre, with
 ## room around its entries; entries with nothing behind them yet are drawn dim
 ## and cannot be chosen. A sub-list (the spells)
 ## is the same window with one column, opened above the entry that owns it
@@ -15,7 +15,6 @@ const PAD := 4
 ## Text sits this far inside its cell; the bar starts 2 pixels before it.
 const GUTTER := 3
 const COLUMN_GAP := 4
-const BOTTOM_MARGIN := 3
 ## A sub-list sits this far above the cell it opens from.
 const SUB_RISE := 2
 
@@ -131,7 +130,7 @@ func window_rect() -> Rect2i:
 	if _anchor.x >= 0:
 		var x := clampi(_anchor.x, 0, int(size.x) - w)
 		return Rect2i(x, _anchor.y - SUB_RISE - h, w, h)
-	return Rect2i((int(size.x) - w) / 2, int(size.y) - BOTTOM_MARGIN - h, w, h)
+	return Rect2i((int(size.x) - w) / 2, int(size.y) - SCREEN_MARGIN - h, w, h)
 
 
 ## A cell's rect in canvas pixels, for placing a sub-list or for tests.
