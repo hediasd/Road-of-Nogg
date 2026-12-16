@@ -248,9 +248,7 @@ func _check_hud(scene: Node) -> void:
 	var labels: Array[String] = ["a", "b", "c", "d", "e"]
 	# Grid movement, checked on two columns whatever the menu's own layout.
 	var own_columns: int = menu.columns
-	var own_uniform: bool = menu.uniform
 	menu.columns = 2
-	menu.uniform = false
 	menu.open(labels, 0)
 	menu.move(1, 0)
 	_require(menu.index() == 1, "the menu does not move right")
@@ -263,7 +261,6 @@ func _check_hud(scene: Node) -> void:
 	var cell: Rect2i = menu._cell_rect(1)
 	_require(menu.cell_at(Vector2(cell.get_center())) == 1, "a menu cell does not answer a click")
 	menu.columns = own_columns
-	menu.uniform = own_uniform
 	scene._show_commands()
 	var spell := -1
 	for i in scene._entries.size():
@@ -286,8 +283,10 @@ func _check_hud(scene: Node) -> void:
 	scene._choose_command(spell)
 	_require(scene._sub_open and scene._sub_menu.visible, "the spell entry does not open its sub-list")
 	var sub_window: Rect2i = scene._sub_menu.window_rect()
-	_require(sub_window.end.y <= menu.cell_rect(spell).position.y, "the sub-list does not open above its entry")
-	_require(sub_window.position.y >= 0, "the sub-list leaves the screen")
+	_require(not menu.visible, "the main menu stays up under the spell window")
+	_require(screen.encloses(sub_window) and screen.encloses(scene._sub_menu.tab_rect()),
+		"the spell window or its tab breaks the screen margin")
+	_require(sub_window.size.x >= menu.window_rect().size.x, "the spell window is narrower than the main menu")
 	scene._close_sub()
 	menu.close()
 

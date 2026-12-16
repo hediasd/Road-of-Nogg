@@ -1,37 +1,41 @@
-## The action menu: a plain window, entries laid out in a grid (read left to
-## right, then down). The selected entry sits in Suikoden II's selection bar;
-## there is no pointer. Cells past the last entry stay empty.
+## The action menu: a window of button cells laid out in a grid (read left to
+## right, then down). Each cell is a button as wide as `cell_width` at least
+## and `pitch` tall; the selected one carries Suikoden II's selection bar
+## across its whole width. There is no pointer. Cells past the last entry stay
+## empty, and entries with nothing behind them yet are drawn dim.
 ##
-## The main menu is two columns of equal width at the bottom centre, with
-## room around its entries; entries with nothing behind them yet are drawn dim
-## and cannot be chosen. A sub-list (the spells)
-## is the same window with one column, opened above the entry that owns it
-## (see `open_above`). Windows may overlap the cards; they draw above them.
+## The main menu is two columns at the bottom centre. A list behind one of
+## its entries (the spells) is the same window, one column, opened in the
+## main menu's place with a title tab on its top edge, as Romancing SaGa 3,
+## FF6 and Sea of Stars do it. Windows may overlap the cards; they draw above
+## them.
 
 extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
+## Defaults; each window sets its own below.
 const PITCH := 12
 const PAD := 4
-## Text sits this far inside its cell; the bar starts 2 pixels before it.
-const GUTTER := 3
+## Text sits this far inside its cell.
+const GUTTER := 4
 const COLUMN_GAP := 4
-## A sub-list sits this far above the cell it opens from.
-const SUB_RISE := 2
+## Space left between stacked buttons, so their bars do not touch.
+const ROW_GAP := 2
+## The title tab: text padding inside it, and how far in from the window's
+## left edge it sits.
+const TAB_PAD := 5
+const TAB_INSET := 6
 
 const INK := Color8(247, 247, 247)
 const DIM := Color8(140, 140, 140)
 const SHADOW := Color8(0, 0, 0)
 const INACTIVE_TINT := Color(0.6, 0.6, 0.6)
 
-## The selected action's bar, measured from Suikoden II's command window: a
+## The selected entry's bar, measured from Suikoden II's command window: a
 ## white line along the top and left, a near-black line along the bottom and
-## right, a slate fill between. It starts 2 pixels before the text and ends 4
-## after it.
+## right, a slate fill between.
 const HIGHLIGHT_LIGHT := Color8(255, 255, 255)
 const HIGHLIGHT_DARK := Color8(9, 9, 9)
 const HIGHLIGHT_FILL := Color(58 / 255.0, 83 / 255.0, 91 / 255.0, 0.92)
-const HIGHLIGHT_BEFORE := 2
-const HIGHLIGHT_AFTER := 4
 
 var labels: Array[String] = []
 ## Grid width. The row count follows from the number of entries.
@@ -39,14 +43,18 @@ var columns := 2
 ## Space between columns, and between the frame and the entries.
 var column_gap := COLUMN_GAP
 var pad := PAD
-## Whether every column takes the widest entry's width.
-var uniform := false
+## Row height; the button is this less `ROW_GAP`.
+var pitch := PITCH
+## Narrowest a button may be; wider labels widen their column.
+var cell_width := 0
+## Narrowest the whole window may be.
+var min_width := 0
+## Text on a tab over the window's top edge; empty for none.
+var title := ""
 ## Entries drawn dim that cannot be chosen.
 var disabled: Array[int] = []
 var _index := 0
 var _active := true
-## Where a sub-list's bottom-left corner goes; unset for the main menu.
-var _anchor := Vector2i(-1, -1)
 
 
 func open(items: Array[String], index: int) -> void:
@@ -55,12 +63,6 @@ func open(items: Array[String], index: int) -> void:
 	_active = true
 	visible = true
 	queue_redraw()
-
-
-## Opens as a sub-list whose bottom-left corner sits at `anchor`.
-func open_above(items: Array[String], index: int, anchor: Vector2i) -> void:
-	_anchor = anchor
-	open(items, index)
 
 
 func close() -> void:
@@ -115,25 +117,35 @@ func is_disabled(i: int) -> bool:
 	return disabled.has(i)
 
 
-func _column_width(col: int) -> int:
+## Every column is as wide as the widest label in the window needs, and at
+## least `cell_width`; spare window width (from `min_width`) goes to the
+## columns too.
+func _column_width() -> int:
 	var w := 0
-	for i in (range(labels.size()) if uniform else range(col, labels.size(), columns)):
-		w = maxi(w, text_width(labels[i]))
-	return GUTTER + w + HIGHLIGHT_AFTER
+	for label in labels:
+		w = maxi(w, text_width(label))
+	var need := maxi(cell_width, GUTTER + w + GUTTER)
+	var fixed := (FRAME_BORDER + pad) * 2 + column_gap * (columns - 1)
+	return maxi(need, (min_width - fixed) / columns)
 
 
 func window_rect() -> Rect2i:
-	var w := FRAME_BORDER + pad + pad + FRAME_BORDER
-	for col in columns:
-		w += _column_width(col) + (column_gap if col > 0 else 0)
-	var h := FRAME_BORDER + pad + rows() * PITCH + pad + FRAME_BORDER - 2
-	if _anchor.x >= 0:
-		var x := clampi(_anchor.x, 0, int(size.x) - w)
-		return Rect2i(x, _anchor.y - SUB_RISE - h, w, h)
+	var w := (FRAME_BORDER + pad) * 2 + columns * _column_width() + column_gap * (columns - 1)
+	var h := (FRAME_BORDER + pad) * 2 + rows() * pitch - ROW_GAP
 	return Rect2i((int(size.x) - w) / 2, int(size.y) - SCREEN_MARGIN - h, w, h)
 
 
-## A cell's rect in canvas pixels, for placing a sub-list or for tests.
+## The title tab's rect: a small window sitting over the top edge.
+func tab_rect() -> Rect2i:
+	if title == "":
+		return Rect2i()
+	var window := window_rect()
+	var h := FRAME_BORDER * 2 + 13
+	return Rect2i(window.position.x + TAB_INSET, window.position.y - h + FRAME_BORDER,
+		FRAME_BORDER * 2 + TAB_PAD * 2 + text_width(title), h)
+
+
+## A cell's rect in canvas pixels, for tests and for clicks.
 func cell_rect(i: int) -> Rect2i:
 	return _cell_rect(i)
 
@@ -142,30 +154,34 @@ func _cell_rect(i: int) -> Rect2i:
 	var window := window_rect()
 	var col := i % columns
 	var row := i / columns
-	var x := window.position.x + FRAME_BORDER + pad
-	for c in col:
-		x += _column_width(c) + column_gap
-	var y := window.position.y + FRAME_BORDER + pad - 1 + row * PITCH
-	return Rect2i(x, y, _column_width(col), PITCH)
+	var w := _column_width()
+	var x := window.position.x + FRAME_BORDER + pad + col * (w + column_gap)
+	var y := window.position.y + FRAME_BORDER + pad + row * pitch
+	return Rect2i(x, y, w, pitch - ROW_GAP)
 
 
 func _draw() -> void:
 	if labels.is_empty():
 		return
-	frame(window_rect(), Color.WHITE if _active else INACTIVE_TINT)
+	var tint := Color.WHITE if _active else INACTIVE_TINT
+	frame(window_rect(), tint)
+	if title != "":
+		var tab := tab_rect()
+		frame(tab, tint)
+		text(tab.position + Vector2i(FRAME_BORDER + TAB_PAD, FRAME_BORDER + 1), title, INK, SHADOW)
 	if _active:
-		_highlight(_index)
+		_highlight(_cell_rect(_index))
 	for i in labels.size():
 		var cell := _cell_rect(i)
 		var color := DIM if is_disabled(i) or not (_active or i == _index) else INK
-		text(cell.position + Vector2i(GUTTER, 0), labels[i], color, SHADOW)
+		# The glyphs sit 2 pixels below the text cell's top and are 8 tall;
+		# centre them in the button.
+		var y := cell.position.y + (cell.size.y - 8) / 2 - 2
+		text(Vector2i(cell.position.x + GUTTER, y), labels[i], color, SHADOW)
 
 
-## Suikoden II's selection bar behind action `i`'s label.
-func _highlight(i: int) -> void:
-	var cell := _cell_rect(i)
-	var bar := Rect2i(cell.position.x + GUTTER - HIGHLIGHT_BEFORE, cell.position.y - 1,
-		HIGHLIGHT_BEFORE + text_width(labels[i]) + HIGHLIGHT_AFTER, PITCH)
+## Suikoden II's selection bar across a whole button.
+func _highlight(bar: Rect2i) -> void:
 	fill(bar.grow(-1), HIGHLIGHT_FILL)
 	fill(Rect2i(bar.position.x, bar.position.y, bar.size.x - 1, 1), HIGHLIGHT_LIGHT)
 	fill(Rect2i(bar.position.x, bar.position.y, 1, bar.size.y - 1), HIGHLIGHT_LIGHT)

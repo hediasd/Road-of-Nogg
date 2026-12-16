@@ -109,8 +109,11 @@ const MENU_ENTRIES := [
 	{"label": "B", "actions": []},
 	{"label": "Run", "actions": []},
 ]
-## Room in the main menu: column gap and inner padding, in art pixels.
-const MENU_COLUMN_GAP := 12
+## The menu windows' buttons and room, in art pixels: row pitch, narrowest
+## button, gap between columns, padding inside the frame.
+const MENU_PITCH := 18
+const MENU_CELL_WIDTH := 80
+const MENU_COLUMN_GAP := 6
 const MENU_PAD := 6
 
 ## Motion, in seconds and world units.
@@ -400,12 +403,14 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
-	_menu.columns = 2
-	_menu.uniform = true
-	_menu.column_gap = MENU_COLUMN_GAP
-	_menu.pad = MENU_PAD
 	_sub_menu = MenuScript.new()
 	_sub_menu.name = "SubActions"
+	for menu in [_menu, _sub_menu]:
+		menu.pitch = MENU_PITCH
+		menu.cell_width = MENU_CELL_WIDTH
+		menu.column_gap = MENU_COLUMN_GAP
+		menu.pad = MENU_PAD
+	_menu.columns = 2
 	_sub_menu.columns = 1
 	_sub_menu.visible = false
 	_prompt = PromptScript.new()
@@ -474,30 +479,34 @@ func _show_commands() -> void:
 
 
 func _hide_commands() -> void:
-	_menu.close()
 	_close_sub()
+	_menu.close()
 
 
-## Opens the sub-list for main entry `index`, above its cell, with the
-## text lined up under the entry's own.
+## Opens the list behind main entry `index` in the main menu's place: a
+## window at least as wide, titled with the entry's label.
 func _open_sub(index: int) -> void:
 	var labels: Array[String] = []
 	for action: String in _entries[index]["actions"]:
 		var label := str(RulesScript.ACTION_LABELS[action])
 		labels.append(label.substr(label.find(": ") + 2))
-	var cell: Rect2i = _menu.cell_rect(index)
-	var anchor := Vector2i(cell.position.x - PixelDrawScript.FRAME_BORDER - int(_sub_menu.pad),
-		cell.position.y)
 	if _sub_index >= labels.size():
 		_sub_index = 0
 	_sub_open = true
-	_menu.set_active(false)
-	_sub_menu.open_above(labels, _sub_index, anchor)
+	_sub_menu.min_width = _menu.window_rect().size.x
+	_sub_menu.title = str(_entries[index]["label"])
+	_menu.close()
+	_sub_menu.open(labels, _sub_index)
 
 
+## Closes the list and puts the main menu back, active.
 func _close_sub() -> void:
+	if not _sub_open:
+		return
 	_sub_open = false
 	_sub_menu.close()
+	_menu.visible = true
+	_menu.set_active(true)
 
 
 ## Re-activates whichever menu the player was last choosing in.
@@ -839,7 +848,6 @@ func _command_input(event: InputEvent) -> void:
 		if not _sub_open:
 			return
 		_close_sub()
-		_menu.set_active(true)
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
 		var point := _to_hud(event.position)
