@@ -19,9 +19,11 @@
 ## hits, HP counts and drains). Windows may overlap. Nothing here is wired into
 ## the hex battle or its setup screen.
 ##
-## Keys: arrows move in the action menu, Enter/Space or a click chooses, arrows
-## pick a target, Esc goes back; targets can be clicked on the arena or on
-## their card. 1-5 number style, H test hits, M test misses, A
+## Keys: arrows move in the action menu, Enter/Space or a click chooses (Spell
+## opens a sub-list), arrows pick a target, Esc goes back; targets can be
+## clicked on the arena or on their card. Cards rest tucked at the screen
+## edges: the mouse near a column brings it out, and holding Tab brings all of
+## them out. 1-5 number style, H test hits, M test misses, A
 ## auto-battle for your team, R new battle, F1 hides or shows the key help.
 
 extends Node
@@ -137,11 +139,19 @@ var _theme: Theme
 var _hud_host: SubViewportContainer
 var _cards
 var _menu
+## The spells' sub-list, opened above their entry in the main menu.
+var _sub_menu
 var _prompt
 var _target_marker: Control
 var _help: Label
 var _phase := PHASE_BUSY
+## Main-menu entries: {"label", "actions"}. Actions whose labels share a
+## "Group: " prefix become one entry named after the group, opening a
+## sub-list of the rest of their labels; the others are one entry each.
+var _entries: Array[Dictionary] = []
 var _command_index := 0
+var _sub_open := false
+var _sub_index := 0
 var _pending_action := ""
 var _targets: Array[int] = []
 var _target_index := 0
@@ -374,9 +384,13 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
+	_sub_menu = MenuScript.new()
+	_sub_menu.name = "SubActions"
+	_sub_menu.columns = 1
+	_sub_menu.visible = false
 	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
-	for part: Control in [_cards, _menu, _prompt]:
+	for part: Control in [_cards, _menu, _sub_menu, _prompt]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
@@ -425,20 +439,66 @@ func _refresh_status() -> void:
 
 
 func _show_commands() -> void:
-	var labels: Array[String] = []
+	_entries.clear()
+	var groups := {}
 	for action: String in RulesScript.ACTIONS:
-		labels.append(str(RulesScript.ACTION_LABELS[action]))
+		var label := str(RulesScript.ACTION_LABELS[action])
+		var split := label.find(": ")
+		if split == -1:
+			_entries.append({"label": label, "actions": [action]})
+			continue
+		var group := label.substr(0, split)
+		if not groups.has(group):
+			groups[group] = {"label": group, "actions": []}
+			_entries.append(groups[group])
+		(groups[group]["actions"] as Array).append(action)
+	var labels: Array[String] = []
+	for entry in _entries:
+		labels.append(str(entry["label"]))
+	_command_index = clampi(_command_index, 0, labels.size() - 1)
 	_menu.open(labels, _command_index)
+	_close_sub()
 
 
 func _hide_commands() -> void:
 	_menu.close()
+	_close_sub()
+
+
+## Opens the sub-list for main entry `index`, above its cell, with the
+## text lined up under the entry's own.
+func _open_sub(index: int) -> void:
+	var labels: Array[String] = []
+	for action: String in _entries[index]["actions"]:
+		var label := str(RulesScript.ACTION_LABELS[action])
+		labels.append(label.substr(label.find(": ") + 2))
+	var cell: Rect2i = _menu.cell_rect(index)
+	var anchor := Vector2i(cell.position.x - PixelDrawScript.FRAME_BORDER - MenuScript.PAD,
+		cell.position.y)
+	if _sub_index >= labels.size():
+		_sub_index = 0
+	_sub_open = true
+	_menu.set_active(false)
+	_sub_menu.open_above(labels, _sub_index, anchor)
+
+
+func _close_sub() -> void:
+	_sub_open = false
+	_sub_menu.close()
+
+
+## Re-activates whichever menu the player was last choosing in.
+func _resume_commands() -> void:
+	if _sub_open:
+		_sub_menu.set_active(true)
+	else:
+		_menu.set_active(true)
 
 
 func _update_help() -> void:
 	var style_name := "Shipping arc" if number_style == STYLE_SHIPPING_ARC \
 		else HopNumberScript.style_name(number_style)
-	_help.text = "Number style %d: %s   (1-5 switch)\nH test hits   M test misses   A auto (%s)   R new battle" % [
+	_help.text = "Number style %d: %s   (1-5 switch)\nH test hits   M test misses   A auto (%s)   R new battle   Tab show cards" % [
 		number_style + 1, style_name, "on" if auto_team_a else "off"]
 
 
@@ -491,6 +551,7 @@ func _next_turn(generation: int) -> void:
 func _perform(actor: int, action: String, target: int, generation: int) -> void:
 	_phase = PHASE_BUSY
 	_hide_commands()
+	_cards.set_candidates([])
 	_cards.set_target(-1)
 	var entry: Dictionary = rules.fighter(actor)
 	var line := "%s: %s" % [entry["label"], RulesScript.ACTION_LABELS[action]]
@@ -700,6 +761,12 @@ func test_numbers(misses: bool) -> void:
 # --- Input -------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_cards.set_pointer(_to_hud((event as InputEventMouseMotion).position))
+	if event is InputEventKey and (event as InputEventKey).keycode == KEY_TAB and not event.echo:
+		_cards.set_peek_all(event.pressed)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).keycode
 		if key >= KEY_1 and key <= KEY_5:
@@ -739,32 +806,58 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _command_input(event: InputEvent) -> void:
+	var menu = _sub_menu if _sub_open else _menu
 	if event.is_action_pressed("ui_up"):
-		_menu.move(0, -1)
+		menu.move(0, -1)
 	elif event.is_action_pressed("ui_down"):
-		_menu.move(0, 1)
+		menu.move(0, 1)
 	elif event.is_action_pressed("ui_left"):
-		_menu.move(-1, 0)
+		menu.move(-1, 0)
 	elif event.is_action_pressed("ui_right"):
-		_menu.move(1, 0)
+		menu.move(1, 0)
 	elif event.is_action_pressed("ui_accept"):
-		_command_index = _menu.index()
-		_choose_command(_command_index)
+		if _sub_open:
+			_sub_index = _sub_menu.index()
+			_choose_action(_entries[_command_index]["actions"][_sub_index])
+		else:
+			_command_index = _menu.index()
+			_choose_command(_command_index)
+	elif event.is_action_pressed("ui_cancel"):
+		if not _sub_open:
+			return
+		_close_sub()
+		_menu.set_active(true)
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
-		var cell: int = _menu.cell_at(_to_hud(event.position))
-		if cell == -1:
-			return
-		_command_index = cell
-		_menu.open(_menu.labels, cell)
-		_choose_command(cell)
+		var point := _to_hud(event.position)
+		var sub_cell: int = _sub_menu.cell_at(point) if _sub_open else -1
+		if sub_cell != -1:
+			_sub_index = sub_cell
+			_sub_menu.select(sub_cell)
+			_choose_action(_entries[_command_index]["actions"][sub_cell])
+		else:
+			var cell: int = _menu.cell_at(point)
+			if cell == -1:
+				return
+			_close_sub()
+			_command_index = cell
+			_menu.select(cell)
+			_choose_command(cell)
 	else:
 		return
 	get_viewport().set_input_as_handled()
 
 
+## Main entry `index`: a group opens its sub-list, anything else is chosen.
 func _choose_command(index: int) -> void:
-	var action: String = RulesScript.ACTIONS[index]
+	var actions: Array = _entries[index]["actions"]
+	if actions.size() > 1:
+		_open_sub(index)
+		return
+	_choose_action(actions[0])
+
+
+func _choose_action(action: String) -> void:
 	var actor: int = rules.current_id
 	if not rules.needs_target(action):
 		_perform(actor, action, -1, _battle_generation)
@@ -776,6 +869,8 @@ func _choose_command(index: int) -> void:
 	_target_index = 0
 	_phase = PHASE_TARGET
 	_menu.set_active(false)
+	_sub_menu.set_active(false)
+	_cards.set_candidates(_targets)
 	_cards.set_target(_targets[_target_index])
 	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
 
@@ -791,7 +886,8 @@ func _target_input(event: InputEvent) -> void:
 		_perform(rules.current_id, _pending_action, _targets[_target_index], _battle_generation)
 	elif event.is_action_pressed("ui_cancel"):
 		_phase = PHASE_COMMAND
-		_menu.set_active(true)
+		_resume_commands()
+		_cards.set_candidates([])
 		_cards.set_target(-1)
 		_set_prompt("%s: choose an action." % rules.fighter(rules.current_id)["label"])
 	elif event is InputEventMouseButton and event.pressed \

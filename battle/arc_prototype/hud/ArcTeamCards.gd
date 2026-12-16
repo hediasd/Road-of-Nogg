@@ -9,8 +9,12 @@
 ## - A hit makes the card tremble: a decaying side-to-side shake, whole pixels.
 ## - The HP number counts down to its new value; the gauge drops at once and
 ##   leaves a pale chunk where the lost HP was, which holds, then drains.
-## - The acting fighter's card slides out toward the centre; a target's card
-##   slides out too and gets a bobbing pointer.
+## - Cards rest tucked against the screen edge, only a strip showing. A card
+##   slides out while it matters: its fighter is acting, it can be targeted
+##   right now, it was just hit or healed (until the count and drain end, plus
+##   a short hold), the mouse is near its column, or the peek-all key is held.
+## - The acting fighter's card slides a little further toward the centre; a
+##   target's card does too and gets a bobbing pointer.
 ## - A downed fighter's card greys out.
 ##
 ## Observes the battle; never touches rules state. The prototype calls `sync`
@@ -31,6 +35,21 @@ const PAD := 3
 ## long the slide takes.
 const LIFT := 6
 const LIFT_TIME := 0.08
+
+## How much of a tucked card stays on screen, in art pixels.
+const PEEK := 28
+## Slide times: out quickly, back a little slower.
+const OUT_TIME := 0.10
+const IN_TIME := 0.18
+## A hit or heal keeps the card out this long after it lands (count and
+## drain take 0.20 s of it).
+const NEWS_TIME := 1.0
+## The mouse brings a column out within this distance of its tucked strip,
+## and keeps it out within this distance of the card's out edge; it stays out
+## this long after the mouse leaves.
+const HOVER_REACH := 32
+const HOVER_KEEP := 12
+const HOVER_LINGER := 0.4
 
 const TREMBLE_TIME := 0.20
 const TREMBLE_PIXELS := 3.0
@@ -61,6 +80,14 @@ var _cards := {}
 var _order := {0: [], 1: []}
 var _active := -1
 var _target := -1
+## Fighters that can be targeted right now.
+var _candidates: Array = []
+var _peek_all := false
+var _pointer := Vector2.ZERO
+var _pointer_known := false
+## Per team: whether the mouse is near the column, and seconds since it was.
+var _hovering := {0: false, 1: false}
+var _hover_t := {0: HOVER_LINGER, 1: HOVER_LINGER}
 var _clock := 0.0
 
 
@@ -84,6 +111,7 @@ func setup(fighters: Array, sprites: Dictionary) -> void:
 			"hp": hp, "shown": hp, "count_from": hp, "count_t": COUNT_TIME,
 			"chunk": hp, "chunk_t": CHUNK_HOLD + CHUNK_DRAIN, "chunk_from": hp,
 			"tremble_t": TREMBLE_TIME, "lift": 0.0, "defending": false,
+			"out": 0.0, "news_t": NEWS_TIME,
 			"sprite": sprites.get(id),
 		}
 	queue_redraw()
@@ -114,6 +142,7 @@ func hit(id: int, amount: int) -> void:
 		card["chunk_from"] = maxf(float(card["chunk_from"]), _chunk_value(card))
 	card["chunk_t"] = 0.0
 	card["tremble_t"] = 0.0
+	card["news_t"] = 0.0
 	_set_hp(card, maxf(0.0, float(card["hp"]) - amount))
 
 
@@ -121,12 +150,14 @@ func hit(id: int, amount: int) -> void:
 func tremble(id: int) -> void:
 	if _cards.has(id):
 		_cards[id]["tremble_t"] = 0.0
+		_cards[id]["news_t"] = 0.0
 
 
 func heal(id: int, amount: int) -> void:
 	if not _cards.has(id):
 		return
 	var card: Dictionary = _cards[id]
+	card["news_t"] = 0.0
 	_set_hp(card, minf(float(card["max"]), float(card["hp"]) + amount))
 
 
@@ -136,6 +167,28 @@ func set_active(id: int) -> void:
 
 func set_target(id: int) -> void:
 	_target = id
+
+
+## The fighters that can be targeted right now; their cards come out. An
+## empty list clears it.
+func set_candidates(ids: Array) -> void:
+	_candidates = ids.duplicate()
+
+
+## Holds every card out while `held`.
+func set_peek_all(held: bool) -> void:
+	_peek_all = held
+
+
+## The mouse position in canvas pixels; cards near it come out.
+func set_pointer(point: Vector2) -> void:
+	_pointer = point
+	_pointer_known = true
+
+
+## Whether a card is out or on its way out, for tests.
+func is_out(id: int) -> bool:
+	return _cards.has(id) and _wants_out(id)
 
 
 ## The card under a point in canvas pixels, or -1.
@@ -187,9 +240,33 @@ func _process(delta: float) -> void:
 		card["count_t"] = minf(COUNT_TIME, float(card["count_t"]) + delta)
 		card["shown"] = lerpf(float(card["count_from"]), float(card["hp"]),
 			float(card["count_t"]) / COUNT_TIME)
+		card["news_t"] = float(card["news_t"]) + delta
 		var lifted := int(id) == _active or int(id) == _target
 		card["lift"] = move_toward(float(card["lift"]), 1.0 if lifted else 0.0, delta / LIFT_TIME)
+		var out := _wants_out(int(id))
+		card["out"] = move_toward(float(card["out"]), 1.0 if out else 0.0,
+			delta / (OUT_TIME if out else IN_TIME))
+	for team in [0, 1]:
+		_hovering[team] = _pointer_near(team)
+		_hover_t[team] = 0.0 if _hovering[team] else float(_hover_t[team]) + delta
 	queue_redraw()
+
+
+func _wants_out(id: int) -> bool:
+	var card: Dictionary = _cards[id]
+	return _peek_all or id == _active or id == _target or _candidates.has(id) \
+		or float(card["news_t"]) < NEWS_TIME \
+		or float(_hover_t[int(card["team"])]) < HOVER_LINGER
+
+
+## Whether the mouse is near a team's column: close to the tucked strip, or,
+## once the column is out, anywhere over it.
+func _pointer_near(team: int) -> bool:
+	if not _pointer_known:
+		return false
+	var reach := MARGIN + CARD_WIDTH + HOVER_KEEP if _hovering[team] else PEEK + HOVER_REACH
+	var from_edge := _pointer.x if team == 0 else size.x - _pointer.x
+	return from_edge >= 0.0 and from_edge < reach and _pointer.y >= 0.0 and _pointer.y < size.y
 
 
 func _card_height(team: int) -> int:
@@ -205,7 +282,10 @@ func _card_rect(id: int) -> Rect2i:
 	var y := MARGIN + ids.find(id) * (h + GAP)
 	var lift := int(round(float(card["lift"]) * LIFT))
 	var shake := tremble_offset(float(card["tremble_t"]))
-	var x := MARGIN + lift if team == 0 else int(size.x) - MARGIN - CARD_WIDTH - lift
+	# Eased so the slide starts fast and settles.
+	var p := 1.0 - pow(1.0 - float(card["out"]), 2.0)
+	var reach := int(round(lerpf(PEEK - CARD_WIDTH, MARGIN, p)))
+	var x := reach + lift if team == 0 else int(size.x) - reach - CARD_WIDTH - lift
 	return Rect2i(x + shake, y, CARD_WIDTH, h)
 
 

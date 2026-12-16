@@ -1,24 +1,26 @@
-## The action menu: a plain window at the bottom centre, actions laid out in
-## two columns and three rows (read left to right, then down), with a pointer
-## that jumps between cells. Cells past the last action stay empty.
+## The action menu: a plain window, entries laid out in a grid (read left to
+## right, then down). The selected entry sits in Suikoden II's selection bar;
+## there is no pointer. Cells past the last entry stay empty.
 ##
-## It may overlap the bottom cards; it is drawn above them.
+## The main menu is two columns at the bottom centre. A sub-list (the spells)
+## is the same window with one column, opened above the entry that owns it
+## (see `open_above`). Windows may overlap the cards; they draw above them.
 
 extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
-const COLUMNS := 2
-const ROWS := 3
 const PITCH := 12
 const PAD := 4
-const GUTTER := 12
-const COLUMN_GAP := 10
+## Text sits this far inside its cell; the bar starts 2 pixels before it.
+const GUTTER := 3
+const COLUMN_GAP := 4
 const BOTTOM_MARGIN := 3
+## A sub-list sits this far above the cell it opens from.
+const SUB_RISE := 2
 
 const INK := Color8(247, 247, 247)
 const DIM := Color8(140, 140, 140)
 const SHADOW := Color8(0, 0, 0)
 const INACTIVE_TINT := Color(0.6, 0.6, 0.6)
-const POINTER_FILL := Color8(255, 255, 255)
 
 ## The selected action's bar, measured from Suikoden II's command window: a
 ## white line along the top and left, a near-black line along the bottom and
@@ -31,9 +33,12 @@ const HIGHLIGHT_BEFORE := 2
 const HIGHLIGHT_AFTER := 4
 
 var labels: Array[String] = []
+## Grid width. The row count follows from the number of entries.
+var columns := 2
 var _index := 0
 var _active := true
-var _clock := 0.0
+## Where a sub-list's bottom-left corner goes; unset for the main menu.
+var _anchor := Vector2i(-1, -1)
 
 
 func open(items: Array[String], index: int) -> void:
@@ -42,6 +47,12 @@ func open(items: Array[String], index: int) -> void:
 	_active = true
 	visible = true
 	queue_redraw()
+
+
+## Opens as a sub-list whose bottom-left corner sits at `anchor`.
+func open_above(items: Array[String], index: int, anchor: Vector2i) -> void:
+	_anchor = anchor
+	open(items, index)
 
 
 func close() -> void:
@@ -53,21 +64,31 @@ func set_active(active: bool) -> void:
 	queue_redraw()
 
 
+func select(i: int) -> void:
+	_index = clampi(i, 0, maxi(0, labels.size() - 1))
+	queue_redraw()
+
+
 func index() -> int:
 	return _index
 
 
-## Moves the pointer by whole cells. It stops at the edges, and never lands on
+## The rows the entries need.
+func rows() -> int:
+	return maxi(1, ceili(float(labels.size()) / columns))
+
+
+## Moves the selection by whole cells. It stops at the edges, and never lands on
 ## an empty cell: moving down into one goes to the last action in that row.
 func move(dx: int, dy: int) -> void:
-	var col := _index % COLUMNS
-	var row := _index / COLUMNS
-	var next_col := clampi(col + dx, 0, COLUMNS - 1)
-	var next_row := clampi(row + dy, 0, ROWS - 1)
-	var next := next_row * COLUMNS + next_col
+	var col := _index % columns
+	var row := _index / columns
+	var next_col := clampi(col + dx, 0, columns - 1)
+	var next_row := clampi(row + dy, 0, rows() - 1)
+	var next := next_row * columns + next_col
 	if next >= labels.size():
 		var last := labels.size() - 1
-		next = last if dy != 0 and last / COLUMNS == next_row else _index
+		next = last if dy != 0 and last / columns == next_row else _index
 	_index = next
 	queue_redraw()
 
@@ -82,32 +103,36 @@ func cell_at(point: Vector2) -> int:
 	return -1
 
 
-func _process(delta: float) -> void:
-	if visible:
-		_clock += delta
-		queue_redraw()
-
-
 func _column_width(col: int) -> int:
 	var w := 0
-	for i in range(col, labels.size(), COLUMNS):
+	for i in range(col, labels.size(), columns):
 		w = maxi(w, text_width(labels[i]))
-	return GUTTER + w
+	return GUTTER + w + HIGHLIGHT_AFTER
 
 
-func _window_rect() -> Rect2i:
-	var w := FRAME_BORDER + PAD + _column_width(0) + COLUMN_GAP + _column_width(1) + PAD + FRAME_BORDER
-	var h := FRAME_BORDER + PAD + ROWS * PITCH + PAD + FRAME_BORDER - 2
+func window_rect() -> Rect2i:
+	var w := FRAME_BORDER + PAD + PAD + FRAME_BORDER
+	for col in columns:
+		w += _column_width(col) + (COLUMN_GAP if col > 0 else 0)
+	var h := FRAME_BORDER + PAD + rows() * PITCH + PAD + FRAME_BORDER - 2
+	if _anchor.x >= 0:
+		var x := clampi(_anchor.x, 0, int(size.x) - w)
+		return Rect2i(x, _anchor.y - SUB_RISE - h, w, h)
 	return Rect2i((int(size.x) - w) / 2, int(size.y) - BOTTOM_MARGIN - h, w, h)
 
 
+## A cell's rect in canvas pixels, for placing a sub-list or for tests.
+func cell_rect(i: int) -> Rect2i:
+	return _cell_rect(i)
+
+
 func _cell_rect(i: int) -> Rect2i:
-	var window := _window_rect()
-	var col := i % COLUMNS
-	var row := i / COLUMNS
+	var window := window_rect()
+	var col := i % columns
+	var row := i / columns
 	var x := window.position.x + FRAME_BORDER + PAD
-	if col == 1:
-		x += _column_width(0) + COLUMN_GAP
+	for c in col:
+		x += _column_width(c) + COLUMN_GAP
 	var y := window.position.y + FRAME_BORDER + PAD - 1 + row * PITCH
 	return Rect2i(x, y, _column_width(col), PITCH)
 
@@ -115,17 +140,13 @@ func _cell_rect(i: int) -> Rect2i:
 func _draw() -> void:
 	if labels.is_empty():
 		return
-	frame(_window_rect(), Color.WHITE if _active else INACTIVE_TINT)
+	frame(window_rect(), Color.WHITE if _active else INACTIVE_TINT)
 	if _active:
 		_highlight(_index)
 	for i in labels.size():
 		var cell := _cell_rect(i)
 		var color := INK if _active or i == _index else DIM
 		text(cell.position + Vector2i(GUTTER, 0), labels[i], color, SHADOW)
-	if _active:
-		var cell := _cell_rect(_index)
-		var bob := int(_clock * 3.75) % 2
-		pointer(cell.position + Vector2i(bob, 2), POINTER_FILL, SHADOW)
 
 
 ## Suikoden II's selection bar behind action `i`'s label.

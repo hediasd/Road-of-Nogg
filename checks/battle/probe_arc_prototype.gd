@@ -220,7 +220,10 @@ func _check_hud_math() -> void:
 
 ## In the running scene: one card per fighter, team A's on the left half and
 ## team B's on the right; a hit trembles its card and the number counts down;
-## the action menu moves by cells and never lands on an empty one.
+## the action menu moves by cells and never lands on an empty one. Cards rest
+## tucked with only a strip on screen, and come out for a hit, for targeting,
+## for the mouse near their column and for the peek-all key. The spells share
+## one main-menu entry whose sub-list opens above it.
 func _check_hud(scene: Node) -> void:
 	var cards = scene._cards
 	var hud_width: float = (cards as Control).size.x
@@ -238,6 +241,8 @@ func _check_hud(scene: Node) -> void:
 	await create_timer(CardsScript.COUNT_TIME + 0.1).timeout
 	_require(cards.shown_hp(victim) == maxi(0, before - 300), "the card's HP did not count down to the new value")
 	_require(not cards.is_trembling(victim), "a card keeps trembling")
+	_require(cards.is_out(victim), "a hit card does not stay out for the news")
+	await _check_tucking(scene, cards, hud_width)
 	var menu = scene._menu
 	var labels: Array[String] = ["a", "b", "c", "d", "e"]
 	menu.open(labels, 0)
@@ -251,6 +256,19 @@ func _check_hud(scene: Node) -> void:
 	_require(menu.index() == 4, "the menu moved into an empty cell")
 	var cell: Rect2i = menu._cell_rect(1)
 	_require(menu.cell_at(Vector2(cell.get_center())) == 1, "a menu cell does not answer a click")
+	scene._show_commands()
+	var spell := -1
+	for i in scene._entries.size():
+		if (scene._entries[i]["actions"] as Array).size() > 1:
+			spell = i
+	_require(spell != -1, "the spells do not share one menu entry")
+	_require(scene._entries.size() < RulesScript.ACTIONS.size(), "grouping the spells left the menu as long")
+	scene._choose_command(spell)
+	_require(scene._sub_open and scene._sub_menu.visible, "the spell entry does not open its sub-list")
+	var sub_window: Rect2i = scene._sub_menu.window_rect()
+	_require(sub_window.end.y <= menu.cell_rect(spell).position.y, "the sub-list does not open above its entry")
+	_require(sub_window.position.y >= 0, "the sub-list leaves the screen")
+	scene._close_sub()
 	menu.close()
 
 
@@ -267,3 +285,33 @@ func _finish() -> void:
 	for failure in failures:
 		printerr("%s: %s" % [MARKER_FAIL, failure])
 	quit(1)
+
+
+## Cards not involved rest tucked: only `PEEK` pixels on screen. Targeting
+## brings out every candidate, the mouse brings out its column, Tab all.
+func _check_tucking(scene: Node, cards, hud_width: float) -> void:
+	cards.set_candidates([])
+	cards.set_target(-1)
+	cards.set_active(-1)
+	cards.set_pointer(Vector2(hud_width * 0.5, 100.0))
+	await create_timer(CardsScript.NEWS_TIME + CardsScript.IN_TIME + 0.1).timeout
+	for id in scene._units:
+		var rect: Rect2i = cards._card_rect(int(id))
+		var shown := mini(rect.end.x, int(hud_width)) - maxi(rect.position.x, 0)
+		_require(shown == CardsScript.PEEK, "fighter %d's card is not tucked (%d px showing)" % [int(id), shown])
+	var foes: Array = scene.rules.living(RulesScript.TEAM_B)
+	cards.set_candidates(foes)
+	await create_timer(CardsScript.OUT_TIME + 0.05).timeout
+	for id in foes:
+		var rect: Rect2i = cards._card_rect(int(id))
+		_require(rect.end.x == int(hud_width) - CardsScript.MARGIN, "a target candidate's card did not come out")
+	cards.set_candidates([])
+	cards.set_pointer(Vector2(4.0, 100.0))
+	await create_timer(CardsScript.OUT_TIME + 0.05).timeout
+	var ally: int = scene.rules.living(RulesScript.TEAM_A)[0]
+	_require(cards._card_rect(ally).position.x == CardsScript.MARGIN, "the mouse near a column does not bring it out")
+	_require(not cards.is_out(int(foes[0])), "the mouse near one column brings out the other")
+	cards.set_pointer(Vector2(hud_width * 0.5, 100.0))
+	cards.set_peek_all(true)
+	_require(cards.is_out(int(foes[0])) and cards.is_out(ally), "Tab does not bring every card out")
+	cards.set_peek_all(false)

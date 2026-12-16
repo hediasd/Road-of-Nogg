@@ -1,9 +1,12 @@
 ## Renders the arc prototype's card HUD at the moments that matter, so it can be
 ## looked at without playing:
 ##
-##   command.png      A1's turn: active card out, the action menu open
-##   moved.png        the same after the pointer moves right and down
-##   target.png       choosing a target: menu dimmed, target card out with pointer
+##   command.png      A1's turn: active card out, the others tucked, menu open
+##   moved.png        the same after the selection moves right and down
+##   spell.png        the spells' sub-list open above their entry
+##   target.png       choosing a target: menu dimmed, candidates out, target
+##                    card out further with pointer
+##   hover.png        the mouse near team A's column brings it out
 ##   hit.png          the enemy column while a card takes a hit (tremble, count,
 ##                    damage chunk), sampled over time
 ##
@@ -40,7 +43,12 @@ func _run() -> void:
 	_scene._menu.move(1, 0)
 	_scene._menu.move(0, 1)
 	_save(await _grab(), "moved")
-	_scene._menu.open(_scene._menu.labels, 0)
+	_scene._menu.select(1)
+	_scene._choose_command(1)
+	_save(await _grab(), "spell")
+	_scene._close_sub()
+	_scene._menu.set_active(true)
+	_scene._menu.select(0)
 	var frames: Array[Image] = []
 
 	_scene._choose_command(0)
@@ -54,6 +62,12 @@ func _run() -> void:
 		_scene._schedule_event({"kind": RulesScript.EVENT_HIT, "target": foe, "amount": 640, "crit": false}, 0.0)
 	, column, frames)
 	_save(_row(frames), "hit")
+
+	_scene._cards.set_candidates([])
+	_scene._cards.set_target(-1)
+	_scene._cards.set_pointer(Vector2(6, 120))
+	await create_timer(0.4).timeout
+	_save(await _grab(), "hover")
 	print("CAPTURED to %s" % ProjectSettings.globalize_path(OUT_DIR))
 	quit(0)
 
