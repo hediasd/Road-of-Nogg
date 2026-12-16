@@ -1,10 +1,10 @@
-## Renders the arc prototype's status HUD at the moments that matter, so it can be
+## Renders the arc prototype's card HUD at the moments that matter, so it can be
 ## looked at without playing:
 ##
-##   command.png      A1's turn: actor header, rosters, the action menu open
+##   command.png      A1's turn: active card out, the action menu open
 ##   moved.png        the same after the pointer moves right and down
-##   target.png       choosing a target: menu dimmed, target row lit, target panel in
-##   hit.png          the top band while a target takes a hit (tremble, count,
+##   target.png       choosing a target: menu dimmed, target card out with pointer
+##   hit.png          the enemy column while a card takes a hit (tremble, count,
 ##                    damage chunk), sampled over time
 ##
 ## Images land in `battle_output/arc_hud/` (gitignored). Needs a renderer, so
@@ -49,7 +49,7 @@ func _run() -> void:
 
 	var foe: int = _scene._targets[0]
 	frames = []
-	var column := Rect2i(VIEW.x - 620, 0, 620, 560)
+	var column := Rect2i(VIEW.x - 420, 0, 420, VIEW.y)
 	await _timed(HIT_SAMPLES, func() -> void:
 		_scene._schedule_event({"kind": RulesScript.EVENT_HIT, "target": foe, "amount": 640, "crit": false}, 0.0)
 	, column, frames)
