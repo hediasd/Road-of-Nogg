@@ -12,12 +12,17 @@
 ## the shipping arcing number, for reference.
 ##
 ## Prototype boundaries: the rules live in `ArcBattleRules.gd` (headless, not
-## `BattleSimulator`), and this scene builds its own small UI from the shared
-## window kit. Nothing here is wired into the hex battle or its setup screen.
+## `BattleSimulator`), and the HUD is the prototype's own (`hud/`): a card per
+## fighter down each side, team A left and team B right, a prompt plate, and a
+## command wheel. It is drawn on a ~240-line pixel canvas in the old
+## black-and-white window art, with modern behaviour on top (cards tremble on
+## hits, HP drains, the wheel turns). Nothing here is wired into the hex battle
+## or its setup screen.
 ##
-## Keys: arrows + Enter/Space to command and target, Esc to go back, mouse also
-## works. 1-5 number style, H test hits, M test misses, A auto-battle for your
-## team, R new battle.
+## Keys: up/down (or the mouse wheel) turn the command wheel, Enter/Space or a
+## click chooses, arrows pick a target, Esc goes back; targets can be clicked on
+## the arena or on their card. 1-5 number style, H test hits, M test misses, A
+## auto-battle for your team, R new battle, F1 hides or shows the key help.
 
 extends Node
 
@@ -25,8 +30,10 @@ const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
-const NoggWindowScript = preload("res://ui/NoggWindow.gd")
-const MenuCursorScript = preload("res://ui/MenuCursor.gd")
+const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
+const WheelScript = preload("res://battle/arc_prototype/hud/ArcCommandWheel.gd")
+const PromptScript = preload("res://battle/arc_prototype/hud/ArcPromptPlate.gd")
 const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
 
 ## Placeholder fighters built from sprites already in the project, labelled by
@@ -127,10 +134,10 @@ var _world: Node3D
 var _units := {}
 var _number_layer: Control
 var _theme: Theme
-var _prompt: NoggWindow
-var _command: NoggWindow
-var _command_cursor: MenuCursor
-var _status: NoggWindow
+var _hud_host: SubViewportContainer
+var _cards
+var _wheel
+var _prompt
 var _target_marker: Control
 var _help: Label
 var _phase := PHASE_BUSY
@@ -357,15 +364,24 @@ func _build_ui() -> void:
 	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui_canvas.add_child(ui)
 
-	_prompt = NoggWindowScript.new()
+	# The pixel HUD: one canvas holding the cards, the wheel and the prompt.
+	var hud := Control.new()
+	hud.name = "Hud"
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cards = CardsScript.new()
+	_cards.name = "Cards"
+	_wheel = WheelScript.new()
+	_wheel.name = "Wheel"
+	_wheel.visible = false
+	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
-	ui.add_child(_prompt)
-	_command = NoggWindowScript.new()
-	_command.name = "Commands"
-	ui.add_child(_command)
-	_status = NoggWindowScript.new()
-	_status.name = "Party"
-	ui.add_child(_status)
+	for part: Control in [_cards, _wheel, _prompt]:
+		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hud.add_child(part)
+	_hud_host = PixelDrawScript.build_host(hud, Vector2i(get_viewport().get_visible_rect().size))
+	ui.add_child(_hud_host)
+
 	_target_marker = TargetMarker.new()
 	_target_marker.visible = false
 	ui.add_child(_target_marker)
@@ -385,77 +401,35 @@ func _build_ui() -> void:
 
 
 func _layout_ui() -> void:
-	if _prompt == null or not _prompt.is_node_ready():
-		await get_tree().process_frame
 	var view := get_viewport().get_visible_rect().size
-	var margin := NoggThemeScript.SCREEN_MARGIN
-	var gap := float(NoggThemeScript.WINDOW_STACK_GAP)
+	PixelDrawScript.fit_host(_hud_host, Vector2i(view))
+	# Dev key help: bottom-left, under team A's cards and clear of the wheel.
+	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
+		view.y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
 
-	_prompt.set_row_capacity(1)
-	_prompt.size.x = NoggThemeScript.PROMPT_WIDTH
-	_prompt.position = Vector2(margin, margin)
 
-	_command.set_row_capacity(RulesScript.ACTIONS.size())
-	_command.set_content_indent(NoggThemeScript.CURSOR_GUTTER_WIDTH)
-	_command.size.x = NoggThemeScript.SPELL_WIDTH
-	_command.position = Vector2(margin, view.y - margin - _command.custom_minimum_size.y)
-
-	_status.set_row_capacity(4)
-	_status.size.x = NoggThemeScript.STATUS_WINDOW_WIDTH
-	_status.position = Vector2(
-		_command.position.x + _command.size.x + gap,
-		view.y - margin - _status.custom_minimum_size.y
-	)
-	_help.position = Vector2(margin, _prompt.position.y + _prompt.custom_minimum_size.y + gap)
-
-	if _command_cursor == null:
-		_command_cursor = MenuCursorScript.new()
-		_command_cursor.position.x = NoggThemeScript.CURSOR_INSET
-		_command.add_child(_command_cursor)
-	_command_cursor.reposition_gutter(NoggThemeScript.CURSOR_INSET)
+## Screen position to HUD canvas pixels.
+func _to_hud(screen: Vector2) -> Vector2:
+	return screen / float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
 
 
 func _set_prompt(text: String) -> void:
-	_prompt.clear_rows()
-	_prompt.add_row(text)
-	if not _prompt.visible:
-		_prompt.open()
+	_prompt.set_line(text)
 
 
 func _refresh_status() -> void:
-	_status.clear_rows()
-	for id in rules.living(RulesScript.TEAM_A) + _fallen(RulesScript.TEAM_A):
-		var entry: Dictionary = rules.fighter(id)
-		var value := "%d/%d" % [int(entry["hp"]), int(entry["max_hp"])]
-		_status.add_row(str(entry["label"]), value, int(entry["hp"]) == 0)
-	if not _status.visible:
-		_status.open()
-
-
-func _fallen(team: int) -> Array[int]:
-	var ids: Array[int] = []
-	for entry in rules.fighters:
-		if int(entry["team"]) == team and int(entry["hp"]) == 0:
-			ids.append(int(entry["id"]))
-	return ids
+	_cards.sync(rules.fighters)
 
 
 func _show_commands() -> void:
-	_command.clear_rows()
+	var labels: Array[String] = []
 	for action: String in RulesScript.ACTIONS:
-		_command.add_row(RulesScript.ACTION_LABELS[action])
-	_command.visible = true
-	_command.open()
-	_command.set_active(true)
-	_command_cursor.set_visible_cursor(true)
-	_command_cursor.snap_to_row(_command.row_rect(_command_index))
+		labels.append(str(RulesScript.ACTION_LABELS[action]))
+	_wheel.open(labels, _command_index)
 
 
 func _hide_commands() -> void:
-	if _command.visible:
-		_command.close()
-	if _command_cursor != null:
-		_command_cursor.set_visible_cursor(false)
+	_wheel.close()
 
 
 func _update_help() -> void:
@@ -472,6 +446,10 @@ func start_battle() -> void:
 	rules.setup(ROSTER, _seed)
 	_seed += 1
 	_build_units()
+	var sprites := {}
+	for id in _units:
+		sprites[id] = (_units[id]["sprite"] as Sprite3D).texture
+	_cards.setup(rules.fighters, sprites)
 	_hide_commands()
 	_refresh_status()
 	_phase = PHASE_BUSY
@@ -484,11 +462,13 @@ func _next_turn(generation: int) -> void:
 	var winner: int = rules.winner()
 	if winner != -1:
 		_phase = PHASE_OVER
+		_cards.set_active(-1)
 		_set_prompt("%s wins. R for a new battle." % ("Your team" if winner == RulesScript.TEAM_A
 			else "The enemy"))
 		return
 	var id: int = rules.begin_turn()
 	var entry: Dictionary = rules.fighter(id)
+	_cards.set_active(id)
 	await _step(id, true)
 	if generation != _battle_generation:
 		return
@@ -508,6 +488,7 @@ func _next_turn(generation: int) -> void:
 func _perform(actor: int, action: String, target: int, generation: int) -> void:
 	_phase = PHASE_BUSY
 	_hide_commands()
+	_cards.set_target(-1)
 	var entry: Dictionary = rules.fighter(actor)
 	var line := "%s: %s" % [entry["label"], RulesScript.ACTION_LABELS[action]]
 	if target != -1 and action != RulesScript.ACTION_DEFEND:
@@ -556,12 +537,14 @@ func _schedule_event(event: Dictionary, delay: float) -> float:
 		match kind:
 			RulesScript.EVENT_HIT:
 				_knock(target)
+				_cards.hit(target, int(event["amount"]))
 				_spawn_number(target, str(event["amount"]),
 					NoggThemeScript.TEXT_ACCENT if bool(event["crit"]) else NoggThemeScript.TEXT_PRIMARY)
 			RulesScript.EVENT_MISS:
 				_spawn_number(target, "MISS", NoggThemeScript.TEXT_PRIMARY)
 				_dodge(target)
 			RulesScript.EVENT_HEAL:
+				_cards.heal(target, int(event["amount"]))
 				_spawn_number(target, str(event["amount"]), NoggThemeScript.TEXT_HEAL)
 			RulesScript.EVENT_DOWN:
 				_fall(target)
@@ -703,6 +686,7 @@ func test_numbers(misses: bool) -> void:
 				_dodge(id)
 			else:
 				_knock(id)
+				_cards.tremble(id)
 				_spawn_number(id, str(event["amount"]), NoggThemeScript.TEXT_PRIMARY)
 		if delay <= 0.0:
 			run.call()
@@ -721,6 +705,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		match key:
+			KEY_F1:
+				_help.visible = not _help.visible
+				get_viewport().set_input_as_handled()
+				return
 			KEY_H, KEY_M:
 				if _phase != PHASE_BUSY:
 					test_numbers(key == KEY_M)
@@ -748,23 +736,30 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _command_input(event: InputEvent) -> void:
-	var count := RulesScript.ACTIONS.size()
 	if event.is_action_pressed("ui_up"):
-		_command_index = posmod(_command_index - 1, count)
-		_command_cursor.move_to_row(_command.row_rect(_command_index))
+		_wheel.step(-1)
 	elif event.is_action_pressed("ui_down"):
-		_command_index = posmod(_command_index + 1, count)
-		_command_cursor.move_to_row(_command.row_rect(_command_index))
+		_wheel.step(1)
 	elif event.is_action_pressed("ui_accept"):
+		_command_index = _wheel.index()
 		_choose_command(_command_index)
-	elif event is InputEventMouseButton and event.pressed \
-			and event.button_index == MOUSE_BUTTON_LEFT:
-		var local: Vector2 = event.position - _command.global_position
-		for index in range(count):
-			if _command.row_rect(index).has_point(local):
-				_command_index = index
-				_choose_command(index)
-				break
+	elif event is InputEventMouseButton and event.pressed:
+		var button := (event as InputEventMouseButton).button_index
+		if button == MOUSE_BUTTON_WHEEL_UP:
+			_wheel.step(-1)
+		elif button == MOUSE_BUTTON_WHEEL_DOWN:
+			_wheel.step(1)
+		elif button == MOUSE_BUTTON_LEFT:
+			var hit = _wheel.item_at(_to_hud(event.position))
+			if hit == null:
+				return
+			if int(hit) == 0:
+				_command_index = _wheel.index()
+				_choose_command(_command_index)
+			else:
+				_wheel.step(int(hit))
+		else:
+			return
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -782,32 +777,40 @@ func _choose_command(index: int) -> void:
 		return (_units[a]["home"] as Vector3).z < (_units[b]["home"] as Vector3).z)
 	_target_index = 0
 	_phase = PHASE_TARGET
-	_command.set_active(false)
+	_wheel.set_active(false)
+	_cards.set_target(_targets[_target_index])
 	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
 
 
 func _target_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_up") or event.is_action_pressed("ui_left"):
 		_target_index = posmod(_target_index - 1, _targets.size())
+		_cards.set_target(_targets[_target_index])
 	elif event.is_action_pressed("ui_down") or event.is_action_pressed("ui_right"):
 		_target_index = posmod(_target_index + 1, _targets.size())
+		_cards.set_target(_targets[_target_index])
 	elif event.is_action_pressed("ui_accept"):
 		_perform(rules.current_id, _pending_action, _targets[_target_index], _battle_generation)
 	elif event.is_action_pressed("ui_cancel"):
 		_phase = PHASE_COMMAND
-		_command.set_active(true)
+		_wheel.set_active(true)
+		_cards.set_target(-1)
 		_set_prompt("%s: choose an action." % rules.fighter(rules.current_id)["label"])
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
 		var best := -1
 		var best_distance := INF
+		var card: int = _cards.card_at(_to_hud(event.position))
+		if _targets.has(card):
+			best = _targets.find(card)
+			best_distance = 0.0
 		for index in range(_targets.size()):
 			var unit: Dictionary = _units[_targets[index]]
 			var head := head_screen_position(_targets[index])
 			var feet := _camera.unproject_position((unit["root"] as Node3D).global_position)
 			var centre := (head + feet) * 0.5
 			var distance: float = centre.distance_to(event.position)
-			if distance < best_distance and distance < maxf(feet.y - head.y, 40.0):
+			if best_distance > 0.0 and distance < best_distance and distance < maxf(feet.y - head.y, 40.0):
 				best = index
 				best_distance = distance
 		if best == -1:

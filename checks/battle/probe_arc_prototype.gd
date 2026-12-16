@@ -21,6 +21,8 @@ extends SceneTree
 const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const PrototypeScript = preload("res://battle/arc_prototype/ArcBattlePrototype.gd")
+const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
+const WheelScript = preload("res://battle/arc_prototype/hud/ArcCommandWheel.gd")
 const SCENE := "res://scenes/ArcBattlePrototype.tscn"
 
 const MARKER_OK := "ARC_PROTOTYPE_OK"
@@ -43,6 +45,7 @@ func _run() -> void:
 	_check_hop_number()
 	_check_dodge()
 	_check_sprites()
+	_check_hud_math()
 	await _check_number_node()
 	await _check_scene()
 	_finish()
@@ -156,6 +159,8 @@ func _check_scene() -> void:
 	_require(packed != null, "scene does not load")
 	if packed == null:
 		return
+	# Headless windows are tiny; give the HUD the size it is laid out for.
+	root.size = Vector2i(1280, 720)
 	var scene = packed.instantiate()
 	root.add_child(scene)
 	for frame in range(10):
@@ -187,8 +192,62 @@ func _check_scene() -> void:
 			-deg_to_rad(PrototypeScript.FORMATION_TURN_DEGREES))
 		var half: float = PrototypeScript.BOARD_SIZE * 0.5
 		_require(absf(home.x) < half and absf(home.z) < half, "a fighter stands off the board")
+	await _check_hud(scene)
 	scene.queue_free()
 	await process_frame
+
+
+## The card tremble shakes, decays and stops; the wheel fades and leans its
+## neighbours both ways from the selection.
+func _check_hud_math() -> void:
+	_require(CardsScript.tremble_offset(0.0) == 0, "a tremble should start centred")
+	var moved := false
+	var biggest := 0
+	var t := 0.0
+	while t < CardsScript.TREMBLE_TIME:
+		var x: int = CardsScript.tremble_offset(t)
+		moved = moved or x != 0
+		biggest = maxi(biggest, absi(x))
+		t += 1.0 / 60.0
+	_require(moved, "a card tremble never moves the card")
+	_require(biggest <= int(CardsScript.TREMBLE_PIXELS), "a card tremble shakes past its amplitude")
+	_require(CardsScript.tremble_offset(CardsScript.TREMBLE_TIME) == 0, "a card tremble does not stop")
+	_require(is_equal_approx(WheelScript.alpha_at(0.0), 1.0), "the selected action is not at full strength")
+	_require(WheelScript.alpha_at(1.0) < 1.0 and WheelScript.alpha_at(1.0) > WheelScript.alpha_at(2.0),
+		"the wheel's neighbours do not fade with distance")
+	_require(WheelScript.alpha_at(float(WheelScript.ALPHAS.size())) == 0.0, "the wheel shows too far")
+	var above: Vector2 = WheelScript.offset_at(-1.0)
+	var below: Vector2 = WheelScript.offset_at(1.0)
+	_require(above.y < 0.0 and below.y > 0.0, "the wheel's neighbours are not above and below")
+	_require(above.x > 0.0 and below.x > 0.0, "the wheel's neighbours do not lean right")
+
+
+## In the running scene: one card per fighter, team A's on the left half and
+## team B's on the right; a hit trembles its card and the number counts down;
+## the wheel wraps.
+func _check_hud(scene: Node) -> void:
+	var cards = scene._cards
+	var hud_width: float = (cards as Control).size.x
+	for id in scene._units:
+		var team := int(scene.rules.fighter(int(id))["team"])
+		var rect: Rect2i = cards._card_rect(int(id))
+		var left := rect.get_center().x < hud_width * 0.5
+		_require(left == (team == RulesScript.TEAM_A),
+			"fighter %d's card is on the wrong side" % int(id))
+		_require(cards.card_at(Vector2(rect.get_center())) == int(id), "a card does not answer a click")
+	var victim: int = scene.rules.living(RulesScript.TEAM_B)[0]
+	var before: int = cards.shown_hp(victim)
+	cards.hit(victim, 300)
+	_require(cards.is_trembling(victim), "a hit does not tremble its card")
+	await create_timer(CardsScript.COUNT_TIME + 0.1).timeout
+	_require(cards.shown_hp(victim) == maxi(0, before - 300), "the card's HP did not count down to the new value")
+	_require(not cards.is_trembling(victim), "a card keeps trembling")
+	var wheel = scene._wheel
+	var labels: Array[String] = ["a", "b", "c"]
+	wheel.open(labels, 0)
+	wheel.step(-1)
+	_require(wheel.index() == 2, "the wheel does not wrap past the first action")
+	wheel.close()
 
 
 func _require(condition: bool, message: String) -> void:

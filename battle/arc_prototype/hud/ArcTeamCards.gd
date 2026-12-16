@@ -1,0 +1,269 @@
+## The two card columns: team A down the left edge, team B down the right, one
+## card per fighter in roster order (sized for up to six a side). A card shows
+## the fighter's mini-sprite, name, HP number and gauge, and status.
+##
+## Old-school look, modern behaviour:
+## - A hit makes the card tremble: a decaying side-to-side shake, whole pixels.
+## - The HP number counts down to its new value; the gauge drops at once and
+##   leaves a pale chunk where the lost HP was, which holds, then drains.
+## - The acting fighter's card slides out toward the centre; a target's card
+##   slides out too and gets a bobbing pointer.
+## - A downed fighter's card greys out.
+##
+## Observes the battle; never touches rules state. The prototype calls `sync`
+## with the rules' fighters and `hit`/`heal` as each event lands.
+
+extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
+
+const MAX_PER_SIDE := 6
+const MARGIN := 4
+const GAP := 3
+const CARD_WIDTH := 104
+const CARD_HEIGHT_MAX := 48
+const SPRITE_BOX := 32
+const PAD := 2
+## Slide toward the centre for the actor or a target, in art pixels, and how
+## long the slide takes.
+const LIFT := 6
+const LIFT_TIME := 0.08
+
+const TREMBLE_TIME := 0.36
+const TREMBLE_PIXELS := 3.0
+const TREMBLE_HZ := 15.0
+const COUNT_TIME := 0.40
+const CHUNK_HOLD := 0.25
+const CHUNK_DRAIN := 0.30
+
+const INK := Color8(247, 247, 247)
+const DIM := Color8(148, 148, 148)
+const SHADOW := Color8(0, 0, 0)
+const LOW := Color8(255, 115, 99)
+const GAUGE_OK := Color8(115, 222, 140)
+const GAUGE_WARN := Color8(239, 206, 66)
+const GAUGE_LOW := Color8(239, 82, 66)
+const GAUGE_EMPTY := Color8(33, 33, 33)
+const GAUGE_CHUNK := Color8(255, 255, 255)
+const DOWN_TINT := Color(0.45, 0.45, 0.45)
+const POINTER_FILL := Color8(255, 214, 90)
+
+## Words shown on the status line. Placeholders for the user to rename.
+const STATUS_DEFEND := "Defend"
+const STATUS_DOWN := "Down"
+
+## id -> card state.
+var _cards := {}
+## Ordered ids per team.
+var _order := {0: [], 1: []}
+var _active := -1
+var _target := -1
+var _clock := 0.0
+
+
+## Sets up a card per fighter. `sprites` maps id to the fighter's fitted
+## sprite texture.
+func setup(fighters: Array, sprites: Dictionary) -> void:
+	_cards.clear()
+	_order = {0: [], 1: []}
+	_active = -1
+	_target = -1
+	for entry: Dictionary in fighters:
+		var id := int(entry["id"])
+		var team := int(entry["team"])
+		if (_order[team] as Array).size() >= MAX_PER_SIDE:
+			push_warning("ArcTeamCards: more than %d fighters on team %d; extra cards are not shown." % [MAX_PER_SIDE, team])
+			continue
+		(_order[team] as Array).append(id)
+		var hp := float(entry["hp"])
+		_cards[id] = {
+			"team": team, "label": str(entry["label"]), "max": float(entry["max_hp"]),
+			"hp": hp, "shown": hp, "count_from": hp, "count_t": COUNT_TIME,
+			"chunk": hp, "chunk_t": CHUNK_HOLD + CHUNK_DRAIN, "chunk_from": hp,
+			"tremble_t": TREMBLE_TIME, "lift": 0.0, "defending": false,
+			"sprite": sprites.get(id),
+		}
+	queue_redraw()
+
+
+## Takes the rules' current values as the truth. Animations already running
+## continue toward them.
+func sync(fighters: Array) -> void:
+	for entry: Dictionary in fighters:
+		var id := int(entry["id"])
+		if not _cards.has(id):
+			continue
+		var card: Dictionary = _cards[id]
+		var hp := float(entry["hp"])
+		if hp != float(card["hp"]):
+			_set_hp(card, hp)
+		card["defending"] = bool(entry.get("defending", false))
+
+
+func hit(id: int, amount: int) -> void:
+	if not _cards.has(id):
+		return
+	var card: Dictionary = _cards[id]
+	# The chunk starts from whatever the gauge showed before this hit.
+	if float(card["chunk_t"]) >= CHUNK_HOLD + CHUNK_DRAIN:
+		card["chunk_from"] = float(card["hp"])
+	else:
+		card["chunk_from"] = maxf(float(card["chunk_from"]), _chunk_value(card))
+	card["chunk_t"] = 0.0
+	card["tremble_t"] = 0.0
+	_set_hp(card, maxf(0.0, float(card["hp"]) - amount))
+
+
+## Shake only, with no HP change: for test hits that move nothing in the rules.
+func tremble(id: int) -> void:
+	if _cards.has(id):
+		_cards[id]["tremble_t"] = 0.0
+
+
+func heal(id: int, amount: int) -> void:
+	if not _cards.has(id):
+		return
+	var card: Dictionary = _cards[id]
+	_set_hp(card, minf(float(card["max"]), float(card["hp"]) + amount))
+
+
+func set_active(id: int) -> void:
+	_active = id
+
+
+func set_target(id: int) -> void:
+	_target = id
+
+
+## The card under a point in canvas pixels, or -1.
+func card_at(point: Vector2) -> int:
+	for id in _cards:
+		if _card_rect(int(id)).has_point(Vector2i(point)):
+			return int(id)
+	return -1
+
+
+## Whether a card is still trembling, for tests.
+func is_trembling(id: int) -> bool:
+	return _cards.has(id) and float(_cards[id]["tremble_t"]) < TREMBLE_TIME
+
+
+## The number a card is showing right now, for tests.
+func shown_hp(id: int) -> int:
+	return int(round(float(_cards[id]["shown"]))) if _cards.has(id) else -1
+
+
+## Decaying shake for a tremble `t` seconds old, in whole art pixels.
+static func tremble_offset(t: float) -> int:
+	if t < 0.0 or t >= TREMBLE_TIME:
+		return 0
+	var decay := 1.0 - t / TREMBLE_TIME
+	return int(round(sin(t * TAU * TREMBLE_HZ) * TREMBLE_PIXELS * decay))
+
+
+func _set_hp(card: Dictionary, hp: float) -> void:
+	card["count_from"] = float(card["shown"])
+	card["count_t"] = 0.0
+	card["hp"] = hp
+
+
+func _chunk_value(card: Dictionary) -> float:
+	var t := float(card["chunk_t"])
+	if t < CHUNK_HOLD:
+		return float(card["chunk_from"])
+	var p := clampf((t - CHUNK_HOLD) / CHUNK_DRAIN, 0.0, 1.0)
+	return lerpf(float(card["chunk_from"]), float(card["hp"]), p)
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	for id in _cards:
+		var card: Dictionary = _cards[id]
+		card["tremble_t"] = float(card["tremble_t"]) + delta
+		card["chunk_t"] = float(card["chunk_t"]) + delta
+		card["count_t"] = minf(COUNT_TIME, float(card["count_t"]) + delta)
+		card["shown"] = lerpf(float(card["count_from"]), float(card["hp"]),
+			float(card["count_t"]) / COUNT_TIME)
+		var lifted := int(id) == _active or int(id) == _target
+		card["lift"] = move_toward(float(card["lift"]), 1.0 if lifted else 0.0, delta / LIFT_TIME)
+	queue_redraw()
+
+
+func _card_height(team: int) -> int:
+	var n := maxi(1, (_order[team] as Array).size())
+	return mini(CARD_HEIGHT_MAX, (int(size.y) - MARGIN * 2 - GAP * (n - 1)) / n)
+
+
+func _card_rect(id: int) -> Rect2i:
+	var card: Dictionary = _cards[id]
+	var team := int(card["team"])
+	var ids: Array = _order[team]
+	var h := _card_height(team)
+	var total := h * ids.size() + GAP * (ids.size() - 1)
+	var top := (int(size.y) - total) / 2
+	var y := top + ids.find(id) * (h + GAP)
+	var lift := int(round(float(card["lift"]) * LIFT))
+	var shake := tremble_offset(float(card["tremble_t"]))
+	var x := MARGIN + lift if team == 0 else int(size.x) - MARGIN - CARD_WIDTH - lift
+	return Rect2i(x + shake, y, CARD_WIDTH, h)
+
+
+func _draw() -> void:
+	for id in _cards:
+		_draw_card(int(id))
+
+
+func _draw_card(id: int) -> void:
+	var card: Dictionary = _cards[id]
+	var rect := _card_rect(id)
+	var down := float(card["hp"]) <= 0.0 and float(card["shown"]) < 0.5
+	var tint := DOWN_TINT if down else Color.WHITE
+	frame(rect, tint)
+
+	var inner := rect.grow(-FRAME_BORDER)
+	# Mini-sprite, whole size if it fits, else scaled to fit; bottom-centred.
+	var box := mini(SPRITE_BOX, inner.size.y - PAD * 2)
+	var sprite_area := Rect2i(inner.position.x + PAD, inner.position.y + (inner.size.y - box) / 2, box, box)
+	var texture := card["sprite"] as Texture2D
+	if texture != null:
+		var tex_size := Vector2(texture.get_size())
+		var fit := minf(1.0, minf(box / tex_size.x, box / tex_size.y))
+		var draw_size := Vector2i((tex_size * fit).round())
+		var at := Vector2i(sprite_area.position.x + (box - draw_size.x) / 2, sprite_area.end.y - draw_size.y)
+		draw_texture_rect(texture, Rect2(at, draw_size), false, tint)
+
+	var text_x := sprite_area.end.x + 4
+	var text_right := inner.end.x - PAD - 1
+	var column := text_right - text_x
+	var ink := INK if not down else DIM
+	var y := inner.position.y + 1
+	text(Vector2i(text_x, y), str(card["label"]), ink, SHADOW, HERALD, HERALD_SIZE)
+
+	var hp := int(round(float(card["shown"])))
+	var ratio := float(card["hp"]) / float(card["max"])
+	var number := str(hp)
+	var row_y := y + 12
+	text(Vector2i(text_right - text_width(number), row_y), number, LOW if ratio < 0.25 and not down else ink, SHADOW)
+	text(Vector2i(text_x, row_y), "HP", DIM, SHADOW)
+
+	var gauge := Rect2i(text_x, row_y + 11, column, 4)
+	fill(gauge, SHADOW)
+	var g := gauge.grow(-1)
+	fill(g, GAUGE_EMPTY)
+	var fill_w := int(round(g.size.x * clampf(ratio, 0.0, 1.0)))
+	var chunk_w := int(round(g.size.x * clampf(_chunk_value(card) / float(card["max"]), 0.0, 1.0)))
+	if chunk_w > fill_w:
+		fill(Rect2i(g.position.x + fill_w, g.position.y, chunk_w - fill_w, g.size.y), GAUGE_CHUNK)
+	if fill_w > 0:
+		var color := GAUGE_OK if ratio >= 0.5 else (GAUGE_WARN if ratio >= 0.25 else GAUGE_LOW)
+		fill(Rect2i(g.position, Vector2i(fill_w, g.size.y)), color * tint)
+
+	var status := STATUS_DOWN if down else (STATUS_DEFEND if bool(card["defending"]) else "")
+	if status != "" and gauge.end.y + 1 + 8 <= inner.end.y:
+		text(Vector2i(text_x, gauge.end.y + 1), status, DIM if down else GAUGE_WARN, SHADOW)
+
+	if id == _target:
+		var bob := int(_clock * 7.5) % 2
+		var py := rect.position.y + rect.size.y / 2 - 3
+		if int(card["team"]) == 0:
+			pointer(Vector2i(rect.end.x + 2 + bob, py), POINTER_FILL, SHADOW, true)
+		else:
+			pointer(Vector2i(rect.position.x - 10 - bob, py), POINTER_FILL, SHADOW)
