@@ -32,12 +32,12 @@ const PAD := 3
 const LIFT := 6
 const LIFT_TIME := 0.08
 
-const TREMBLE_TIME := 0.36
+const TREMBLE_TIME := 0.20
 const TREMBLE_PIXELS := 3.0
-const TREMBLE_HZ := 15.0
-const COUNT_TIME := 0.40
-const CHUNK_HOLD := 0.25
-const CHUNK_DRAIN := 0.30
+const TREMBLE_HZ := 24.0
+const COUNT_TIME := 0.15
+const CHUNK_HOLD := 0.08
+const CHUNK_DRAIN := 0.12
 
 const INK := Color8(247, 247, 247)
 const DIM := Color8(148, 148, 148)
