@@ -1,29 +1,25 @@
-## The action menu: a plain window at the bottom centre, actions laid out in
-## two columns and three rows (read left to right, then down), with a pointer
-## that jumps between cells. Cells past the last action stay empty.
+## The action menu: one window at the bottom right, actions laid out in two
+## columns and three rows (read left to right, then down). The selected action
+## sits in Suikoden II's selection bar; there is no pointer. Cells past the
+## last action stay empty.
 ##
-## It may overlap the bottom cards; it is drawn above them.
+## While a target is being chosen the window dims and the chosen action keeps
+## a faded bar, so it is clear which action the target is for.
 
 extends "res://battle/arc_prototype/hud/ArcPixelDraw.gd"
 
 const COLUMNS := 2
 const ROWS := 3
+## Suikoden's bar: 12 pixels tall, text 3 pixels in from its left line.
 const PITCH := 12
-const PAD := 4
-const GUTTER := 12
-const COLUMN_GAP := 10
-const BOTTOM_MARGIN := 3
-
-const INK := Color8(247, 247, 247)
-const DIM := Color8(140, 140, 140)
-const SHADOW := Color8(0, 0, 0)
+const TEXT_INSET := 3
+const INNER_PAD := 4
+const COLUMN_GAP := 4
 const INACTIVE_TINT := Color(0.6, 0.6, 0.6)
-const POINTER_FILL := Color8(255, 255, 255)
 
 var labels: Array[String] = []
 var _index := 0
 var _active := true
-var _clock := 0.0
 
 
 func open(items: Array[String], index: int) -> void:
@@ -47,8 +43,8 @@ func index() -> int:
 	return _index
 
 
-## Moves the pointer by whole cells. It stops at the edges, and never lands on
-## an empty cell: moving down into one goes to the last action in that row.
+## Moves the selection by whole cells. It stops at the edges, and never lands
+## on an empty cell: moving down into one goes to the last action in that row.
 func move(dx: int, dy: int) -> void:
 	var col := _index % COLUMNS
 	var row := _index / COLUMNS
@@ -72,45 +68,36 @@ func cell_at(point: Vector2) -> int:
 	return -1
 
 
-func _process(delta: float) -> void:
-	if visible:
-		_clock += delta
-		queue_redraw()
-
-
 func _column_width(col: int) -> int:
 	var w := 0
 	for i in range(col, labels.size(), COLUMNS):
 		w = maxi(w, text_width(labels[i]))
-	return GUTTER + w
+	return TEXT_INSET + w + TEXT_INSET
 
 
-func _window_rect() -> Rect2i:
-	var w := FRAME_BORDER + PAD + _column_width(0) + COLUMN_GAP + _column_width(1) + PAD + FRAME_BORDER
-	var h := FRAME_BORDER + PAD + ROWS * PITCH + PAD + FRAME_BORDER - 2
-	return Rect2i((int(size.x) - w) / 2, int(size.y) - BOTTOM_MARGIN - h, w, h)
+func window_rect() -> Rect2i:
+	var w := FRAME + INNER_PAD + _column_width(0) + COLUMN_GAP + _column_width(1) + INNER_PAD + FRAME
+	var h := FRAME + INNER_PAD + ROWS * PITCH + INNER_PAD + FRAME
+	return Rect2i(int(size.x) - MARGIN - w, int(size.y) - MARGIN - h, w, h)
 
 
 func _cell_rect(i: int) -> Rect2i:
-	var window := _window_rect()
+	var window := window_rect()
 	var col := i % COLUMNS
 	var row := i / COLUMNS
-	var x := window.position.x + FRAME_BORDER + PAD
+	var x := window.position.x + FRAME + INNER_PAD
 	if col == 1:
 		x += _column_width(0) + COLUMN_GAP
-	var y := window.position.y + FRAME_BORDER + PAD - 1 + row * PITCH
+	var y := window.position.y + FRAME + INNER_PAD + row * PITCH
 	return Rect2i(x, y, _column_width(col), PITCH)
 
 
 func _draw() -> void:
 	if labels.is_empty():
 		return
-	frame(_window_rect(), Color.WHITE if _active else INACTIVE_TINT)
+	panel(window_rect(), BODY_NAVY, Color.WHITE if _active else INACTIVE_TINT)
+	highlight(_cell_rect(_index), 1.0 if _active else 0.45)
 	for i in labels.size():
 		var cell := _cell_rect(i)
 		var color := INK if _active or i == _index else DIM
-		text(cell.position + Vector2i(GUTTER, 0), labels[i], color, SHADOW)
-	if _active:
-		var cell := _cell_rect(_index)
-		var bob := int(_clock * 3.75) % 2
-		pointer(cell.position + Vector2i(bob, 2), POINTER_FILL, SHADOW)
+		text(cell.position + Vector2i(TEXT_INSET, 1), labels[i], color)

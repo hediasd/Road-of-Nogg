@@ -21,7 +21,7 @@ extends SceneTree
 const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const PrototypeScript = preload("res://battle/arc_prototype/ArcBattlePrototype.gd")
-const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
+const StatusScript = preload("res://battle/arc_prototype/hud/ArcStatusPanels.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const SCENE := "res://scenes/ArcBattlePrototype.tscn"
 
@@ -197,47 +197,57 @@ func _check_scene() -> void:
 	await process_frame
 
 
-## The card tremble shakes, decays and stops, and a card is wide enough for a
-## four-digit current/max HP line.
+## The row tremble shakes, decays and stops.
 func _check_hud_math() -> void:
-	_require(CardsScript.tremble_offset(0.0) == 0, "a tremble should start centred")
+	_require(StatusScript.tremble_offset(0.0) == 0, "a tremble should start centred")
 	var moved := false
 	var biggest := 0
 	var t := 0.0
-	while t < CardsScript.TREMBLE_TIME:
-		var x: int = CardsScript.tremble_offset(t)
+	while t < StatusScript.TREMBLE_TIME:
+		var x: int = StatusScript.tremble_offset(t)
 		moved = moved or x != 0
 		biggest = maxi(biggest, absi(x))
 		t += 1.0 / 60.0
-	_require(moved, "a card tremble never moves the card")
-	_require(biggest <= int(CardsScript.TREMBLE_PIXELS), "a card tremble shakes past its amplitude")
-	_require(CardsScript.tremble_offset(CardsScript.TREMBLE_TIME) == 0, "a card tremble does not stop")
-	var draw = CardsScript.new()
-	var inner_width: int = CardsScript.CARD_WIDTH - CardsScript.FRAME_BORDER * 2 - CardsScript.PAD * 2
-	_require(draw.text_width("9999/9999") <= inner_width, "a card is too narrow for its HP line")
-	draw.free()
+	_require(moved, "a tremble never moves the row")
+	_require(biggest <= int(StatusScript.TREMBLE_PIXELS), "a tremble shakes past its amplitude")
+	_require(StatusScript.tremble_offset(StatusScript.TREMBLE_TIME) == 0, "a tremble does not stop")
 
 
-## In the running scene: one card per fighter, team A's on the left half and
-## team B's on the right; a hit trembles its card and the number counts down;
-## the action menu moves by cells and never lands on an empty one.
+## In the running scene: team A's roster sits in the bottom-left quarter and
+## team B's in the top-right, both clear of the screen edge by the margin and
+## clear of the header and the action menu; every row answers a click; the
+## header shows the actor and, once set, the target; a hit trembles the row
+## and its number counts down; the action menu moves by cells and never lands
+## on an empty one.
 func _check_hud(scene: Node) -> void:
-	var cards = scene._cards
-	var hud_width: float = (cards as Control).size.x
+	var status = scene._status
+	var canvas := Vector2i((status as Control).size)
+	var screen := Rect2i(Vector2i.ZERO, canvas).grow(-StatusScript.MARGIN)
+	var roster_a: Rect2i = status.roster_rect(RulesScript.TEAM_A)
+	var roster_b: Rect2i = status.roster_rect(RulesScript.TEAM_B)
+	_require(screen.encloses(roster_a) and screen.encloses(roster_b), "a roster breaks the screen margin")
+	_require(roster_a.get_center().x < canvas.x * 0.5 and roster_a.get_center().y > canvas.y * 0.5,
+		"team A's roster is not bottom-left")
+	_require(roster_b.get_center().x > canvas.x * 0.5 and roster_b.get_center().y < canvas.y * 0.5,
+		"team B's roster is not top-right")
+	_require(roster_b.position.y >= status.header_bottom(), "team B's roster overlaps the header")
 	for id in scene._units:
-		var team := int(scene.rules.fighter(int(id))["team"])
-		var rect: Rect2i = cards._card_rect(int(id))
-		var left := rect.get_center().x < hud_width * 0.5
-		_require(left == (team == RulesScript.TEAM_A),
-			"fighter %d's card is on the wrong side" % int(id))
-		_require(cards.card_at(Vector2(rect.get_center())) == int(id), "a card does not answer a click")
+		var row: Rect2i = status.row_rect(int(id))
+		_require(status.unit_at(Vector2(row.get_center())) == int(id), "a roster row does not answer a click")
+	var hp_room: int = status.roster_width() - StatusScript.FRAME * 2 - StatusScript.PAD * 2 \
+		- StatusScript.MARKER_SPACE - StatusScript.LABEL_SPACE
+	_require(status.text_width("9999/9999") <= hp_room, "a roster row is too narrow for its HP line")
 	var victim: int = scene.rules.living(RulesScript.TEAM_B)[0]
-	var before: int = cards.shown_hp(victim)
-	cards.hit(victim, 300)
-	_require(cards.is_trembling(victim), "a hit does not tremble its card")
-	await create_timer(CardsScript.COUNT_TIME + 0.1).timeout
-	_require(cards.shown_hp(victim) == maxi(0, before - 300), "the card's HP did not count down to the new value")
-	_require(not cards.is_trembling(victim), "a card keeps trembling")
+	status.set_target(victim)
+	_require(status.unit_at(Vector2(status.header_rect(1).get_center())) == victim,
+		"the target panel does not show the target")
+	var before: int = status.shown_hp(victim)
+	status.hit(victim, 300)
+	_require(status.is_trembling(victim), "a hit does not tremble its row")
+	await create_timer(StatusScript.COUNT_TIME + 0.1).timeout
+	_require(status.shown_hp(victim) == maxi(0, before - 300), "the HP did not count down to the new value")
+	_require(not status.is_trembling(victim), "a row keeps trembling")
+	status.set_target(-1)
 	var menu = scene._menu
 	var labels: Array[String] = ["a", "b", "c", "d", "e"]
 	menu.open(labels, 0)
@@ -251,6 +261,11 @@ func _check_hud(scene: Node) -> void:
 	_require(menu.index() == 4, "the menu moved into an empty cell")
 	var cell: Rect2i = menu._cell_rect(1)
 	_require(menu.cell_at(Vector2(cell.get_center())) == 1, "a menu cell does not answer a click")
+	scene._show_commands()
+	var window: Rect2i = menu.window_rect()
+	_require(screen.encloses(window), "the action menu breaks the screen margin")
+	_require(not window.intersects(roster_a) and not window.intersects(roster_b),
+		"the action menu overlaps a roster")
 	menu.close()
 
 

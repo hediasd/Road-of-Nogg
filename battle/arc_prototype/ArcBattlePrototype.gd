@@ -12,16 +12,19 @@
 ## the shipping arcing number, for reference.
 ##
 ## Prototype boundaries: the rules live in `ArcBattleRules.gd` (headless, not
-## `BattleSimulator`), and the HUD is the prototype's own (`hud/`): a card per
-## fighter down each side, team A left and team B right, a prompt plate, and a
-## two-column action menu. It is drawn on a ~240-line pixel canvas in the old
-## black-and-white window art, with modern behaviour on top (cards tremble on
-## hits, HP counts and drains). Windows may overlap. Nothing here is wired into
-## the hex battle or its setup screen.
+## `BattleSimulator`), and the HUD is the prototype's own (`hud/`), organised
+## after the user's approved references: a Hoshigami-style header pair along
+## the top (the acting fighter, and the target sliding in), one roster panel
+## per team on opposite corners as in Ogre Battle Gaiden (team A bottom-left,
+## team B top-right), an outlined prompt line, and a two-column action menu at
+## the bottom right with Suikoden II's selection bar. It is drawn on a
+## ~240-line pixel canvas, with modern behaviour on top (rows and panels
+## tremble on hits, HP counts and drains). Nothing here is wired into the hex
+## battle or its setup screen.
 ##
 ## Keys: arrows move in the action menu, Enter/Space or a click chooses, arrows
-## pick a target, Esc goes back; targets can be clicked on the arena or on
-## their card. 1-5 number style, H test hits, M test misses, A
+## pick a target, Esc goes back; targets can be clicked on the arena, on
+## their roster row or on the target panel. 1-5 number style, H test hits, M test misses, A
 ## auto-battle for your team, R new battle, F1 hides or shows the key help.
 
 extends Node
@@ -31,7 +34,7 @@ const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
-const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
+const StatusScript = preload("res://battle/arc_prototype/hud/ArcStatusPanels.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const PromptScript = preload("res://battle/arc_prototype/hud/ArcPromptPlate.gd")
 const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
@@ -135,7 +138,7 @@ var _units := {}
 var _number_layer: Control
 var _theme: Theme
 var _hud_host: SubViewportContainer
-var _cards
+var _status
 var _menu
 var _prompt
 var _target_marker: Control
@@ -364,19 +367,19 @@ func _build_ui() -> void:
 	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui_canvas.add_child(ui)
 
-	# The pixel HUD: one canvas holding the cards, the action menu and the
-	# prompt, in that order, so the menu draws over the bottom cards.
+	# The pixel HUD: one canvas holding the status panels, the action menu and
+	# the prompt.
 	var hud := Control.new()
 	hud.name = "Hud"
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cards = CardsScript.new()
-	_cards.name = "Cards"
+	_status = StatusScript.new()
+	_status.name = "Status"
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
 	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
-	for part: Control in [_cards, _menu, _prompt]:
+	for part: Control in [_status, _menu, _prompt]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
@@ -406,7 +409,7 @@ func _build_ui() -> void:
 func _layout_ui() -> void:
 	var view := get_viewport().get_visible_rect().size
 	PixelDrawScript.fit_host(_hud_host, Vector2i(view))
-	# Dev key help: bottom-left, under team A's cards.
+	# Dev key help: bottom-left, over team A's roster when shown.
 	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
 		view.y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
 
@@ -421,7 +424,7 @@ func _set_prompt(text: String) -> void:
 
 
 func _refresh_status() -> void:
-	_cards.sync(rules.fighters)
+	_status.sync(rules.fighters)
 
 
 func _show_commands() -> void:
@@ -452,7 +455,7 @@ func start_battle() -> void:
 	var sprites := {}
 	for id in _units:
 		sprites[id] = (_units[id]["sprite"] as Sprite3D).texture
-	_cards.setup(rules.fighters, sprites)
+	_status.setup(rules.fighters, sprites)
 	_hide_commands()
 	_refresh_status()
 	_phase = PHASE_BUSY
@@ -465,13 +468,14 @@ func _next_turn(generation: int) -> void:
 	var winner: int = rules.winner()
 	if winner != -1:
 		_phase = PHASE_OVER
-		_cards.set_active(-1)
+		_status.set_active(-1)
 		_set_prompt("%s wins. R for a new battle." % ("Your team" if winner == RulesScript.TEAM_A
 			else "The enemy"))
 		return
 	var id: int = rules.begin_turn()
 	var entry: Dictionary = rules.fighter(id)
-	_cards.set_active(id)
+	_status.set_target(-1)
+	_status.set_active(id)
 	await _step(id, true)
 	if generation != _battle_generation:
 		return
@@ -491,7 +495,9 @@ func _next_turn(generation: int) -> void:
 func _perform(actor: int, action: String, target: int, generation: int) -> void:
 	_phase = PHASE_BUSY
 	_hide_commands()
-	_cards.set_target(-1)
+	# The target panel stays up while the action lands, so it trembles with
+	# the hit; defending has no target.
+	_status.set_target(target if action != RulesScript.ACTION_DEFEND else -1)
 	var entry: Dictionary = rules.fighter(actor)
 	var line := "%s: %s" % [entry["label"], RulesScript.ACTION_LABELS[action]]
 	if target != -1 and action != RulesScript.ACTION_DEFEND:
@@ -540,14 +546,14 @@ func _schedule_event(event: Dictionary, delay: float) -> float:
 		match kind:
 			RulesScript.EVENT_HIT:
 				_knock(target)
-				_cards.hit(target, int(event["amount"]))
+				_status.hit(target, int(event["amount"]))
 				_spawn_number(target, str(event["amount"]),
 					NoggThemeScript.TEXT_ACCENT if bool(event["crit"]) else NoggThemeScript.TEXT_PRIMARY)
 			RulesScript.EVENT_MISS:
 				_spawn_number(target, "MISS", NoggThemeScript.TEXT_PRIMARY)
 				_dodge(target)
 			RulesScript.EVENT_HEAL:
-				_cards.heal(target, int(event["amount"]))
+				_status.heal(target, int(event["amount"]))
 				_spawn_number(target, str(event["amount"]), NoggThemeScript.TEXT_HEAL)
 			RulesScript.EVENT_DOWN:
 				_fall(target)
@@ -689,7 +695,7 @@ func test_numbers(misses: bool) -> void:
 				_dodge(id)
 			else:
 				_knock(id)
-				_cards.tremble(id)
+				_status.tremble(id)
 				_spawn_number(id, str(event["amount"]), NoggThemeScript.TEXT_PRIMARY)
 		if delay <= 0.0:
 			run.call()
@@ -776,29 +782,29 @@ func _choose_command(index: int) -> void:
 	_target_index = 0
 	_phase = PHASE_TARGET
 	_menu.set_active(false)
-	_cards.set_target(_targets[_target_index])
+	_status.set_target(_targets[_target_index])
 	_set_prompt("%s: choose a target." % RulesScript.ACTION_LABELS[action])
 
 
 func _target_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_up") or event.is_action_pressed("ui_left"):
 		_target_index = posmod(_target_index - 1, _targets.size())
-		_cards.set_target(_targets[_target_index])
+		_status.set_target(_targets[_target_index])
 	elif event.is_action_pressed("ui_down") or event.is_action_pressed("ui_right"):
 		_target_index = posmod(_target_index + 1, _targets.size())
-		_cards.set_target(_targets[_target_index])
+		_status.set_target(_targets[_target_index])
 	elif event.is_action_pressed("ui_accept"):
 		_perform(rules.current_id, _pending_action, _targets[_target_index], _battle_generation)
 	elif event.is_action_pressed("ui_cancel"):
 		_phase = PHASE_COMMAND
 		_menu.set_active(true)
-		_cards.set_target(-1)
+		_status.set_target(-1)
 		_set_prompt("%s: choose an action." % rules.fighter(rules.current_id)["label"])
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
 		var best := -1
 		var best_distance := INF
-		var card: int = _cards.card_at(_to_hud(event.position))
+		var card: int = _status.unit_at(_to_hud(event.position))
 		if _targets.has(card):
 			best = _targets.find(card)
 			best_distance = 0.0
