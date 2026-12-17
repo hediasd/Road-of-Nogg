@@ -1,8 +1,8 @@
 ## The spell window: the action menu's one-column list, with one element tab per
 ## spell set along its top edge. Each row reads, left to right: who the spell
 ## targets, its name, the status it causes, its cooldown, and the element cubes
-## its Level calls for (none for Level I and unlevelled spells; one, two, three
-## for Levels II, III, IV). Each tab shows the set's element code and its charge
+## its Level calls for (one, two, three for Levels II, III, IV; a hollow cube,
+## the outline only, for Level I and unlevelled spells, which need no charge). Each tab shows the set's element code and its charge
 ## as three cubes.
 ##
 ## Every icon is a tile of `assets/ui/arc_spell_icons.png`, baked by
@@ -31,6 +31,8 @@ const ROW_HOURGLASS := 1
 const ROW_CHIP := 2
 const ROW_CHIP_DIM := 3
 const ROW_CUBE := 4
+## Hollow cubes: the element cube minus the mask, for spells that need no charge.
+const ROW_HOLLOW := 5
 
 ## Gap between neighbouring tabs, and between the title tab and the first.
 const TAB_GAP := 2
@@ -213,6 +215,9 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var count := pip_count(int(spell.get("level", 0)))
 	if count > 0:
 		_draw_cluster(Vector2i(cubes_x, top + 1), spell.get("elements", []), count, charge)
+	else:
+		var elements: Array = spell.get("elements", [])
+		_draw_hollow(Vector2i(cubes_x, top + 1) + CLUSTER_LAYOUT[1][0], str(elements[0]) if not elements.is_empty() else "none")
 	var sx := cubes_x - CUBE_GAP - STAT_W
 	var status := str(spell.get("status", ""))
 	if status != "":
@@ -261,6 +266,15 @@ func _draw_cluster(origin: Vector2i, elements: Array, count: int, charge: int) -
 	for k in count:
 		var element := str(elements[k % elements.size()]) if not elements.is_empty() else "none"
 		_draw_cube(origin + layout[k], element, k < charge)
+
+
+## A spell that needs no charge (Level I or no Level) shows its element as a
+## hollow cube: the cube's coloured outline only.
+func _draw_hollow(at: Vector2i, element: String) -> void:
+	var col := CUBE_TILES.find(element.to_lower())
+	if col < 0 or col > CUBE_TILES.find("none"):
+		col = CUBE_TILES.find("none")
+	_tile(at, col, ROW_HOLLOW, CUBE_SIZE)
 
 
 func _draw_cube(at: Vector2i, element: String, lit: bool) -> void:

@@ -13,7 +13,15 @@ the rest transparent. One texel is one art pixel of the 240-line HUD canvas.
   row 2  status chips, 9x9, full colour: poison, burn, petrify, up, down
   row 3  the same chips dimmed, for a row that cannot be cast
   row 4  element cubes, 8x8: wind, fire, ice, water, wood, earth, steel,
-         darkness, light, thunder, none, then the grey uncharged cube
+         darkness, light, thunder, none, the grey uncharged cube, then the
+         user's pink mask (column 12)
+  row 5  hollow cubes, 8x8, same element order as row 4 up to none: each
+         cube with the mask subtracted, leaving its one-pixel coloured
+         outline. Shown on spells that need no charge.
+
+The mask is the user's hand-painted tile (2026-12-17), kept here so a rerun
+keeps it. It is painted at its cell's top-left but subtracted from a cube
+MASK_OFFSET to the right, which centres it and leaves an even outline.
 
 White glyphs are drawn tinted by the window (soft, dim or amber), so white x
 tint gives the tint exactly. Deterministic: two runs write identical bytes.
@@ -27,8 +35,10 @@ from pathlib import Path
 from PIL import Image
 
 CELL = 10
-COLUMNS = 12
-ROWS = 5
+COLUMNS = 13
+ROWS = 6
+# The user resized the sheet to 128x128 when painting the mask; keep that size.
+SHEET_SIZE = (128, 128)
 OUT = Path(__file__).with_name("arc_spell_icons.png")
 
 WHITE = (255, 255, 255, 255)
@@ -75,6 +85,12 @@ CUBE_PALETTES = {
 }
 CUBE_ORDER = list(CUBE_PALETTES) + ["none", "ghost"]
 GHOST = [(78, 86, 90), (52, 58, 62), (38, 43, 46)]
+
+# The user's mask, as painted in column 12 of row 4, and its colour.
+MASK = ["........", ".####...", "######..", "######..", "######..", "######..", ".####...", "........"]
+MASK_COLOR = (215, 123, 186, 255)
+MASK_OFFSET = (1, 0)
+HOLLOW_ORDER = list(CUBE_PALETTES) + ["none"]
 
 
 def lightened(c, amount):
@@ -138,8 +154,22 @@ def put_cube(img, ox, oy, name):
                 img.putpixel((ox + x, oy + y), palette[role])
 
 
+def masked(x, y):
+    mx, my = x - MASK_OFFSET[0], y - MASK_OFFSET[1]
+    return 0 <= my < len(MASK) and 0 <= mx < len(MASK[my]) and MASK[my][mx] == "#"
+
+
+def put_hollow_cube(img, ox, oy, name):
+    palette = cube_palette(name)
+    for y, row in enumerate(CUBE):
+        for x, ch in enumerate(row):
+            role = "DMS".find(ch)
+            if role >= 0 and not masked(x, y):
+                img.putpixel((ox + x, oy + y), palette[role])
+
+
 def build():
-    img = Image.new("RGBA", (CELL * COLUMNS, CELL * ROWS), (0, 0, 0, 0))
+    img = Image.new("RGBA", SHEET_SIZE, (0, 0, 0, 0))
     for col, name in enumerate(TARGETS):
         put_glyph(img, col * CELL, 0, TARGETS[name], WHITE)
     put_glyph(img, 0, CELL, HOURGLASS, WHITE)
@@ -148,6 +178,9 @@ def build():
         put_chip(img, col * CELL, 3 * CELL, key, True)
     for col, name in enumerate(CUBE_ORDER):
         put_cube(img, col * CELL, 4 * CELL, name)
+    put_glyph(img, len(CUBE_ORDER) * CELL, 4 * CELL, MASK, MASK_COLOR)
+    for col, name in enumerate(HOLLOW_ORDER):
+        put_hollow_cube(img, col * CELL, 5 * CELL, name)
     return img
 
 
