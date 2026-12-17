@@ -5,10 +5,12 @@
 ## for Levels II, III, IV). Each tab shows the set's element code and its charge
 ## as three cubes.
 ##
-## The cubes are the element cube sheet's silhouette and palettes
-## (`CubePlaceholderProfile`) at 8 px. A cube the set's charge has reached is
-## drawn in its element's palette; one it has not is a grey cube of the same
-## shape, so an empty slot reads on any backdrop.
+## Every icon is a tile of `assets/ui/arc_spell_icons.png`, baked by
+## `arc_spell_icons_generate_tiles.py` beside it; this file only picks tiles.
+## The cubes are the element cube sheet's silhouette and palettes at 8 px. A
+## cube the set's charge has reached is drawn in its element's palette; one it
+## has not is the grey cube of the same shape, so an empty slot reads on any
+## backdrop.
 ##
 ## Cooldown: grey is the turns a spell rests after it is cast; amber is the
 ## turns left while it rests.
@@ -17,7 +19,18 @@
 
 extends "res://battle/arc_prototype/hud/ArcActionMenu.gd"
 
-const CubeProfile = preload("res://effects/cube_placeholders/CubePlaceholderProfile.gd")
+const ICONS := preload("res://assets/ui/arc_spell_icons.png")
+## The sheet's grid (see its generator): tile (col, row) starts at col*ICON_CELL.
+const ICON_CELL := 10
+const TARGET_TILES := {"foe": 0, "foes": 1, "ally": 2, "allies": 3, "self": 4}
+const STATUS_TILES := {"poison": 0, "burn": 1, "petrify": 2, "up": 3, "down": 4}
+const CUBE_TILES := ["wind", "fire", "ice", "water", "wood", "earth", "steel", "darkness", "light",
+	"thunder", "none", "ghost"]
+const ROW_TARGET := 0
+const ROW_HOURGLASS := 1
+const ROW_CHIP := 2
+const ROW_CHIP_DIM := 3
+const ROW_CUBE := 4
 
 ## Gap between neighbouring tabs, and between the title tab and the first.
 const TAB_GAP := 2
@@ -25,10 +38,7 @@ const TAB_GAP := 2
 const TAB_CUBE_GAP := 5
 const TAB_CUBE_STEP := 9
 
-## The element cube at 8 px: top face D, right face M, left face S.
 const CUBE_SIZE := 8
-const CUBE := ["...DD...", ".DDDDDD.", "DDDDDDDD", "SSDDDDMM", "SSSSMMMM", "SSSSMMMM", ".SSSMMM.", "...SM..."]
-const GHOST := [Color8(78, 86, 90), Color8(52, 58, 62), Color8(38, 43, 46)]
 ## Where each cube sits in the 16x13 cluster box, by count: one alone, two side
 ## by side, three as a pyramid with the top one drawn last, resting on the pair.
 const CLUSTER_W := 16
@@ -49,31 +59,6 @@ const CHIP := 9
 
 const SOFT := Color8(176, 184, 186)
 const RESTING := Color8(240, 200, 90)
-const OUTLINE := Color8(10, 12, 14)
-
-## 7x7 target glyphs, by `target` kind.
-const TARGET_GLYPHS := {
-	"foe": ["...#...", "...#...", "...#...", "###.###", "...#...", "...#...", "...#..."],
-	"foes": [".......", ".......", "##.##.#", "##.##.#", ".......", "##.##.#", "......."],
-	"ally": [".......", "...#...", "...#...", ".#####.", "...#...", "...#...", "......."],
-	"allies": [".......", ".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."],
-	"self": [".......", "..###..", ".#...#.", ".#.#.#.", ".#...#.", "..###..", "......."],
-}
-## 7x7 status glyphs inside a CHIP-square chip, and the chip's colour.
-const STATUS_GLYPHS := {
-	"poison": ["...#...", "...#...", "..###..", ".#####.", ".#####.", "..###..", "......."],
-	"burn": ["...#...", "..##...", "..###..", ".####..", ".#####.", "..###..", "......."],
-	"petrify": [".......", ".#####.", ".#.#.#.", ".#####.", ".#.#.#.", ".#####.", "......."],
-	"up": ["...#...", "..###..", ".#####.", "...#...", "...#...", "...#...", "......."],
-	"down": ["...#...", "...#...", "...#...", ".#####.", "..###..", "...#...", "......."],
-}
-const STATUS_COLORS := {
-	"poison": Color8(150, 90, 190),
-	"burn": Color8(220, 110, 60),
-	"petrify": Color8(150, 140, 120),
-	"up": Color8(90, 170, 110),
-	"down": Color8(200, 80, 80),
-}
 
 var _sets: Array = []
 var _set := 0
@@ -221,8 +206,8 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var x := cell.position.x + 1
 	var detail := SOFT if bright else DIM
 	var target := str(spell.get("target", ""))
-	if TARGET_GLYPHS.has(target):
-		_glyph(Vector2i(x, top + 5), TARGET_GLYPHS[target], detail)
+	if TARGET_TILES.has(target):
+		_tile(Vector2i(x, top + 5), TARGET_TILES[target], ROW_TARGET, 7, detail)
 	text(Vector2i(x + NAME_X, top + 2), str(spell["name"]), INK if bright else DIM, SHADOW, HERALD, HERALD_SIZE)
 	var cubes_x := cell.end.x - RIGHT_INSET - CLUSTER_W
 	var count := pip_count(int(spell.get("level", 0)))
@@ -236,31 +221,24 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var rest := int(spell.get("rest", 0))
 	if left > 0 or rest > 0:
 		var color := RESTING if left > 0 else detail
-		_glyph(Vector2i(sx + 11, top + 5), ["#####", ".###.", "..#..", ".###.", "#####"], color)
+		_tile(Vector2i(sx + 11, top + 5), 0, ROW_HOURGLASS, 5, color)
 		text(Vector2i(sx + 18, top + 2), str(left if left > 0 else rest), color, SHADOW)
 
 
 func _status_key(status: String, negative: bool) -> String:
-	if STATUS_GLYPHS.has(status):
+	if STATUS_TILES.has(status):
 		return status
 	return "down" if negative else "up"
 
 
 func _draw_chip(at: Vector2i, key: String, bright: bool) -> void:
-	var color: Color = STATUS_COLORS[key]
-	if not bright:
-		color = color.darkened(0.45)
-	fill(Rect2i(at, Vector2i(CHIP, CHIP)), OUTLINE)
-	fill(Rect2i(at + Vector2i.ONE, Vector2i(CHIP - 2, CHIP - 2)), color.darkened(0.5))
-	_glyph(at + Vector2i.ONE, STATUS_GLYPHS[key], color.lightened(0.3))
+	_tile(at, STATUS_TILES[key], ROW_CHIP if bright else ROW_CHIP_DIM, CHIP)
 
 
-func _glyph(at: Vector2i, rows: Array, color: Color) -> void:
-	for y in rows.size():
-		var row: String = rows[y]
-		for x in row.length():
-			if row[x] == "#":
-				fill(Rect2i(at.x + x, at.y + y, 1, 1), color)
+## Draws the size-square tile at (col, row) of the icon sheet, tinted.
+func _tile(at: Vector2i, col: int, row: int, size_px: int, tint: Color = Color.WHITE) -> void:
+	draw_texture_rect_region(ICONS, Rect2(at, Vector2(size_px, size_px)),
+		Rect2(col * ICON_CELL, row * ICON_CELL, size_px, size_px), tint)
 
 
 func _draw_set_tab(i: int, tint: Color) -> void:
@@ -286,10 +264,8 @@ func _draw_cluster(origin: Vector2i, elements: Array, count: int, charge: int) -
 
 
 func _draw_cube(at: Vector2i, element: String, lit: bool) -> void:
-	var palette: Array = CubeProfile.paletteForElement(element) if lit else GHOST
-	for y in CUBE.size():
-		var row: String = CUBE[y]
-		for x in row.length():
-			var role := "DMS".find(row[x])
-			if role >= 0:
-				fill(Rect2i(at.x + x, at.y + y, 1, 1), palette[role])
+	var key := element.to_lower() if lit else "ghost"
+	var col := CUBE_TILES.find(key)
+	if col < 0:
+		col = CUBE_TILES.find("none")
+	_tile(at, col, ROW_CUBE, CUBE_SIZE)
