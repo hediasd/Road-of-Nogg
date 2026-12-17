@@ -19,8 +19,8 @@ the rest transparent. One texel is one art pixel of the 240-line HUD canvas.
          cube with the mask subtracted, leaving its one-pixel coloured
          outline. Shown on spells that need no charge.
 
-The mask is the user's hand-painted tile (2026-12-17), kept here so a rerun
-keeps it. It is painted at its cell's top-left but subtracted from a cube
+The mask is the user's hand-painted tile (2026-12-17, repainted the same day
+to close the outline's diagonal gaps), kept here so a rerun keeps it. It is painted at its cell's top-left but subtracted from a cube
 MASK_OFFSET to the right, which centres it and leaves an even outline.
 
 White glyphs are drawn tinted by the window (soft, dim or amber), so white x
@@ -87,7 +87,8 @@ CUBE_ORDER = list(CUBE_PALETTES) + ["none", "ghost"]
 GHOST = [(78, 86, 90), (52, 58, 62), (38, 43, 46)]
 
 # The user's mask, as painted in column 12 of row 4, and its colour.
-MASK = ["........", ".####...", "######..", "######..", "######..", "######..", ".####...", "........"]
+# Repainted with a two-pixel top and bottom so the outline left behind is unbroken.
+MASK = ["........", "..##....", "######..", "######..", "######..", "######..", "..##....", "........"]
 MASK_COLOR = (215, 123, 186, 255)
 MASK_OFFSET = (1, 0)
 HOLLOW_ORDER = list(CUBE_PALETTES) + ["none"]
