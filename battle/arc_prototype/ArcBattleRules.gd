@@ -226,10 +226,13 @@ func enemy_team(team: int) -> int:
 ## the first element of its first spell), `code` its catalog code and `charge`
 ## that bar's charge, 0-3. Each spell is
 ## `{"name": String, "elements": Array[String], "level": int, "cooldown": int,
-## "castable": bool, "target": String}`: `level` is the catalog
+## "castable": bool, "target": String, "status": String, "negative": bool, "rest": int}`: `level` is the catalog
 ## SEQUENCE_LEVEL (0 = no Level), `cooldown` the caster's turns left before it
 ## is ready, `castable` whether `act` would accept it now, and `target` one of
-## the TARGET_* kinds. The result is a fresh copy; editing it changes nothing.
+## the TARGET_* kinds. `status` is the status the spell inflicts, else its first
+## timed effect's name, else ""; `negative` says whether that effect harms;
+## `rest` is the catalog cooldown, the turns it rests after a cast. The result is
+## a fresh copy; editing it changes nothing.
 func spell_sets(id: int) -> Array:
 	var monster = _monsters[id]
 	var sets: Array = []
@@ -514,7 +517,30 @@ func _spell_entry(id: int, spell) -> Dictionary:
 		"cooldown": int(monster.spell_cooldowns.get(spell.name, 0)),
 		"castable": monster.can_cast(spell),
 		"target": _target_kind_of(SpellReferencesScript.getReference(spell.name)),
+		"status": _status_of(spell),
+		"negative": _status_negative(spell),
+		"rest": int(spell.cooldown),
 	}
+
+
+func _status_of(spell) -> String:
+	if str(spell.inflicts_status) != "":
+		return str(spell.inflicts_status)
+	if int(spell.buffs_atk) > 0:
+		return "atk_buff"
+	for effect in spell.effects:
+		if effect is Dictionary and effect.has("NAME"):
+			return str(effect["NAME"])
+	return ""
+
+
+func _status_negative(spell) -> bool:
+	if str(spell.inflicts_status) != "":
+		return true
+	for effect in spell.effects:
+		if effect is Dictionary and effect.has("NAME"):
+			return bool(effect.get("NEGATIVE", false))
+	return false
 
 
 # --- AI ---

@@ -64,15 +64,31 @@ func _run() -> void:
 func _sets() -> Array:
 	var levels := {}
 	var elements := {}
+	var catalog := {}
 	var file := FileAccess.open("res://data/spells.json", FileAccess.READ)
 	for spell: Dictionary in JSON.parse_string(file.get_as_text()):
 		levels[spell["NAME"]] = int(spell.get("SEQUENCE_LEVEL", 0) if spell.get("SEQUENCE_LEVEL") != null else 0)
 		elements[spell["NAME"]] = spell["ELEMENTS"] if spell.has("ELEMENTS") else [spell["ELEMENT"]]
+		catalog[spell["NAME"]] = spell
 	var wind := _make_set("wind", "WI", 0, ["Stroll", "Flourish", "Insatiable Famine"], levels, elements)
 	# One spell on cooldown, to see the number.
 	wind["spells"][1]["cooldown"] = 2
 	var wood := _make_set("wood", "WO", 2, ["Gather", "Thornlash", "Bramble Crown", "Roses at Summers End"],
 		levels, elements)
+	# The columns the rules fill in: target, status and rest, read from the catalog.
+	for set: Dictionary in [wind, wood]:
+		for row: Dictionary in set["spells"]:
+			var spell: Dictionary = catalog[row["name"]]
+			var aoe := str(spell.get("TARGET_TYPE", "single")) == "area" or str(spell.get("AOE_TARGETS", "")) != ""
+			var heals: bool = spell.get("HEALS", false) or spell.has("EFFECTS")
+			row["target"] = ("allies" if aoe else "ally") if heals else ("foes" if aoe else "foe")
+			if str(spell.get("TARGET_TYPE", "")) == "self" and not spell.has("AOE_TARGETS"):
+				row["target"] = "self"
+			row["status"] = str(spell.get("INFLICTS_STATUS", ""))
+			if row["status"] == "" and spell.has("EFFECTS"):
+				row["status"] = str(spell["EFFECTS"][0]["NAME"])
+			row["negative"] = spell.has("INFLICTS_STATUS")
+			row["rest"] = int(spell.get("COOLDOWN", 0))
 	return [wind, wood]
 
 
