@@ -16,8 +16,7 @@
 ## boards already placed; the spot sticks while it stays free, so boards do not hop around.
 ##
 ## The board's face is a card drawn at art resolution in a
-## SubViewport (ArcBoardCard) and shown on a Y-billboard Sprite3D, so it always faces the
-## camera but stays upright like a standing sign.
+## SubViewport (ArcBoardCard) and shown on a camera-facing Sprite3D.
 ##
 ## It reads the units the scene built and never touches the rules.
 
@@ -25,10 +24,13 @@ extends Node3D
 
 const CardScript = preload("res://battle/arc_prototype/world/ArcBoardCard.gd")
 
-## World size of one card art pixel (sprites use 0.03), and where a board stands relative to
-## its fighter: BOARD_SIDE sideways (camera-right), BOARD_RISE above the sprite's top for the
-## spots above, BOARD_GAP between sprite and board for the spots level with it.
-const BOARD_PIXEL := 0.02
+## A board is sized every frame so one card art pixel covers a whole number of screen pixels
+## (2 at 720p, one step under the HUD's 3), and snapped to whole screen pixels, so its text is as crisp as the menus'
+## and does not shimmer while the camera orbits. It faces the camera fully (not Y-only) so
+## its plane stays parallel to the screen, which is what makes that mapping exact.
+## Where a board stands relative to its fighter: BOARD_SIDE sideways (camera-right),
+## BOARD_RISE above the sprite's top for the spots above, BOARD_GAP between sprite and board
+## for the spots level with it.
 const BOARD_SIDE := 1.1
 const BOARD_RISE := 0.35
 const BOARD_GAP := 0.25
@@ -175,9 +177,7 @@ func wants(id: int) -> bool:
 
 ## Where a shown board sits on screen, in screen pixels.
 func board_screen_box(id: int) -> Rect2:
-	var right := _camera.global_transform.basis.x
-	right.y = 0.0
-	return _screen_box((_boards[id]["board"] as Node3D).global_position, right.normalized())
+	return _screen_box((_boards[id]["board"] as Node3D).global_position)
 
 
 func is_shown(id: int) -> bool:
@@ -239,30 +239,33 @@ func _place(id: int, b: Dictionary, taken: Array[Rect2]) -> void:
 	var right := _camera.global_transform.basis.x
 	right.y = 0.0
 	right = right.normalized()
-	var spots := _spots(root.global_position, height, right, int(b["team"]))
+	var pixel := _pixel_at(top)
+	board.pixel_size = pixel
+	var spots := _spots(root.global_position, height, right, int(b["team"]), pixel)
 	var spot := int(b.get("spot", -1))
-	if spot < 0 or not _free(_screen_box(spots[spot], right), taken):
-		spot = _first_free(spots, right, taken)
+	if spot < 0 or not _free(_screen_box(spots[spot]), taken):
+		spot = _first_free(spots, taken)
 		if spot < 0:
 			# Crowded: overlapping another board is allowed, covering the prompt or a menu is not.
-			spot = maxi(0, _first_free(spots, right, _keep_out))
+			spot = maxi(0, _first_free(spots, _keep_out))
 	b["spot"] = spot
 	# Only a board that is coming or staying up claims room; one fading out does not.
 	if wants(id):
-		taken.append(_screen_box(spots[spot], right).grow(SCREEN_GAP))
+		taken.append(_screen_box(spots[spot]).grow(SCREEN_GAP))
 	var shake := 0.0
 	if float(b["tremble_t"]) < TREMBLE_TIME:
 		var fade := 1.0 - float(b["tremble_t"]) / TREMBLE_TIME
 		shake = sin(float(b["tremble_t"]) * TAU * TREMBLE_HZ) * TREMBLE_WORLD * fade
-	board.global_position = spots[spot] + right * shake
+	board.global_position = _snapped(spots[spot] + right * shake)
 	board.modulate = Color(1.0, 1.0, 1.0, alpha)
 	# Tether: from the point of the board nearest the fighter's head, down to the head.
-	var half_w := float(CardScript.SIZE.x) * BOARD_PIXEL * 0.5
-	var half_h := float(CardScript.SIZE.y) * BOARD_PIXEL * 0.5
+	var half_w := float(CardScript.SIZE.x) * pixel * 0.5
+	var half_h := float(CardScript.SIZE.y) * pixel * 0.5
 	var head := top + Vector3(0.0, 0.08, 0.0)
 	var to_head := head - board.global_position
+	var up := _camera.global_transform.basis.y
 	var corner := board.global_position + right * clampf(to_head.dot(right), -half_w, half_w) \
-		+ Vector3.UP * clampf(to_head.y, -half_h, half_h)
+		+ up * clampf(to_head.dot(up), -half_h, half_h)
 	var mesh := b["mesh"] as ImmediateMesh
 	mesh.clear_surfaces()
 	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -276,10 +279,10 @@ func _place(id: int, b: Dictionary, taken: Array[Rect2]) -> void:
 
 ## Board centres for the four spots: above on the team's side, level on the team's side,
 ## above on the other side, level on the other side.
-func _spots(feet: Vector3, height: float, right: Vector3, team: int) -> Array[Vector3]:
+func _spots(feet: Vector3, height: float, right: Vector3, team: int, pixel: float) -> Array[Vector3]:
 	var side := -1.0 if team == 0 else 1.0
-	var half_w := float(CardScript.SIZE.x) * BOARD_PIXEL * 0.5
-	var half_h := float(CardScript.SIZE.y) * BOARD_PIXEL * 0.5
+	var half_w := float(CardScript.SIZE.x) * pixel * 0.5
+	var half_h := float(CardScript.SIZE.y) * pixel * 0.5
 	var sprite_half := height * 0.4
 	var above := feet + Vector3(0.0, height + BOARD_RISE + half_h, 0.0)
 	var level := feet + Vector3(0.0, height * 0.55, 0.0)
@@ -290,18 +293,42 @@ func _spots(feet: Vector3, height: float, right: Vector3, team: int) -> Array[Ve
 	return out
 
 
+## Screen pixels per board art pixel: one step below the HUD's (2 at 720p, where the HUD
+## uses 3), so boards sit a size under the screen UI and the back row's fit under the prompt.
+func _hud_scale() -> float:
+	return float(maxi(1, CardScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)) - 1))
+
+
+## World size of one card art pixel for a board at `point`'s depth.
+func _pixel_at(point: Vector3) -> float:
+	var depth := (point - _camera.global_position).dot(-_camera.global_transform.basis.z)
+	var per_screen_px := 2.0 * depth * tan(deg_to_rad(_camera.fov) * 0.5) \
+		/ get_viewport().get_visible_rect().size.y
+	return per_screen_px * _hud_scale()
+
+
+## A board's screen size in screen pixels.
+func _board_screen_size() -> Vector2:
+	return Vector2(CardScript.SIZE) * _hud_scale()
+
+
+## Moves a board centre so the board's top-left corner lands on a whole screen pixel.
+func _snapped(centre: Vector3) -> Vector3:
+	var depth := (centre - _camera.global_position).dot(-_camera.global_transform.basis.z)
+	var half := _board_screen_size() * 0.5
+	var at := (_camera.unproject_position(centre) - half).round() + half
+	return _camera.project_position(at, depth)
+
+
 ## A board centred at `centre` as a screen box.
-func _screen_box(centre: Vector3, right: Vector3) -> Rect2:
-	var half_w := float(CardScript.SIZE.x) * BOARD_PIXEL * 0.5
-	var half_h := float(CardScript.SIZE.y) * BOARD_PIXEL * 0.5
-	var a := _camera.unproject_position(centre - right * half_w + Vector3.UP * half_h)
-	var c := _camera.unproject_position(centre + right * half_w - Vector3.UP * half_h)
-	return Rect2(Vector2(minf(a.x, c.x), minf(a.y, c.y)), (c - a).abs())
+func _screen_box(centre: Vector3) -> Rect2:
+	var size := _board_screen_size()
+	return Rect2(_camera.unproject_position(centre) - size * 0.5, size)
 
 
-func _first_free(spots: Array[Vector3], right: Vector3, taken: Array[Rect2]) -> int:
+func _first_free(spots: Array[Vector3], taken: Array[Rect2]) -> int:
 	for k in spots.size():
-		if _free(_screen_box(spots[k], right), taken):
+		if _free(_screen_box(spots[k]), taken):
 			return k
 	return -1
 
@@ -335,8 +362,8 @@ func _make_board(f: Dictionary, sprite: Texture2D) -> Dictionary:
 	board.name = "Board_%d" % int(f["id"])
 	board.add_child(viewport)
 	board.texture = viewport.get_texture()
-	board.pixel_size = BOARD_PIXEL
-	board.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	board.pixel_size = 0.02
+	board.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	board.shaded = false
 	# Information draws over the fighters, as the side cards did.
 	board.no_depth_test = true

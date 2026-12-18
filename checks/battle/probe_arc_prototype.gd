@@ -20,6 +20,8 @@
 ##    down; hovering a fighter, selecting it as the target or hitting it raises
 ##    its board, and the board falls again once that ends. Every living fighter
 ##    has a feet HP bar on screen that is never under an open menu.
+## 7. ORBIT. The camera's entrance starts at its full yaw and swings past rest;
+##    its idle sway stays in its band; no fighter ever leaves the screen.
 
 extends SceneTree
 
@@ -199,8 +201,38 @@ func _check_scene() -> void:
 		_require(absf(home.x) < half and absf(home.z) < half, "a fighter stands off the board")
 	await _check_hud(scene)
 	await _check_boards(scene)
+	_check_orbit(scene)
 	scene.queue_free()
 	await process_frame
+
+
+## The orbit's entrance starts at its full yaw and swings past rest once; its idle stays
+## inside its band; and at every pose over five minutes all eight fighters stay on screen.
+func _check_orbit(scene: Node) -> void:
+	var start: Vector2 = scene.orbit_pose(0.0)
+	_require(is_equal_approx(start.x, PrototypeScript.ORBIT_ENTRANCE_YAW), "the orbit does not start at its entrance yaw")
+	var dipped := false
+	for i in 40:
+		if scene.orbit_pose(i * 0.1).x < 0.0:
+			dipped = true
+	_require(dipped, "the orbit entrance never swings past rest")
+	var view := Rect2(Vector2.ZERO, Vector2(root.size))
+	var camera: Camera3D = scene._camera
+	var saved := camera.global_transform
+	var worst := ""
+	for i in 600:
+		var pose: Vector2 = scene.orbit_pose(i * 0.5)
+		if i * 0.5 > 10.0:
+			_require(absf(pose.x) <= PrototypeScript.ORBIT_IDLE_YAW * 0.75, "the orbit idle leaves its band: %.1f" % pose.x)
+		scene._place_camera(pose)
+		for id in scene._units:
+			var root3d := scene._units[id]["root"] as Node3D
+			var feet := camera.unproject_position(root3d.global_position)
+			var head := camera.unproject_position(root3d.global_position + Vector3(0.0, float(scene._units[id]["height"]), 0.0))
+			if not (view.has_point(feet) and view.has_point(head)) and worst == "":
+				worst = "fighter %d leaves the screen at yaw %.1f" % [int(id), pose.x]
+	camera.global_transform = saved
+	_require(worst == "", worst)
 
 
 func _check_boards(scene: Node) -> void:

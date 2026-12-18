@@ -108,6 +108,21 @@ const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 const CAMERA_POSITION := Vector3(0.0, 7.6, 13.0)
 const CAMERA_TARGET := Vector3(0.0, -0.9, -0.2)
 const CAMERA_FOV := 25.0
+## The camera orbits CAMERA_TARGET, Colosseum-style, on two layers multiplied onto its yaw
+## and height (docs/VFX_DESIGN.md, "Living motion"):
+##   - an entrance per battle: a damped spring from ORBIT_ENTRANCE_YAW down to rest, which
+##     swings past rest once before settling;
+##   - an idle sway that never resolves: noise at two unrelated rates, its amplitude ramping
+##     up on the same decay that kills the entrance.
+## O switches it off (the camera then holds the rest pose).
+const ORBIT_ENTRANCE_YAW := 38.0
+const ORBIT_ENTRANCE_PERIOD := 5.2
+const ORBIT_ENTRANCE_DECAY := 0.75
+const ORBIT_IDLE_YAW := 24.0
+const ORBIT_IDLE_RISE := 0.45
+const ORBIT_RATE_SLOW := 0.037
+const ORBIT_RATE_FAST := 0.093
+const ORBIT_NOISE_SEED := 7
 
 ## The player's command menu, in reading order across two columns, as the
 ## user listed it. Spell opens the spell window (`"spells": true`); Item, A, B
@@ -160,6 +175,9 @@ const PHASE_OVER := "over"
 var rules = RulesScript.new()
 var number_style := HopNumberScript.STYLE_WAVE
 var auto_team_a := false
+var orbit_enabled := true
+var _orbit_t := 0.0
+var _orbit_noise: FastNoiseLite
 
 var _camera: Camera3D
 var _world: Node3D
@@ -201,7 +219,10 @@ func _ready() -> void:
 	start_battle()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _camera != null:
+		_orbit_t += delta
+		_place_camera(orbit_pose(_orbit_t) if orbit_enabled else Vector2.ZERO)
 	if _boards != null and _menu != null:
 		_boards.set_keep_out(_board_keep_out())
 		var art := 1.0 / float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
@@ -222,6 +243,26 @@ func _process(_delta: float) -> void:
 		var anchor := head_screen_position(_targets[_target_index])
 		_target_marker.position = (anchor - Vector2(_target_marker.size.x * 0.5,
 			_target_marker.size.y)).round()
+
+
+## The orbit at clock `t` seconds into the battle: x is the yaw in degrees around
+## CAMERA_TARGET, y the camera's rise in world units.
+func orbit_pose(t: float) -> Vector2:
+	var fade := exp(-ORBIT_ENTRANCE_DECAY * t)
+	var entrance := ORBIT_ENTRANCE_YAW * fade * cos(TAU / ORBIT_ENTRANCE_PERIOD * t)
+	var idle_ramp := 1.0 - fade
+	var slow := _orbit_noise.get_noise_1d(t * ORBIT_RATE_SLOW)
+	var fast := _orbit_noise.get_noise_1d(1000.0 + t * ORBIT_RATE_FAST)
+	var sway := (slow * 1.35 + fast * 0.65) * 0.5
+	var rise_noise := _orbit_noise.get_noise_1d(5000.0 + t * ORBIT_RATE_SLOW)
+	return Vector2(entrance + ORBIT_IDLE_YAW * idle_ramp * sway,
+		ORBIT_IDLE_RISE * idle_ramp * rise_noise)
+
+
+func _place_camera(pose: Vector2) -> void:
+	var offset := (CAMERA_POSITION - CAMERA_TARGET).rotated(Vector3.UP, deg_to_rad(pose.x))
+	offset.y += pose.y
+	_camera.look_at_from_position(CAMERA_TARGET + offset, CAMERA_TARGET, Vector3.UP)
 
 
 # --- Arena -------------------------------------------------------------------
@@ -280,7 +321,11 @@ func _build_world() -> void:
 	_camera.name = "Camera"
 	_camera.fov = CAMERA_FOV
 	_world.add_child(_camera)
-	_camera.look_at_from_position(CAMERA_POSITION, CAMERA_TARGET, Vector3.UP)
+	_orbit_noise = FastNoiseLite.new()
+	_orbit_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_orbit_noise.seed = ORBIT_NOISE_SEED
+	_orbit_noise.frequency = 1.0
+	_place_camera(Vector2.ZERO)
 	_camera.current = true
 	_boards = WorldBoardsScript.new()
 	_boards.name = "Boards"
@@ -578,8 +623,8 @@ func _resume_commands() -> void:
 func _update_help() -> void:
 	var style_name := "Shipping arc" if number_style == STYLE_SHIPPING_ARC \
 		else HopNumberScript.style_name(number_style)
-	_help.text = "Number style %d: %s   (1-5 switch)\nH test hits   M test misses   A auto (%s)   R new battle   Tab show cards" % [
-		number_style + 1, style_name, "on" if auto_team_a else "off"]
+	_help.text = "Number style %d: %s   (1-5 switch)\nH test hits   M test misses   A auto (%s)   R new battle   Tab show cards   O orbit (%s)" % [
+		number_style + 1, style_name, "on" if auto_team_a else "off", "on" if orbit_enabled else "off"]
 
 
 # --- Turn loop ---------------------------------------------------------------
@@ -588,6 +633,7 @@ func start_battle() -> void:
 	_battle_generation += 1
 	rules.setup(ROSTER, _seed)
 	_seed += 1
+	_orbit_t = 0.0
 	_build_units()
 	var sprites := {}
 	for id in _units:
@@ -882,6 +928,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					var choice: Dictionary = rules.choose_ai(rules.current_id)
 					_perform(rules.current_id, str(choice["action"]), int(choice["target"]),
 						_battle_generation)
+				get_viewport().set_input_as_handled()
+				return
+			KEY_O:
+				orbit_enabled = not orbit_enabled
+				_update_help()
 				get_viewport().set_input_as_handled()
 				return
 			KEY_R:
