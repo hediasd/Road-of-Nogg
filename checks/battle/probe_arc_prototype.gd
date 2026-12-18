@@ -18,7 +18,8 @@
 ## 6. WORLD BOARDS. Each fighter's board stays on screen and clear of the
 ##    prompt and the open menu, and shows only while it matters: the actor's board is up and the rest are
 ##    down; hovering a fighter, selecting it as the target or hitting it raises
-##    its board, and the board falls again once that ends.
+##    its board, and the board falls again once that ends. Every living fighter
+##    has a feet HP bar on screen that is never under an open menu.
 
 extends SceneTree
 
@@ -230,6 +231,21 @@ func _check_boards(scene: Node) -> void:
 	await create_timer(settle).timeout
 	var other: int = scene.rules.living(RulesScript.TEAM_B)[0]
 	_require(not boards.is_shown(other), "an idle foe's board shows")
+	# Feet bars: every living fighter has one on screen, never under an open menu.
+	scene._process(0.0)
+	var bars = scene._feet_bars
+	var drawn := 0
+	for u: Dictionary in scene._feet_bar_units():
+		var bar: Rect2i = bars.placed_rect(u["feet"], int(u["hp"]))
+		if bar.size == Vector2i.ZERO:
+			continue
+		drawn += 1
+		_require(Rect2i(Vector2i.ZERO, Vector2i(bars.size)).encloses(bar), "fighter %d's feet bar leaves the screen" % int(u["id"]))
+		for menu in [scene._menu, scene._sub_menu]:
+			if menu.visible:
+				_require(not menu.window_rect().intersects(bar), "fighter %d's feet bar is under a menu" % int(u["id"]))
+	_require(drawn >= scene.rules.living(RulesScript.TEAM_A).size() + scene.rules.living(RulesScript.TEAM_B).size() - 1,
+		"only %d feet bars are drawn" % drawn)
 	# Hover raises it, leaving drops it.
 	var box: Rect2 = boards.unit_screen_box(other)
 	boards.set_pointer(box.get_center())

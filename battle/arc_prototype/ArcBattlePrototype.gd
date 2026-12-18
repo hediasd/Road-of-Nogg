@@ -42,6 +42,7 @@ const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const SpellWindowScript = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
 const WorldBoardsScript = preload("res://battle/arc_prototype/world/ArcWorldBoards.gd")
+const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
 ## The fighter cards stand in the world as boards; the side-card HUD is kept, hidden, so it
 ## can come back by flipping this.
 const SHOW_SIDE_CARDS := false
@@ -168,6 +169,7 @@ var _theme: Theme
 var _hud_host: SubViewportContainer
 var _cards
 var _boards
+var _feet_bars
 var _menu
 ## The spell window, opened in the main menu's place.
 var _sub_menu
@@ -202,6 +204,17 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _boards != null and _menu != null:
 		_boards.set_keep_out(_board_keep_out())
+		var art := 1.0 / float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
+		var menus: Array[Rect2i] = []
+		for menu in [_menu, _sub_menu]:
+			if menu.visible:
+				menus.append(menu.window_rect())
+		var boards: Array[Rect2i] = []
+		for id in _units:
+			if _boards.is_shown(int(id)):
+				var box: Rect2 = _boards.board_screen_box(int(id))
+				boards.append(Rect2i(Rect2(box.position * art, box.size * art)))
+		_feet_bars.set_units(_feet_bar_units(), menus, boards)
 	if _target_marker == null:
 		return
 	_target_marker.visible = _phase == PHASE_TARGET and not _targets.is_empty()
@@ -418,6 +431,8 @@ func _build_ui() -> void:
 	_cards = CardsScript.new()
 	_cards.name = "Cards"
 	_cards.visible = SHOW_SIDE_CARDS
+	_feet_bars = FeetBarsScript.new()
+	_feet_bars.name = "FeetBars"
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.visible = false
@@ -432,7 +447,7 @@ func _build_ui() -> void:
 	_sub_menu.visible = false
 	_prompt = PromptScript.new()
 	_prompt.name = "Prompt"
-	for part: Control in [_cards, _menu, _sub_menu, _prompt]:
+	for part: Control in [_feet_bars, _cards, _menu, _sub_menu, _prompt]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
@@ -465,6 +480,20 @@ func _layout_ui() -> void:
 	# Dev key help: bottom-left, under team A's cards.
 	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
 		view.y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
+
+
+## Every fighter's feet point in HUD art pixels and the HP its board shows, for the feet bars.
+func _feet_bar_units() -> Array:
+	var out := []
+	if rules == null or _camera == null:
+		return out
+	var scale := float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
+	for id in _units:
+		var f: Dictionary = rules.fighter(int(id))
+		out.append({"id": int(id), "team": int(f["team"]), "hp": _boards.shown_hp(int(id)),
+			"max_hp": int(f["max_hp"]),
+			"feet": _camera.unproject_position((_units[id]["root"] as Node3D).global_position) / scale})
+	return out
 
 
 ## Screen boxes the world boards must leave clear: the prompt band and any open menu with
