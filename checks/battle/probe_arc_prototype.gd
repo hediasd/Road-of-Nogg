@@ -15,6 +15,10 @@
 ## 4. SPRITES. Every roster sprite fits a SPRITE_BOX square.
 ## 5. SCENE. The scene instantiates headless, places all eight fighters on
 ##    their two arcs on the board, and survives a few frames of its turn loop.
+## 6. WORLD BOARDS. Each fighter's board stays on screen and clear of the
+##    prompt and the open menu, and shows only while it matters: the actor's board is up and the rest are
+##    down; hovering a fighter, selecting it as the target or hitting it raises
+##    its board, and the board falls again once that ends.
 
 extends SceneTree
 
@@ -23,6 +27,7 @@ const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const PrototypeScript = preload("res://battle/arc_prototype/ArcBattlePrototype.gd")
 const CardsScript = preload("res://battle/arc_prototype/hud/ArcTeamCards.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
+const BoardsScript = preload("res://battle/arc_prototype/world/ArcWorldBoards.gd")
 const SCENE := "res://scenes/ArcBattlePrototype.tscn"
 
 const MARKER_OK := "ARC_PROTOTYPE_OK"
@@ -192,8 +197,63 @@ func _check_scene() -> void:
 		var half: float = PrototypeScript.BOARD_SIZE * 0.5
 		_require(absf(home.x) < half and absf(home.z) < half, "a fighter stands off the board")
 	await _check_hud(scene)
+	await _check_boards(scene)
 	scene.queue_free()
 	await process_frame
+
+
+func _check_boards(scene: Node) -> void:
+	var boards = scene._boards
+	var settle := BoardsScript.VANISH_TIME + BoardsScript.APPEAR_TIME + 0.1
+	_require(not scene._cards.visible, "the side cards still show while the world boards are on")
+	# Let any news from the HUD checks run out first.
+	boards.set_pointer(Vector2(-1.0, -1.0))
+	boards.set_target(-1)
+	await create_timer(BoardsScript.NEWS_TIME + settle).timeout
+	# The scene's active fighter; earlier checks point rules.current_id elsewhere by hand.
+	var actor: int = boards._active
+	_require(actor >= 0, "no fighter is active")
+	var shown: Array[int] = []
+	for id in scene._units:
+		if boards.is_shown(int(id)):
+			shown.append(int(id))
+	_require(shown.size() == 1 and shown[0] == actor, "only the actor's board should show at rest, shown: %s" % [shown])
+	for id in scene._units:
+		boards.set_target(int(id))
+		await create_timer(settle).timeout
+		# Wherever it lands, a board stays on screen and off the prompt and the open menu.
+		var box: Rect2 = boards.board_screen_box(int(id))
+		_require(Rect2(Vector2.ZERO, Vector2(root.size)).encloses(box), "fighter %d's board leaves the screen" % int(id))
+		for keep: Rect2 in scene._board_keep_out():
+			_require(not keep.intersects(box), "fighter %d's board covers the prompt or a menu" % int(id))
+	boards.set_target(-1)
+	await create_timer(settle).timeout
+	var other: int = scene.rules.living(RulesScript.TEAM_B)[0]
+	_require(not boards.is_shown(other), "an idle foe's board shows")
+	# Hover raises it, leaving drops it.
+	var box: Rect2 = boards.unit_screen_box(other)
+	boards.set_pointer(box.get_center())
+	_require(boards.unit_at(box.get_center()) == other, "the pointer does not find the fighter under it")
+	await create_timer(settle).timeout
+	_require(boards.is_shown(other), "hovering a fighter does not show its board")
+	boards.set_pointer(Vector2(-1.0, -1.0))
+	await create_timer(settle).timeout
+	_require(not boards.is_shown(other), "a board stays up after the pointer leaves")
+	# Target selection raises it.
+	boards.set_target(other)
+	await create_timer(settle).timeout
+	_require(boards.is_shown(other), "the selected target's board does not show")
+	boards.set_target(-1)
+	await create_timer(settle).timeout
+	_require(not boards.is_shown(other), "a board stays up after targeting ends")
+	# A hit raises it for the news, counts down, then lets it fall.
+	var before: int = boards.shown_hp(other)
+	boards.hit(other, 100)
+	await create_timer(BoardsScript.COUNT_TIME + 0.15).timeout
+	_require(boards.is_shown(other), "a hit fighter's board does not show")
+	_require(boards.shown_hp(other) == maxi(0, before - 100), "the board's HP did not count down")
+	await create_timer(BoardsScript.NEWS_TIME + settle).timeout
+	_require(not boards.is_shown(other), "a board stays up after the news of a hit")
 
 
 ## The card tremble shakes, decays and stops, and a card is wide enough for a
