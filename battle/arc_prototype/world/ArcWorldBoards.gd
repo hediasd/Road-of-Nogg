@@ -14,6 +14,8 @@
 ## that side, then the same two on the other side. It takes the first spot whose screen box
 ## stays on screen and clears the keep-out boxes the scene gives (prompt, open menus) and the
 ## boards already placed; the spot sticks while it stays free, so boards do not hop around.
+## The scene also gives soft boxes, the fighters' feet bars: a board prefers a spot that
+## clears them too, and covers a bar only when no spot does.
 ##
 ## The board's face is a card drawn at art resolution in a
 ## SubViewport (ArcBoardCard) and shown on a camera-facing Sprite3D.
@@ -61,11 +63,18 @@ var _target := -1
 var _hovered := -1
 var _pointer := Vector2(-1.0, -1.0)
 var _keep_out: Array[Rect2] = []
+## Boxes a board avoids when it can: the feet bars.
+var _soft: Array[Rect2] = []
 
 
 ## Screen boxes boards must not cover (the prompt, open menus), in screen pixels.
 func set_keep_out(rects: Array[Rect2]) -> void:
 	_keep_out = rects
+
+
+## Screen boxes a board should rather not cover (the feet bars), in screen pixels.
+func set_soft_keep_out(rects: Array[Rect2]) -> void:
+	_soft = rects
 
 
 ## `units` is the scene's id -> {root, sprite, home, height}; `sprites` id -> Texture2D.
@@ -243,8 +252,12 @@ func _place(id: int, b: Dictionary, taken: Array[Rect2]) -> void:
 	board.pixel_size = pixel
 	var spots := _spots(root.global_position, height, right, int(b["team"]), pixel)
 	var spot := int(b.get("spot", -1))
-	if spot < 0 or not _free(_screen_box(spots[spot]), taken):
-		spot = _first_free(spots, taken)
+	var clear := taken + _soft
+	if spot < 0 or not _free(_screen_box(spots[spot]), clear):
+		spot = _first_free(spots, clear)
+		if spot < 0:
+			# No spot clears the feet bars: cover one rather than a board.
+			spot = _first_free(spots, taken)
 		if spot < 0:
 			# Crowded: overlapping another board is allowed, covering the prompt or a menu is not.
 			spot = maxi(0, _first_free(spots, _keep_out))

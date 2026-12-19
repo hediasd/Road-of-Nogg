@@ -247,11 +247,18 @@ func _process(delta: float) -> void:
 		_place_camera(orbit_pose(_orbit_t) if orbit_enabled else Vector2.ZERO)
 	if _boards != null and _menu != null:
 		_boards.set_keep_out(_board_keep_out())
-		var art := 1.0 / float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
+		var hud_scale := float(PixelDrawScript.scale_for(Vector2i(get_viewport().get_visible_rect().size)))
+		var bars: Array[Rect2] = []
+		for u: Dictionary in _feet_bar_units():
+			if int(u["hp"]) > 0:
+				var bar := Rect2(FeetBarsScript.bar_rect(u["feet"]).grow_side(SIDE_LEFT, FeetBarsScript.CAP_W))
+				bars.append(Rect2(bar.position * hud_scale, bar.size * hud_scale))
+		_boards.set_soft_keep_out(bars)
+		var art := 1.0 / hud_scale
 		var menus: Array[Rect2i] = []
 		for menu in [_menu, _sub_menu]:
 			if menu.visible:
-				menus.append(menu.window_rect())
+				menus.append(menu.covered_rect())
 		var boards: Array[Rect2i] = []
 		for id in _units:
 			if _boards.is_shown(int(id)):
@@ -607,7 +614,7 @@ func _board_keep_out() -> Array[Rect2]:
 	var out: Array[Rect2] = [Rect2(0.0, 0.0, view.x, prompt_bottom * scale)]
 	for menu in [_menu, _sub_menu]:
 		if menu.visible:
-			var window := Rect2(menu.window_rect())
+			var window := Rect2(menu.covered_rect())
 			window = window.grow_individual(0.0, PixelDrawScript.FRAME_BORDER * 2 + 13, 0.0, 0.0)
 			out.append(Rect2(window.position * scale, window.size * scale))
 	return out

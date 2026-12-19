@@ -311,7 +311,7 @@ func _check_boards(scene: Node) -> void:
 		_require(Rect2i(Vector2i.ZERO, Vector2i(bars.size)).encloses(bar), "fighter %d's feet bar leaves the screen" % int(u["id"]))
 		for menu in [scene._menu, scene._sub_menu]:
 			if menu.visible:
-				_require(not menu.window_rect().intersects(bar), "fighter %d's feet bar is under a menu" % int(u["id"]))
+				_require(not menu.covered_rect().intersects(bar), "fighter %d's feet bar is under a menu" % int(u["id"]))
 	_require(drawn >= scene.rules.living(RulesScript.TEAM_A).size() + scene.rules.living(RulesScript.TEAM_B).size() - 1,
 		"only %d feet bars are drawn" % drawn)
 	# Hover raises it, leaving drops it.
@@ -452,6 +452,7 @@ func _check_hud(scene: Node) -> void:
 	for i in sets.size():
 		_require(screen.encloses(window._set_tab_rect(i)), "spell tab %d breaks the screen margin" % i)
 	_require(window_rect.size.x >= menu.window_rect().size.x, "the spell window is narrower than the main menu")
+	_check_ledger(scene, window, screen)
 	_require(window.selected_set() == 0, "the spell window does not open on the first set")
 	window.move(1, 0)
 	_require(window.selected_set() == 1, "right does not change the set")
@@ -476,6 +477,44 @@ func _check_hud(scene: Node) -> void:
 	_require(not scene._sub_open and not window.visible and menu.visible,
 		"Esc does not restore the main menu")
 	menu.close()
+
+
+## The ledger beside the list: on screen, joined to the list's right border, one
+## window height on every tab, and every row of every fighter's kit fits its
+## lines (a description may be cut with "...", which is printed, not failed).
+func _check_ledger(scene: Node, window, screen: Rect2i) -> void:
+	var list: Rect2i = window.window_rect()
+	var ledger: Rect2i = window.ledger_rect()
+	_require(screen.encloses(ledger), "the ledger breaks the screen margin")
+	_require(ledger.position.x == list.end.x - MenuScript.FRAME_BORDER and ledger.position.y == list.position.y
+		and ledger.size.y == list.size.y, "the ledger is not joined to the list: %s beside %s" % [ledger, list])
+	_require(ledger.size.x >= window.LEDGER_MIN_W, "the ledger is %d wide" % ledger.size.x)
+	var start: int = window.selected_set()
+	var heights := {}
+	for k in 6:
+		window.move_set(k - window.selected_set())
+		heights[window.window_rect().size.y] = true
+	window.move_set(start - window.selected_set())
+	_require(heights.size() == 1, "the window changes height across tabs: %s" % [heights.keys()])
+	var inner: int = ledger.size.x - (MenuScript.FRAME_BORDER + window.LEDGER_PAD) * 2
+	var cut: Array[String] = []
+	for id in scene.rules.fighters.size():
+		var kit: Array = [scene.rules.basic_set(id)]
+		kit.append_array(scene.rules.spell_sets(id))
+		for set: Dictionary in kit:
+			for row: Dictionary in set["spells"]:
+				var level := int(row["level"])
+				var head: int = 11 + window.name_width(str(row["name"])) + window.LEDGER_LEVEL_GAP \
+					+ (window.name_width(window.LEVEL_WORDS[level]) if level > 0 else 0)
+				_require(head <= inner, "%s's name line overflows the ledger (%d > %d)" % [row["name"], head, inner])
+				var reach: int = 10 + window.name_width(window.ledger_reach(row))
+				_require(reach <= inner, "%s's reach line overflows the ledger (%d > %d)" % [row["name"], reach, inner])
+				var text: Dictionary = window.ledger_text(row)
+				for line: String in text["lines"]:
+					_require(window.name_width(line) <= inner, "%s's description overflows: %s" % [row["name"], line])
+				if bool(text["cut"]):
+					cut.append(str(row["name"]))
+	print("ARC_PROTOTYPE ledger: descriptions cut to %d lines: %s" % [window.LEDGER_DESC_LINES, cut])
 
 
 func _require(condition: bool, message: String) -> void:

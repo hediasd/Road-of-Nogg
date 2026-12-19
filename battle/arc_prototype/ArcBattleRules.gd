@@ -247,7 +247,8 @@ func enemy_team(team: int) -> int:
 ## the first element of its first spell), `code` its catalog code and `charge`
 ## that bar's charge, 0-3. Each spell is
 ## `{"name": String, "elements": Array[String], "level": int, "cooldown": int,
-## "castable": bool, "target": String, "status": String, "negative": bool, "rest": int}`: `level` is the catalog
+## "castable": bool, "target": String, "status": String, "negative": bool, "rest": int}`
+## plus the detail the window's ledger reads (see `_ledger_fields`): `level` is the catalog
 ## SEQUENCE_LEVEL (0 = no Level), `cooldown` the caster's turns left before it
 ## is ready, `castable` whether `act` would accept it now, and `target` one of
 ## the TARGET_* kinds. `status` is the status the spell inflicts, else its first
@@ -309,6 +310,16 @@ func _basic_entry(id: int, basic: Dictionary) -> Dictionary:
 		"status": "",
 		"negative": false,
 		"rest": int(basic["rest"]),
+		# The elementless actions have no catalog text yet: the user writes it.
+		"desc": "",
+		"power": int(basic["damage"]),
+		"power_lines": 1,
+		"power_flat": false,
+		"heals": false,
+		"bar": "",
+		"charge_before": 0,
+		"charge_after": 0,
+		"matchups": [],
 	}
 
 
@@ -589,7 +600,7 @@ func _find_spell(id: int, spell_name: String):
 
 func _spell_entry(id: int, spell) -> Dictionary:
 	var monster = _monsters[id]
-	return {
+	var entry := {
 		"name": spell.name,
 		"elements": spell.getElements(),
 		"level": spell.sequence_level,
@@ -599,6 +610,72 @@ func _spell_entry(id: int, spell) -> Dictionary:
 		"status": _status_of(spell),
 		"negative": _status_negative(spell),
 		"rest": int(spell.cooldown),
+	}
+	entry.merge(_ledger_fields(id, spell, str(entry["target"])))
+	return entry
+
+
+## What the action window's ledger shows beside the row, read from the catalog
+## and the caster's state; the window does not read the rules.
+## - `desc`: the catalog DESC, "" when it has none.
+## - `power`: the largest damage line's damage, added to ATK, or a heal's
+##   HEAL_AMOUNT when it has one (`power_flat`: not added to ATK); -1 when the
+##   spell neither hits nor heals. `power_lines` counts the damage lines;
+##   `heals` says it heals.
+## - `bar`: the Resonance bar the spell climbs or spends, "" for unlevelled
+##   spells; `charge_before` and `charge_after` are that bar before and after
+##   a cast now (a Level IV empties it; an out-of-order Level leaves it).
+## - `matchups`: for a damaging spell aimed at foes, `{"label", "mult"}` for each
+##   living foe whose race takes its first damage line's element at other than
+##   x1, in roster order.
+func _ledger_fields(id: int, spell, target: String) -> Dictionary:
+	var monster = _monsters[id]
+	var reference: Dictionary = SpellReferencesScript.getReference(spell.name)
+	var power := -1
+	var lines := 0
+	for line in spell.damage_lines:
+		var damage := int(line.get("damage", 0))
+		if damage > 0:
+			power = maxi(power, damage)
+			lines += 1
+	var flat := false
+	if spell.heals:
+		flat = int(spell.heal_amount) > 0
+		power = int(spell.heal_amount) if flat else maxi(power, 0)
+	var bar := ""
+	var before := 0
+	var after := 0
+	if spell.sequence_level >= 1 and spell.sequence_level <= 4:
+		var bars: Array[String] = spell.getResonanceElements()
+		if not bars.is_empty():
+			bar = bars[0]
+			before = monster.get_resonance(bar)
+			after = before
+			if spell.sequence_level == 4:
+				after = 0
+			elif spell.sequence_level == before + 1:
+				after = mini(3, before + 1)
+	var matchups: Array = []
+	if not spell.heals and _has_damage(spell) and (target == TARGET_FOE or target == TARGET_FOES):
+		var element := "none"
+		for line in spell.damage_lines:
+			if int(line.get("damage", 0)) > 0:
+				element = str(line.get("element", "none"))
+				break
+		for foe in living(enemy_team(int(fighters[id]["team"]))):
+			var mult := RaceReferencesScript.getDamageMultiplier(str(fighters[foe]["race"]), element)
+			if not is_equal_approx(mult, 1.0):
+				matchups.append({"label": str(fighters[foe]["label"]), "mult": mult})
+	return {
+		"desc": str(reference.get("DESC", "")) if reference.get("DESC") != null else "",
+		"power": power,
+		"power_lines": maxi(1, lines),
+		"power_flat": flat,
+		"heals": bool(spell.heals),
+		"bar": bar,
+		"charge_before": before,
+		"charge_after": after,
+		"matchups": matchups,
 	}
 
 

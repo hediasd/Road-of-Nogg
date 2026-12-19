@@ -133,6 +133,19 @@ func _check_build() -> void:
 		and not rules.needs_target("Gather") and not rules.needs_target("Stroll"),
 		"needs_target disagrees with the target kinds")
 	_require(rules.targets_for("Flourish", WALKER) == [WALKER], "Flourish should aim at Walker's side")
+	# Ledger fields: power, bar change at charge 0, matchups, the catalog text.
+	var wood: Array = sets[1]["spells"]
+	_require(int(wood[0]["charge_before"]) == 0 and int(wood[0]["charge_after"]) == 1
+		and str(wood[0]["bar"]) == "wood", "Gather at charge 0 should climb wood 0 -> 1: %s" % [wood[0]])
+	_require(int(wood[1]["charge_after"]) == 0 and int(wood[1]["power"]) == 4 and not bool(wood[1]["heals"]),
+		"Thornlash at charge 0 should not climb and hit ATK+4: %s" % [wood[1]])
+	_require(str(wood[1]["desc"]) != "", "Thornlash lost its catalog description")
+	var resists: Array = []
+	for m: Dictionary in wood[1]["matchups"]:
+		resists.append("%s x%s" % [m["label"], m["mult"]])
+	_require(resists == ["WEAK x1.2", "RESIST x0.8"], "Thornlash matchups are %s" % [resists])
+	_require(int(sets[0]["spells"][1]["power"]) == 4 and bool(sets[0]["spells"][1]["power_flat"])
+		and str(sets[0]["spells"][1]["bar"]) == "", "Flourish should heal a flat 4 with no bar: %s" % [sets[0]["spells"][1]])
 	# The view is a copy.
 	sets[1]["charge"] = 3
 	_require(_wood(rules) == 0, "editing the spell view changed the rules")

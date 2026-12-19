@@ -17,11 +17,24 @@
 ## Cooldown: grey is the turns a spell rests after it is cast; amber is the
 ## turns left while it rests.
 ##
+## The ledger: a pane joined to the list's right edge (the two share one
+## border) says what the row does not. Its top line is the element cube, the
+## name and the Level; then the catalog description, up to LEDGER_DESC_LINES
+## lines (cut with "..." past that; "TBC" when there is none yet); then who it
+## reaches and its power; then the bar it climbs, as its cubes before and
+## after a cast with the newly lit one ringed ("No climb" when a cast now
+## would leave it), and the foes whose race resists
+## (blue, down) or is weak to (orange, up) its element. The list and ledger
+## sit centred together; the window keeps one height across every tab, tall
+## enough for the ledger, so switching tabs never moves it. A new row's
+## ledger text fades in over LEDGER_FADE seconds.
+##
 ## It draws from plain data (see `open_sets`) and does not read the rules.
 
 extends "res://battle/arc_prototype/hud/ArcActionMenu.gd"
 
 const ICONS := preload("res://assets/ui/arc_spell_icons.png")
+const ElementCode = preload("res://content/ElementReferences.gd")
 ## The sheet's grid (see its generator): tile (col, row) starts at col*ICON_CELL.
 const ICON_CELL := 10
 const TARGET_TILES := {"foe": 0, "foes": 1, "ally": 2, "allies": 3, "self": 4}
@@ -64,8 +77,28 @@ const CHIP := 9
 const SOFT := Color8(176, 184, 186)
 const RESTING := Color8(240, 200, 90)
 
+## Ledger: width range, padding, description lines, and the fade on a new row.
+const LEDGER_MIN_W := 150
+const LEDGER_MAX_W := 220
+const LEDGER_PAD := 5
+## Least space between the name and its right-aligned Level.
+const LEDGER_LEVEL_GAP := 3
+const LEDGER_DESC_LINES := 3
+const LEDGER_LINE := 12
+const LEDGER_HEAD := 14
+const LEDGER_FADE := 0.12
+const WEAK := Color8(255, 170, 70)
+const RESIST := Color8(120, 170, 230)
+const RING := Color8(255, 255, 255)
+const TARGET_WORDS := {"foe": "One foe", "foes": "All foes", "ally": "One ally",
+	"allies": "All allies", "self": "Self"}
+const LEVEL_WORDS := ["", "Lv I", "Lv II", "Lv III", "Lv IV"]
+
 var _sets: Array = []
 var _set := 0
+## Seconds since the ledger's row last changed.
+var _ledger_t := LEDGER_FADE
+var _ledger_key := ""
 
 
 ## `sets`: one Dictionary per tab with "element", "code", "charge" (0-3) and
@@ -160,6 +193,39 @@ func _column_width() -> int:
 	return maxi(need, (min_width - fixed) / columns)
 
 
+## The list's own size: columns as the base menu, height for the longest set
+## and never less than the ledger needs.
+func _list_size() -> Vector2i:
+	var w := (FRAME_BORDER + pad) * 2 + columns * _column_width() + column_gap * (columns - 1)
+	var most := labels.size()
+	for set: Dictionary in _sets:
+		most = maxi(most, (set.get("spells", []) as Array).size())
+	var h := (FRAME_BORDER + pad) * 2 + maxi(1, most) * pitch - ROW_GAP
+	var ledger_h := FRAME_BORDER * 2 + 3 + LEDGER_HEAD + LEDGER_DESC_LINES * LEDGER_LINE + 2 + 13 + 13 + 2
+	return Vector2i(w, maxi(h, ledger_h))
+
+
+func _ledger_width(list_w: int) -> int:
+	var room := int(size.x) - SCREEN_MARGIN * 2 - list_w + FRAME_BORDER
+	return clampi(room, LEDGER_MIN_W, LEDGER_MAX_W)
+
+
+func window_rect() -> Rect2i:
+	var list := _list_size()
+	var pair := list.x + _ledger_width(list.x) - FRAME_BORDER
+	return Rect2i((int(size.x) - pair) / 2, int(size.y) - SCREEN_MARGIN - list.y, list.x, list.y)
+
+
+## The ledger pane: from the list's right border (shared) to its own.
+func ledger_rect() -> Rect2i:
+	var list := window_rect()
+	return Rect2i(list.end.x - FRAME_BORDER, list.position.y, _ledger_width(list.size.x), list.size.y)
+
+
+func covered_rect() -> Rect2i:
+	return window_rect().merge(ledger_rect())
+
+
 func _has_stats(spell: Dictionary) -> bool:
 	return str(spell.get("status", "")) != "" or int(spell.get("rest", 0)) > 0 \
 		or int(spell.get("cooldown", 0)) > 0
@@ -206,6 +272,157 @@ func _draw() -> void:
 	var spells := _spells()
 	for i in labels.size():
 		_draw_row(_cell_rect(i), spells[i], charge, not is_disabled(i) and (_active or i == _index))
+	var spell := selected_spell()
+	if not spell.is_empty():
+		_draw_ledger(spell, tint)
+
+
+func _process(delta: float) -> void:
+	var key := "%d/%d" % [_set, _index]
+	if key != _ledger_key:
+		_ledger_key = key
+		_ledger_t = 0.0
+	if _ledger_t < LEDGER_FADE:
+		_ledger_t += delta
+		queue_redraw()
+
+
+## The ledger's text for `spell`: its description lines (cut to fit) and
+## whether it was cut. The probe reads it to check every row fits.
+func ledger_text(spell: Dictionary) -> Dictionary:
+	var inner := ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2
+	var desc := str(spell.get("desc", ""))
+	var lines: Array[String] = []
+	var line := ""
+	for word in desc.split(" ", false):
+		var next := word if line == "" else line + " " + word
+		if name_width(next) > inner and line != "":
+			lines.append(line)
+			line = word
+		else:
+			line = next
+	if line != "":
+		lines.append(line)
+	var cut := lines.size() > LEDGER_DESC_LINES
+	if cut:
+		lines.resize(LEDGER_DESC_LINES)
+		var last := lines[-1]
+		while last != "" and name_width(last + "...") > inner:
+			last = last.substr(0, last.length() - 1)
+		lines[-1] = last.strip_edges() + "..."
+	return {"lines": lines, "cut": cut}
+
+
+## The target-and-power line's text.
+func ledger_reach(spell: Dictionary) -> String:
+	var reach := str(TARGET_WORDS.get(str(spell.get("target", "")), ""))
+	var power := int(spell.get("power", -1))
+	if power < 0:
+		return reach
+	var word := "Heals" if bool(spell.get("heals", false)) else "Power"
+	var amount := str(power) if bool(spell.get("power_flat", false)) \
+		else ("ATK+%d" % power if power > 0 else "ATK")
+	if int(spell.get("power_lines", 1)) > 1:
+		amount += " x%d" % int(spell["power_lines"])
+	return "%s   %s %s" % [reach, word, amount]
+
+
+func _draw_ledger(spell: Dictionary, tint: Color) -> void:
+	var rect := ledger_rect()
+	frame(rect, tint)
+	var fade := clampf(_ledger_t / LEDGER_FADE, 0.0, 1.0)
+	var ink := Color(INK, fade)
+	var soft := Color(SOFT, fade)
+	var shade := Color(SHADOW, fade)
+	var x := rect.position.x + FRAME_BORDER + LEDGER_PAD
+	var right := rect.end.x - FRAME_BORDER - LEDGER_PAD
+	var y := rect.position.y + FRAME_BORDER + 3
+	var elements: Array = spell.get("elements", [])
+	var element := str(elements[0]) if not elements.is_empty() else "none"
+	_draw_cube(Vector2i(x, y + 3), element, true)
+	text(Vector2i(x + 11, y), str(spell["name"]), ink, shade, HERALD, HERALD_SIZE)
+	var level := int(spell.get("level", 0))
+	if level > 0:
+		var lv: String = LEVEL_WORDS[clampi(level, 0, 4)]
+		text(Vector2i(right - name_width(lv), y), lv, soft, shade, HERALD, HERALD_SIZE)
+	y += LEDGER_HEAD
+	var desc := ledger_text(spell)
+	if (desc["lines"] as Array).is_empty():
+		text(Vector2i(x, y), "TBC", Color(DIM, fade), shade, HERALD, HERALD_SIZE)
+	for line: String in desc["lines"]:
+		text(Vector2i(x, y), line, soft, shade, HERALD, HERALD_SIZE)
+		y += LEDGER_LINE
+	# The two bottom lines sit on the frame's floor, whatever the text above.
+	y = rect.end.y - FRAME_BORDER - 2 - 13 - 13
+	var target := str(spell.get("target", ""))
+	if TARGET_TILES.has(target):
+		_tile(Vector2i(x, y + 4), TARGET_TILES[target], ROW_TARGET, 7, soft)
+	text(Vector2i(x + 10, y), ledger_reach(spell), soft, shade, HERALD, HERALD_SIZE)
+	y += 13
+	var mx := right
+	var bar_end := x
+	var bar := str(spell.get("bar", ""))
+	if bar != "":
+		bar_end = _draw_bar_change(Vector2i(x, y), bar, int(spell["charge_before"]), int(spell["charge_after"]), soft)
+	var matchups: Array = spell.get("matchups", [])
+	for i in range(matchups.size() - 1, -1, -1):
+		var m: Dictionary = matchups[i]
+		var label := str(m["label"])
+		var need := name_width(label) + 8
+		if mx - need < bar_end + 6:
+			break
+		mx -= name_width(label)
+		text(Vector2i(mx, y), label, soft, shade, HERALD, HERALD_SIZE)
+		mx -= 8
+		var weak := float(m["mult"]) > 1.0
+		_arrow(Vector2i(mx, y + 6), weak, Color(WEAK if weak else RESIST, fade))
+		mx -= 6
+
+
+## "WO [cubes before] > [cubes after]", the newly lit cube ringed; when a cast
+## now would leave the bar as it is (a Level out of order), "WO [cubes] No
+## climb". Returns the x where it ends.
+func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color: Color) -> int:
+	var x := at.x
+	var code := ElementCode.code(bar)
+	text(Vector2i(x, at.y), code, color, Color(SHADOW, color.a))
+	x += text_width(code) + 5
+	for c in 3:
+		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3), bar, c < before)
+	x += 3 * TAB_CUBE_STEP + 3
+	if after == before:
+		x += 2
+		text(Vector2i(x, at.y), "No climb", Color(DIM, color.a), Color(SHADOW, color.a), HERALD, HERALD_SIZE)
+		return x + name_width("No climb")
+	for k in 3:
+		fill(Rect2i(x + k, at.y + 4 + k, 1, 7 - 2 * k), color)
+	x += 7
+	for c in 3:
+		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3), bar, c < after)
+		if c < after and c >= before:
+			_ring(Rect2i(x + c * TAB_CUBE_STEP - 1, at.y + 2, CUBE_SIZE + 2, CUBE_SIZE + 2), Color(RING, color.a))
+	return x + 3 * TAB_CUBE_STEP
+
+
+func _ring(r: Rect2i, color: Color) -> void:
+	fill(Rect2i(r.position.x, r.position.y, r.size.x, 1), color)
+	fill(Rect2i(r.position.x, r.end.y - 1, r.size.x, 1), color)
+	fill(Rect2i(r.position.x, r.position.y + 1, 1, r.size.y - 2), color)
+	fill(Rect2i(r.end.x - 1, r.position.y + 1, 1, r.size.y - 2), color)
+
+
+## A 5 x 3 triangle with a dark outline, pointing up (weak) or down (resists).
+func _arrow(at: Vector2i, up: bool, color: Color) -> void:
+	var rows := ["00100", "01110", "11111"] if up else ["11111", "01110", "00100"]
+	for pass_ in 2:
+		for y in 3:
+			for x in 5:
+				if rows[y][x] != "1":
+					continue
+				if pass_ == 0:
+					fill(Rect2i(at.x + x - 1, at.y + y - 1, 3, 3), Color(SHADOW, color.a))
+				else:
+					fill(Rect2i(at.x + x, at.y + y, 1, 1), color)
 
 
 func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> void:

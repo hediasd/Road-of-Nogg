@@ -135,6 +135,11 @@ func window_rect() -> Rect2i:
 	return Rect2i((int(size.x) - w) / 2, int(size.y) - SCREEN_MARGIN - h, w, h)
 
 
+## Everything the window covers below its tabs; a window with extra panes widens it.
+func covered_rect() -> Rect2i:
+	return window_rect()
+
+
 ## The title tab's rect: a small window sitting over the top edge.
 func tab_rect() -> Rect2i:
 	if title == "":
