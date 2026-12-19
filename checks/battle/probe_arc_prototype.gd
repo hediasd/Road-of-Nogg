@@ -427,13 +427,20 @@ func _check_hud(scene: Node) -> void:
 	# player's turn is waiting, so borrowing it for the window is harmless.
 	scene.rules.current_id = 0
 	var actor := 0
-	var sets: Array = scene.rules.spell_sets(actor)
+	# The window's tabs: the elementless actions first, then the spell sets.
+	var sets: Array = [scene.rules.basic_set(actor)]
+	sets.append_array(scene.rules.spell_sets(actor))
+	var basic_names: Array = []
+	for row: Dictionary in sets[0]["spells"]:
+		basic_names.append(row["name"])
+	_require(basic_names == ["Punch", "Slash", "Press"] and str(sets[0]["element"]) == "none",
+		"the first tab is not the elementless Punch, Slash, Press: %s" % [basic_names])
 	scene._choose_command(spell)
 	var window = scene._sub_menu
-	_require(scene._sub_open and window.visible, "the spell entry does not open the spell window")
-	_require(window.title == "Spell", "the spell window is not titled Spell")
+	_require(scene._sub_open and window.visible, "the Action entry does not open the action window")
+	_require(window.title == "Action", "the action window is not titled Action")
 	_require(not menu.visible, "the main menu stays up under the spell window")
-	_require(sets.size() >= 2, "the acting fighter has fewer than two spell sets")
+	_require(sets.size() >= 3, "the acting fighter has fewer than two spell sets")
 	var tabs := 0
 	for i in sets.size():
 		if window.tab_at(Vector2(window._set_tab_rect(i).get_center())) == i:
@@ -450,10 +457,10 @@ func _check_hud(scene: Node) -> void:
 	_require(window.selected_set() == 1, "right does not change the set")
 	window.move(-1, 0)
 	_require(window.selected_set() == 0, "left does not change the set")
-	# A row that cannot be cast is ignored on accept: Walker's wood set ends in
-	# a Level IV that needs three bars and starts empty.
-	window.move(1, 0)
-	var last: int = (sets[1]["spells"] as Array).size() - 1
+	# A row that cannot be cast is ignored on accept: Walker's wood set (the
+	# third tab) ends in a Level IV that needs three bars and starts empty.
+	window.move(2, 0)
+	var last: int = (sets[2]["spells"] as Array).size() - 1
 	window.select(last)
 	var chosen: Dictionary = window.selected_spell()
 	_require(not bool(chosen["castable"]), "the top Level IV is castable on empty bars")

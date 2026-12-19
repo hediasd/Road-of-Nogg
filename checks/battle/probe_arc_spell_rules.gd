@@ -13,7 +13,9 @@
 ## 5. COOLDOWN. A spell on cooldown is not castable and counts down in the
 ##    caster's own turns only.
 ## 6. MATCHUPS. A weak target takes 120%, a resisting one 80%, a neutral 100%.
-## 7. BATTLES. The default roster's AI battles all finish, keep HP in bounds,
+## 7. ELEMENTLESS. Punch, Slash and Press hit one foe for ATK plus 0, 2 and
+##    4, charge no bar, and rest 0, 1 and 2 of the user's turns.
+## 8. BATTLES. The default roster's AI battles all finish, keep HP in bounds,
 ##    name known event kinds, cast real spells, and one seed replays the same
 ##    log twice. The round counts are printed.
 
@@ -62,6 +64,7 @@ func _init() -> void:
 	_check_out_of_order()
 	_check_cooldown()
 	_check_matchups()
+	_check_elementless()
 	_check_battles()
 	_finish()
 
@@ -237,6 +240,41 @@ func _check_matchups() -> void:
 			float(expected[target])), "Thornlash on %s dealt %d (x%s), expected %d (x%s)" % [
 			rules.fighter(target)["label"], events[0]["amount"], events[0]["multiplier"], want,
 			expected[target]])
+
+
+func _check_elementless() -> void:
+	var rules = _fresh()
+	rules.variance = 0.0
+	var basic: Dictionary = rules.basic_set(WALKER)
+	_require(str(basic["element"]) == "none" and not bool(basic["charged"]),
+		"the elementless set is %s/%s" % [basic["element"], basic["charged"]])
+	var expected_rest := {"Punch": 0, "Slash": 1, "Press": 2}
+	var expected_damage := {"Punch": 0, "Slash": 2, "Press": 4}
+	for action in expected_rest:
+		# Retry past misses; a miss still spends the action.
+		var events: Array[Dictionary] = []
+		for attempt in 20:
+			rules = _fresh(MATCHUP_ROSTER, 7 + attempt)
+			rules.variance = 0.0
+			events = _cast(rules, WALKER, action, NEUTRAL)
+			if not events.is_empty() and str(events[0]["kind"]) == RulesScript.EVENT_HIT:
+				break
+		var hit := not events.is_empty() and str(events[0]["kind"]) == RulesScript.EVENT_HIT
+		_require(hit, "%s never hit in 20 tries" % action)
+		if hit and not bool(events[0]["crit"]):
+			var raw := maxi(1, int(rules.fighter(WALKER)["atk"]) + int(expected_damage[action])
+				- int(rules.fighter(NEUTRAL)["def"]))
+			_require(int(events[0]["amount"]) == raw * RulesScript.DAMAGE_SCALE
+				and str(events[0]["element"]) == "none",
+				"%s dealt %s %s, expected %d none" % [action, events[0]["amount"], events[0]["element"],
+				raw * RulesScript.DAMAGE_SCALE])
+		_require(_wood(rules) == 0, "%s charged a bar" % action)
+		var waited := 0
+		while not rules.can_use(WALKER, action) and waited < 5:
+			_cast(rules, WALKER, RulesScript.ACTION_DEFEND)
+			waited += 1
+		_require(waited == int(expected_rest[action]),
+			"%s rested %d turns, expected %d" % [action, waited, expected_rest[action]])
 
 
 func _auto_battle(seed_value: int) -> Dictionary:

@@ -3,10 +3,10 @@
 ## The arena is the tetris battle's backdrop idea with nothing on top of it: a
 ## sky, a flat ground plane, and two teams standing on facing arcs, every
 ## character a flat pixel-art sprite turned to the camera. The battle itself is
-## a classic JRPG round: fastest first, each fighter picks Attack, a spell or
-## Defend, and the result plays out on the arena. The player's menu offers
-## Attack and Spell; its other entries are placeholders, and Defend is left to
-## the AI. Every fighter is a catalog monster (its name is the roster's
+## a classic JRPG round: fastest first, each fighter picks an action (an
+## elementless Punch, Slash or Press, or a spell) or Defend, and the result
+## plays out on the arena. The player's menu offers Action; its other entries
+## are placeholders, and Defend is left to the AI. Every fighter is a catalog monster (its name is the roster's
 ## `monster` key) and casts its catalog spells under the canonical rules.
 ##
 ## It is also the test bed for the hop-per-digit hit number
@@ -22,9 +22,10 @@
 ## hits, HP counts and drains). Windows may overlap. Nothing here is wired into
 ## the hex battle or its setup screen.
 ##
-## Keys: arrows move in the action menu, Enter/Space or a click chooses (Spell
-## opens the spell window: left and right change the element tab, up and down
-## the spell, Enter or a click casts a castable one), arrows pick a target, Esc
+## Keys: arrows move in the action menu, Enter/Space or a click chooses (Action
+## opens the action window: left and right change the tab, the elementless
+## actions first and then one per element, up and down the action, Enter or a
+## click uses a ready one), arrows pick a target, Esc
 ## goes back; targets can be
 ## clicked on the arena or on their card. Cards rest tucked at the screen
 ## edges: the mouse near a column brings it out, and holding Tab brings all of
@@ -97,7 +98,7 @@ const ARC_SPAN_DEGREES := 116.0
 const FORMATION_TURN_DEGREES := 45.0
 ## The circle's centre sits a little toward the camera, so the lines use the
 ## board's front half too and the back fighters are not crowded by the front.
-const ARC_CENTRE_Z := 0.45
+const ARC_CENTRE_Z := 0.1
 ## Every sprite is fitted inside a SPRITE_BOX x SPRITE_BOX pixel box (larger
 ## art is scaled down with nearest-neighbour; smaller art keeps its size), and
 ## every sprite pixel is the same world size, so all fighters share one pixel
@@ -105,9 +106,9 @@ const ARC_CENTRE_Z := 0.45
 const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
-const CAMERA_POSITION := Vector3(0.0, 7.6, 13.0)
-const CAMERA_TARGET := Vector3(0.0, -0.9, -0.2)
-const CAMERA_FOV := 25.0
+const CAMERA_POSITION := Vector3(0.0, 7.0, 13.4)
+const CAMERA_TARGET := Vector3(0.0, -0.2, -0.2)
+const CAMERA_FOV := 23.0
 ## The camera orbits CAMERA_TARGET, Colosseum-style, on two layers multiplied onto its yaw
 ## and height (docs/VFX_DESIGN.md, "Living motion"):
 ##   - an entrance per battle: a damped spring from ORBIT_ENTRANCE_YAW down to rest, which
@@ -140,11 +141,11 @@ const LEAN_PERIOD := 1.25
 const LEAN_DAMPING := 0.68
 
 ## The player's command menu, in reading order across two columns, as the
-## user listed it. Spell opens the spell window (`"spells": true`); Item, A, B
-## and Run have nothing behind them yet.
+## user listed it. Action opens the action window (`"spells": true`): the
+## elementless actions, then the spell sets; Item, A, B and Run have nothing
+## behind them yet.
 const MENU_ENTRIES := [
-	{"label": "Attack", "actions": [RulesScript.ACTION_ATTACK]},
-	{"label": "Spell", "actions": [], "spells": true},
+	{"label": "Action", "actions": [], "spells": true},
 	{"label": "Item", "actions": []},
 	{"label": "A", "actions": []},
 	{"label": "B", "actions": []},
@@ -646,10 +647,12 @@ func _hide_commands() -> void:
 	_menu.close()
 
 
-## Opens the spell window in the main menu's place: at least as wide, titled
-## with the entry's label, fed from the acting fighter's spell view.
+## Opens the action window in the main menu's place: at least as wide, titled
+## with the entry's label, fed from the acting fighter's elementless set and
+## spell view.
 func _open_sub(index: int) -> void:
-	var sets: Array = rules.spell_sets(rules.current_id)
+	var sets: Array = [rules.basic_set(rules.current_id)]
+	sets.append_array(rules.spell_sets(rules.current_id))
 	_sub_set = clampi(_sub_set, 0, maxi(0, sets.size() - 1))
 	_sub_open = true
 	_sub_menu.min_width = _menu.window_rect().size.x
@@ -764,7 +767,7 @@ func _perform(actor: int, action: String, target: int, generation: int) -> void:
 ## the one before, and the turn waits until the last number has gone.
 func _play(actor: int, action: String, target: int, events: Array[Dictionary]) -> void:
 	var team := int(rules.fighter(actor)["team"])
-	if action == RulesScript.ACTION_ATTACK and target != -1:
+	if RulesScript.is_basic(action) and target != -1:
 		await _lunge(actor, team)
 	elif action != RulesScript.ACTION_DEFEND:
 		await _cast_flash(actor)
@@ -1079,7 +1082,7 @@ func _cast_selected() -> void:
 	_choose_action(str(spell["name"]))
 
 
-## Main entry `index`: Spell opens the spell window, anything else is chosen.
+## Main entry `index`: Action opens the action window, anything else is chosen.
 func _choose_command(index: int) -> void:
 	var entry: Dictionary = _entries[index]
 	if bool(entry.get("spells", false)):

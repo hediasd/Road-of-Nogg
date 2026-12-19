@@ -1,7 +1,7 @@
 ## Rules for the arc battle prototype: two teams on facing arcs, classic JRPG
 ## rounds. Each round every living fighter acts once, fastest first; an action
-## is Attack, Defend, or one of the fighter's catalog spells, named exactly as
-## in `data/spells.json`.
+## is one of the elementless actions (Punch, Slash, Press), Defend, or one of
+## the fighter's catalog spells, named exactly as in `data/spells.json`.
 ##
 ## Headless: a RefCounted with no nodes, so the presentation in
 ## `ArcBattlePrototype.gd` only reads it and plays back the events it returns.
@@ -27,8 +27,11 @@
 ##   element (`RaceReferences.getDamageMultiplier`), times 1.25 on a crit. A
 ##   weak hit or a crit costs the target one bar. Spells never miss.
 ## - The prototype's own defaults: HP and damage are scaled by `HP_SCALE` and
-##   `DAMAGE_SCALE` so the numbers read in thousands; rolls vary by `VARIANCE`; Attack can miss; a
+##   `DAMAGE_SCALE` so the numbers read in thousands; rolls vary by `VARIANCE`; a
 ##   whole-side spell deals `SIDE_FACTOR` to each fighter; Defend halves damage.
+##   The elementless actions (`BASIC_ACTIONS`) are the prototype's own, not
+##   catalog spells: every fighter knows all three, they hit one foe, can miss,
+##   charge no bar and need none, and rest on their own cooldowns.
 ##   Catalog targeting (range, radius, shape, height, line of sight) is folded
 ##   into the five target kinds below. Statuses and timed buffs are not
 ##   modelled: a spell whose only effect is one of those still casts, still
@@ -47,15 +50,26 @@ const ElementReferencesScript = preload("res://content/ElementReferences.gd")
 const TEAM_A := 0
 const TEAM_B := 1
 
-## The two actions that are not spells. Any other action string is a spell
-## name from the acting fighter's catalog kit.
-const ACTION_ATTACK := "attack"
+## The actions that are not catalog spells: the three elementless actions and
+## Defend. Any other action string is a spell name from the acting fighter's
+## catalog kit.
+const ACTION_PUNCH := "Punch"
+const ACTION_SLASH := "Slash"
+const ACTION_PRESS := "Press"
 const ACTION_DEFEND := "defend"
-const ACTIONS := [ACTION_ATTACK, ACTION_DEFEND]
+const ACTIONS := [ACTION_PUNCH, ACTION_SLASH, ACTION_PRESS, ACTION_DEFEND]
 const ACTION_LABELS := {
-	ACTION_ATTACK: "Attack",
 	ACTION_DEFEND: "Defend",
 }
+## The elementless actions every fighter knows, the old Attack split into a
+## Level I-III ladder (prototype defaults, set 2026-12-19). `damage` is added to
+## ATK like a spell's damage line (Punch is the old Attack); `rest` is a
+## catalog-style cooldown (Slash sits out one turn, Press two). All three hit one foe and can miss.
+const BASIC_ACTIONS := [
+	{"name": ACTION_PUNCH, "level": 1, "damage": 0, "rest": 0},
+	{"name": ACTION_SLASH, "level": 2, "damage": 2, "rest": 2},
+	{"name": ACTION_PRESS, "level": 3, "damage": 4, "rest": 3},
+]
 
 ## Who a spell lands on in a gridless round.
 ## - `TARGET_FOE`: one chosen enemy (catalog single, not healing).
@@ -87,6 +101,7 @@ const EVENT_KINDS := [EVENT_HIT, EVENT_MISS, EVENT_HEAL, EVENT_DEFEND, EVENT_DOW
 const HP_SCALE := 50
 const DAMAGE_SCALE := 100
 ## Catalog SPD is 2-5 and ties are common; the round order breaks ties by id.
+## Chance that an elementless action lands.
 const ATTACK_HIT_CHANCE := 0.8
 const CRIT_MULTIPLIER := 1.25
 const DEFEND_FACTOR := 0.5
@@ -97,7 +112,8 @@ const SIDE_FACTOR := 0.6
 const HEAL_BELOW := 0.5
 
 ## How much the AI favours each kind of choice, out of the ones open to it.
-const AI_WEIGHT_ATTACK := 2
+## AI_WEIGHT_ATTACK is per ready elementless action.
+const AI_WEIGHT_ATTACK := 1
 const AI_WEIGHT_DEFEND := 1
 const AI_WEIGHT_SPELL := 3
 ## Added when the spell would advance one of the caster's bars.
@@ -120,6 +136,9 @@ var _queue: Array[int] = []
 ## id -> Monster. The canonical charge, cooldown and crit state lives here;
 ## `fighters` holds the scaled numbers the presentation reads.
 var _monsters: Array = []
+## id -> {action name: turns left} for the elementless actions, which the
+## catalog `Monster` does not know.
+var _basic_cooldowns: Array[Dictionary] = []
 
 
 ## `roster` entries carry `label`, `team` and `monster` (a catalog monster
@@ -129,6 +148,7 @@ var _monsters: Array = []
 func setup(roster: Array, seed_value: int) -> void:
 	fighters.clear()
 	_monsters.clear()
+	_basic_cooldowns.clear()
 	for index in range(roster.size()):
 		var entry: Dictionary = roster[index].duplicate()
 		assert(entry.has("monster"), "ArcBattleRules: roster entry %d has no monster" % index)
@@ -136,6 +156,7 @@ func setup(roster: Array, seed_value: int) -> void:
 		var monster = MonsterFactoryScript.createMonster(monster_name, index, 1)
 		assert(monster != null, "ArcBattleRules: unknown monster '%s'" % monster_name)
 		_monsters.append(monster)
+		_basic_cooldowns.append({})
 		entry["id"] = index
 		entry["race"] = monster.race
 		entry["elements"] = monster.elements.duplicate()
@@ -250,9 +271,52 @@ func spell_sets(id: int) -> Array:
 	return sets
 
 
-## One spell of the fighter's kit, in the same shape as a `spell_sets` row, or
-## an empty Dictionary when the fighter does not know it.
+## The elementless actions as one more set, in the `spell_sets` shape, for
+## the window's first tab. It is element "none" and carries `"charged": false`:
+## it has no bar, so `charge` is always 0 and its rows need no charge.
+func basic_set(id: int) -> Dictionary:
+	var spells: Array = []
+	for basic: Dictionary in BASIC_ACTIONS:
+		spells.append(_basic_entry(id, basic))
+	return {
+		"element": "none",
+		"code": ElementReferencesScript.code("none"),
+		"charge": 0,
+		"charged": false,
+		"spells": spells,
+	}
+
+
+static func is_basic(action: String) -> bool:
+	return not _basic(action).is_empty()
+
+
+static func _basic(action: String) -> Dictionary:
+	for basic: Dictionary in BASIC_ACTIONS:
+		if basic["name"] == action:
+			return basic
+	return {}
+
+
+func _basic_entry(id: int, basic: Dictionary) -> Dictionary:
+	return {
+		"name": basic["name"],
+		"elements": ["none"],
+		"level": int(basic["level"]),
+		"cooldown": int(_basic_cooldowns[id].get(basic["name"], 0)),
+		"castable": can_use(id, str(basic["name"])),
+		"target": TARGET_FOE,
+		"status": "",
+		"negative": false,
+		"rest": int(basic["rest"]),
+	}
+
+
+## One action of the fighter's kit, elementless or catalog, in the same shape
+## as a `spell_sets` row, or an empty Dictionary when the fighter does not know it.
 func spell_info(id: int, spell_name: String) -> Dictionary:
+	if is_basic(spell_name):
+		return _basic_entry(id, _basic(spell_name))
 	var spell = _find_spell(id, spell_name)
 	if spell == null:
 		return {}
@@ -268,26 +332,29 @@ func charges(id: int) -> Dictionary:
 	return out
 
 
-## Whether `act` would accept this action from this fighter now. Attack and
-## Defend always; a spell when the fighter knows it and the canonical
-## `Monster.can_cast` allows it (not cooling down; a Level IV only on full bars).
+## Whether `act` would accept this action from this fighter now. Defend
+## always; an elementless action when it is not resting; a spell when the
+## fighter knows it and the canonical `Monster.can_cast` allows it (not cooling
+## down; a Level IV only on full bars).
 func can_use(id: int, action: String) -> bool:
-	if action == ACTION_ATTACK or action == ACTION_DEFEND:
+	if action == ACTION_DEFEND:
 		return true
+	if is_basic(action):
+		return int(_basic_cooldowns[id].get(action, 0)) <= 0
 	var spell = _find_spell(id, action)
 	return spell != null and _monsters[id].can_cast(spell)
 
 
-## What the prompt line calls an action: "Attack", "Defend", or the spell's
-## catalog name.
+## What the prompt line calls an action: "Defend", or the action's or spell's
+## own name.
 func action_label(action: String) -> String:
 	return str(ACTION_LABELS.get(action, action))
 
 
-## The TARGET_* kind of an action. Attack is `TARGET_FOE`; Defend is
-## `TARGET_SELF`.
+## The TARGET_* kind of an action. The elementless actions are `TARGET_FOE`;
+## Defend is `TARGET_SELF`.
 func target_kind(action: String) -> String:
-	if action == ACTION_ATTACK:
+	if is_basic(action):
 		return TARGET_FOE
 	if action == ACTION_DEFEND:
 		return TARGET_SELF
@@ -317,10 +384,10 @@ func needs_target(action: String) -> bool:
 ## Resolves one action and returns what happened, in the order it should be
 ## shown. Each event is
 ## `{kind, actor, target, amount, crit, spell, element, multiplier}`:
-## `spell` is the spell name ("" for Attack and Defend), `element` the element
-## of that hit or heal ("none" for Attack and Defend), and `multiplier` the race
+## `spell` is the spell or action name ("" for Defend), `element` the element
+## of that hit or heal ("none" for elementless actions and Defend), and `multiplier` the race
 ## matchup applied (1.0 when none). `target` is -1 for Defend. A knocked-out
-## target gets an `EVENT_DOWN` right after its hit. A spell `act` would refuse
+## target gets an `EVENT_DOWN` right after its hit. An action `act` would refuse
 ## (unknown, cooling down, a Level IV short of charge) returns no events and
 ## leaves the turn with the actor.
 func act(actor_id: int, action: String, target_id: int = -1) -> Array[Dictionary]:
@@ -329,8 +396,15 @@ func act(actor_id: int, action: String, target_id: int = -1) -> Array[Dictionary
 	var monster = _monsters[actor_id]
 	var events: Array[Dictionary] = []
 	match action:
-		ACTION_ATTACK:
-			_attack(events, actor_id, target_id)
+		ACTION_PUNCH, ACTION_SLASH, ACTION_PRESS:
+			if not can_use(actor_id, action):
+				push_error("ArcBattleRules: %s cannot use '%s' now" % [actor["label"], action])
+				return events
+			var basic := _basic(action)
+			_strike(events, actor_id, target_id, basic)
+			if int(basic["rest"]) > 0:
+				# As `Monster.record_cast`: the tick below spends one at once.
+				_basic_cooldowns[actor_id][action] = int(basic["rest"])
 		ACTION_DEFEND:
 			actor["defending"] = true
 			events.append(_event(EVENT_DEFEND, actor_id, -1, 0, false))
@@ -346,20 +420,25 @@ func act(actor_id: int, action: String, target_id: int = -1) -> Array[Dictionary
 			monster.record_cast(spell)
 	# The canonical turn end: cooldowns tick once per own turn, after acting.
 	monster.tick_cooldowns()
+	var resting: Dictionary = _basic_cooldowns[actor_id]
+	for name in resting.keys():
+		resting[name] = maxi(0, int(resting[name]) - 1)
 	return events
 
 
-func _attack(events: Array[Dictionary], actor_id: int, target_id: int) -> void:
+## An elementless action: ATK plus its damage, minus DEF, no race matchup.
+func _strike(events: Array[Dictionary], actor_id: int, target_id: int, basic: Dictionary) -> void:
 	if not is_alive(target_id):
 		return
+	var action := str(basic["name"])
 	if rng.randf() >= ATTACK_HIT_CHANCE:
-		events.append(_event(EVENT_MISS, actor_id, target_id, 0, false))
+		events.append(_event(EVENT_MISS, actor_id, target_id, 0, false, action))
 		return
 	var attacker = _monsters[actor_id]
 	var defender = _monsters[target_id]
 	var crit := _roll_crit(actor_id)
-	var raw := maxi(1, attacker.get_effective_atk() - defender.get_effective_def())
-	_damage(events, actor_id, target_id, raw, 1.0, 1.0, crit, "", "none")
+	var raw := maxi(1, attacker.get_effective_atk() + int(basic["damage"]) - defender.get_effective_def())
+	_damage(events, actor_id, target_id, raw, 1.0, 1.0, crit, action, "none")
 
 
 func _cast(events: Array[Dictionary], actor_id: int, spell, target_id: int) -> void:
@@ -546,15 +625,20 @@ func _status_negative(spell) -> bool:
 # --- AI ---
 
 
-## A weighted pick among Attack, Defend and every castable spell. A spell that
+## A weighted pick among the ready elementless actions, Defend and every
+## castable spell. A spell that
 ## would climb a bar, and a ready Level IV, weigh more; a heal only counts when
 ## an ally is below `HEAL_BELOW` or when it would climb a bar; spells with no HP
 ## effect weigh little. Returns `{"action": String, "target": int}`.
 func choose_ai(actor_id: int) -> Dictionary:
 	var team := int(fighters[actor_id]["team"])
 	var hurt := _most_hurt(team)
-	var options: Array[String] = [ACTION_ATTACK, ACTION_DEFEND]
-	var weights: Array[int] = [AI_WEIGHT_ATTACK, AI_WEIGHT_DEFEND]
+	var options: Array[String] = [ACTION_DEFEND]
+	var weights: Array[int] = [AI_WEIGHT_DEFEND]
+	for basic: Dictionary in BASIC_ACTIONS:
+		if can_use(actor_id, str(basic["name"])):
+			options.append(str(basic["name"]))
+			weights.append(AI_WEIGHT_ATTACK)
 	var monster = _monsters[actor_id]
 	for spell_set in monster.spellSets:
 		for spell in spell_set:
@@ -569,7 +653,7 @@ func choose_ai(actor_id: int) -> Dictionary:
 	for weight in weights:
 		total += weight
 	var pick := rng.randi_range(1, total)
-	var chosen := ACTION_ATTACK
+	var chosen := ACTION_PUNCH
 	for index in range(options.size()):
 		pick -= weights[index]
 		if pick <= 0:

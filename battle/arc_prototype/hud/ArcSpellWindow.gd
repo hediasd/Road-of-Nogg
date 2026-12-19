@@ -3,7 +3,9 @@
 ## targets, its name, the status it causes, its cooldown, and the element cubes
 ## its Level calls for (one, two, three for Levels II, III, IV; a hollow cube,
 ## the outline only, for Level I and unlevelled spells, which need no charge). Each tab shows the set's element code and its charge
-## as three cubes.
+## as three cubes. A set marked `"charged": false` (the elementless actions)
+## has no bar: its tab shows the code alone, and each row shows as many hollow
+## cubes as its Level, since none of it needs charge.
 ##
 ## Every icon is a tile of `assets/ui/arc_spell_icons.png`, baked by
 ## `arc_spell_icons_generate_tiles.py` beside it; this file only picks tiles.
@@ -174,8 +176,13 @@ func _set_tab_rect(i: int) -> Rect2i:
 
 
 func _set_tab_width(i: int) -> int:
-	var cubes := 2 * TAB_CUBE_STEP + CUBE_SIZE
-	return FRAME_BORDER * 2 + TAB_PAD * 2 + text_width(str(_sets[i]["code"])) + TAB_CUBE_GAP + cubes
+	var cubes := TAB_CUBE_GAP + 2 * TAB_CUBE_STEP + CUBE_SIZE if _charged(i) else 0
+	return FRAME_BORDER * 2 + TAB_PAD * 2 + text_width(str(_sets[i]["code"])) + cubes
+
+
+## Whether set `i` has a Resonance bar to show.
+func _charged(i: int) -> bool:
+	return i < _sets.size() and bool(_sets[i].get("charged", true))
 
 
 func _draw() -> void:
@@ -213,7 +220,13 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	text(Vector2i(x + NAME_X, top + 2), str(spell["name"]), INK if bright else DIM, SHADOW, HERALD, HERALD_SIZE)
 	var cubes_x := cell.end.x - RIGHT_INSET - CLUSTER_W
 	var count := pip_count(int(spell.get("level", 0)))
-	if count > 0:
+	if not _charged(_set):
+		var elements: Array = spell.get("elements", [])
+		var element := str(elements[0]) if not elements.is_empty() else "none"
+		var hollow: Array = CLUSTER_LAYOUT[clampi(int(spell.get("level", 1)), 1, 3)]
+		for at: Vector2i in hollow:
+			_draw_hollow(Vector2i(cubes_x, top + 1) + at, element)
+	elif count > 0:
 		_draw_cluster(Vector2i(cubes_x, top + 1), spell.get("elements", []), count, charge)
 	else:
 		var elements: Array = spell.get("elements", [])
@@ -253,6 +266,8 @@ func _draw_set_tab(i: int, tint: Color) -> void:
 	var code := str(set["code"])
 	var x := tab.position.x + FRAME_BORDER + TAB_PAD
 	text(Vector2i(x, tab.position.y + FRAME_BORDER + 1), code, INK if i == _set else SOFT, SHADOW)
+	if not _charged(i):
+		return
 	x += text_width(code) + TAB_CUBE_GAP
 	var y := tab.position.y + (tab.size.y - CUBE_SIZE) / 2
 	for c in 3:

@@ -3,7 +3,9 @@
 ##
 ##   command.png      A1's turn: active card out, the others tucked, menu open
 ##   moved.png        the same after the selection moves right and down
-##   spell.png        A1's spell window on its wood tab, Thornlash chosen
+##   actions.png      A1's action window on its elementless tab (Punch, Slash,
+##                    Press)
+##   spell.png        the same window on her wood tab, Thornlash chosen
 ##   target.png       choosing a target: menu dimmed, candidates out, target
 ##                    card out further with pointer
 ##   hover.png        the mouse near team A's column brings it out
@@ -43,19 +45,20 @@ func _run() -> void:
 	_scene._menu.move(1, 0)
 	_scene._menu.move(0, 1)
 	_save(await _grab(), "moved")
-	_scene._menu.select(1)
-	# A1 (Walker of the Woods) opens the window on her wood tab.
+	_scene._menu.select(0)
+	# A1 (Walker of the Woods) opens the window on the elementless tab.
 	_scene.rules.current_id = 0
-	_scene._choose_command(1)
-	_scene._sub_menu.move(1, 0)
+	_scene._choose_command(0)
+	_save(await _grab(), "actions")
+	# Two tabs right is her wood set.
+	_scene._sub_menu.move(2, 0)
 	_scene._sub_menu.select(2)
 	_save(await _grab(), "spell")
-	_scene._close_sub()
-	_scene._menu.set_active(true)
-	_scene._menu.select(0)
+	_scene._sub_menu.move(-2, 0)
+	_scene._sub_menu.select(0)
 	var frames: Array[Image] = []
 
-	_scene._choose_command(0)
+	_scene._cast_selected()
 	await create_timer(0.3).timeout
 	_save(await _grab(), "target")
 
