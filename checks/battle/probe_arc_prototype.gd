@@ -21,7 +21,9 @@
 ##    its board, and the board falls again once that ends. Every living fighter
 ##    has a feet HP bar on screen that is never under an open menu.
 ## 7. ORBIT. The camera's entrance starts at its full yaw and swings past rest;
-##    its idle sway stays in its band; no fighter ever leaves the screen.
+##    its idle sway stays in its band. The lean toward the focus settles on its
+##    goal and swings to the focus's side. With any fighter as the focus, at
+##    any orbit pose, no fighter ever leaves the screen.
 
 extends SceneTree
 
@@ -219,11 +221,43 @@ func _check_orbit(scene: Node) -> void:
 	var view := Rect2(Vector2.ZERO, Vector2(root.size))
 	var camera: Camera3D = scene._camera
 	var saved := camera.global_transform
+	var saved_lean: Vector3 = scene._lean
+	var saved_velocity: Vector3 = scene._lean_velocity
+	# The lean settles on its goal, and swings toward the focus's side.
+	var right_most: int = scene._units.keys()[0]
+	for id in scene._units:
+		if scene._root(int(id)).global_position.x > scene._root(right_most).global_position.x:
+			right_most = int(id)
+	var goal: Vector3 = PrototypeScript.lean_goal(scene._root(right_most).global_position)
+	_require(goal.y > 0.0, "the lean does not swing toward a fighter on the right")
+	scene._lean = Vector3.ZERO
+	scene._lean_velocity = Vector3.ZERO
+	var strike: int = scene._lean_strike
+	scene._lean_strike = -1
+	# Point the lean at that fighter by making it the only target.
+	var saved_targets: Array[int] = scene._targets.duplicate()
+	var saved_index: int = scene._target_index
+	var saved_phase: String = scene._phase
+	scene._phase = PrototypeScript.PHASE_TARGET
+	scene._targets = [right_most] as Array[int]
+	scene._target_index = 0
+	for i in 300:
+		scene._step_lean(0.01)
+	_require((scene._lean - goal).length() < 0.02 * maxf(1.0, goal.length()), "the lean does not settle on its goal")
+	scene._phase = saved_phase
+	scene._targets = saved_targets
+	scene._target_index = saved_index
+	scene._lean_strike = strike
 	var worst := ""
+	# Every fighter as the focus, with the spring's overshoot, over the orbit's poses.
+	var leans: Array[Vector3] = [Vector3.ZERO]
+	for id in scene._units:
+		leans.append(PrototypeScript.lean_goal(scene._root(int(id)).global_position) * 1.08)
 	for i in 600:
 		var pose: Vector2 = scene.orbit_pose(i * 0.5)
 		if i * 0.5 > 10.0:
 			_require(absf(pose.x) <= PrototypeScript.ORBIT_IDLE_YAW * 0.75, "the orbit idle leaves its band: %.1f" % pose.x)
+		scene._lean = leans[i % leans.size()]
 		scene._place_camera(pose)
 		for id in scene._units:
 			var root3d := scene._units[id]["root"] as Node3D
@@ -232,6 +266,8 @@ func _check_orbit(scene: Node) -> void:
 			if not (view.has_point(feet) and view.has_point(head)) and worst == "":
 				worst = "fighter %d leaves the screen at yaw %.1f" % [int(id), pose.x]
 	camera.global_transform = saved
+	scene._lean = saved_lean
+	scene._lean_velocity = saved_velocity
 	_require(worst == "", worst)
 
 

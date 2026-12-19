@@ -123,6 +123,21 @@ const ORBIT_IDLE_RISE := 0.45
 const ORBIT_RATE_SLOW := 0.037
 const ORBIT_RATE_FAST := 0.093
 const ORBIT_NOISE_SEED := 7
+## On top of the orbit, the camera leans toward what matters now: the actor while it
+## chooses, the selected target while targeting, and the midpoint of actor and target while
+## an action plays. The look point pans LEAN_PAN of the way toward that focus sideways and
+## LEAN_PAN_DEPTH of the way in depth (on the ground plane) and the yaw swings up to LEAN_YAW degrees to the focus's side, full at
+## LEAN_REACH world units off centre. Both follow on a soft spring (LEAN_PERIOD seconds,
+## damping LEAN_DAMPING) that swings a touch past and settles, so a change of focus reads
+## as the camera moving there rather than snapping.
+const LEAN_PAN := 0.3
+## Depth (toward or away from the camera) pans less: leaning back toward the far row would
+## otherwise push the near row under the menu.
+const LEAN_PAN_DEPTH := 0.12
+const LEAN_YAW := 7.0
+const LEAN_REACH := 3.0
+const LEAN_PERIOD := 1.25
+const LEAN_DAMPING := 0.68
 
 ## The player's command menu, in reading order across two columns, as the
 ## user listed it. Spell opens the spell window (`"spells": true`); Item, A, B
@@ -178,6 +193,11 @@ var auto_team_a := false
 var orbit_enabled := true
 var _orbit_t := 0.0
 var _orbit_noise: FastNoiseLite
+## The lean's spring state: x/z pan and yaw, with their velocities.
+var _lean := Vector3.ZERO
+var _lean_velocity := Vector3.ZERO
+## The target of the action now playing, for the lean; -1 when none.
+var _lean_strike := -1
 
 var _camera: Camera3D
 var _world: Node3D
@@ -222,6 +242,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _camera != null:
 		_orbit_t += delta
+		_step_lean(delta)
 		_place_camera(orbit_pose(_orbit_t) if orbit_enabled else Vector2.ZERO)
 	if _boards != null and _menu != null:
 		_boards.set_keep_out(_board_keep_out())
@@ -260,9 +281,44 @@ func orbit_pose(t: float) -> Vector2:
 
 
 func _place_camera(pose: Vector2) -> void:
-	var offset := (CAMERA_POSITION - CAMERA_TARGET).rotated(Vector3.UP, deg_to_rad(pose.x))
+	var look := CAMERA_TARGET + Vector3(_lean.x, 0.0, _lean.z)
+	var offset := (CAMERA_POSITION - CAMERA_TARGET).rotated(Vector3.UP, deg_to_rad(pose.x + _lean.y))
 	offset.y += pose.y
-	_camera.look_at_from_position(CAMERA_TARGET + offset, CAMERA_TARGET, Vector3.UP)
+	_camera.look_at_from_position(look + offset, look, Vector3.UP)
+
+
+## The fighter or point the camera leans toward now, or null for none.
+func lean_focus() -> Variant:
+	if _units.is_empty() or _phase == PHASE_OVER:
+		return null
+	if _phase == PHASE_TARGET and not _targets.is_empty():
+		return _root(_targets[_target_index]).global_position
+	var actor: int = rules.current_id
+	if actor < 0 or not _units.has(actor):
+		return null
+	if _lean_strike != -1 and _units.has(_lean_strike) and _lean_strike != actor:
+		return (_root(actor).global_position + _root(_lean_strike).global_position) * 0.5
+	return _root(actor).global_position
+
+
+## The lean's resting value for a focus point: x/z pan and yaw in degrees.
+static func lean_goal(focus: Variant) -> Vector3:
+	if focus == null:
+		return Vector3.ZERO
+	var off: Vector3 = (focus as Vector3) - CAMERA_TARGET
+	return Vector3(off.x * LEAN_PAN, LEAN_YAW * clampf(off.x / LEAN_REACH, -1.0, 1.0), off.z * LEAN_PAN_DEPTH)
+
+
+func _step_lean(delta: float) -> void:
+	var stiffness := pow(TAU / LEAN_PERIOD, 2.0)
+	var friction := 2.0 * LEAN_DAMPING * sqrt(stiffness)
+	var goal := lean_goal(lean_focus())
+	# Semi-implicit Euler in small steps, so a long frame cannot blow the spring up.
+	var steps := maxi(1, ceili(delta / 0.01))
+	var h := delta / float(steps)
+	for i in steps:
+		_lean_velocity += ((goal - _lean) * stiffness - _lean_velocity * friction) * h
+		_lean += _lean_velocity * h
 
 
 # --- Arena -------------------------------------------------------------------
@@ -634,6 +690,7 @@ func start_battle() -> void:
 	rules.setup(ROSTER, _seed)
 	_seed += 1
 	_orbit_t = 0.0
+	_lean_strike = -1
 	_build_units()
 	var sprites := {}
 	for id in _units:
@@ -692,7 +749,9 @@ func _perform(actor: int, action: String, target: int, generation: int) -> void:
 		line += " on %s" % rules.fighter(target)["label"]
 	_set_prompt(line + ".")
 	var events: Array[Dictionary] = rules.act(actor, action, target)
+	_lean_strike = target if action != RulesScript.ACTION_DEFEND else -1
 	await _play(actor, action, target, events)
+	_lean_strike = -1
 	if generation != _battle_generation:
 		return
 	await _step(actor, false)
