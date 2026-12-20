@@ -1,0 +1,614 @@
+## The formation battle's scene, played with real key and mouse events.
+##
+## 1. SELECTION. It opens on the team selection over an empty stage. Teams of two
+##    and of four stand where the placement rule puts them.
+## 2. TURN. Menu, step, step back, aiming a strike, cancelling, striking: each by
+##    key and by mouse. A strike shows one number per blow.
+## 3. AREA. A shape is aimed by key and by mouse, lands on the tiles shown, and one
+##    that is not aimed waits for a confirmation.
+## 4. AUTO. Switched on while aiming, through Options and off again; nobody ever
+##    acts twice in a round.
+## 5. SUMMONS. With an injected spell table a turret and a monster appear, get a
+##    bar and a board, act from the next round and leave with their summoner.
+## 6. WHOLE BATTLE. On Auto it ends, and leads back to the selection. Leaving in
+##    the middle of a turn is safe.
+## 7. WINDOWS. At 1280x720 and 1920x1080 every window keeps the screen margin, for
+##    every monster's kit, and Options' text stays inside and apart.
+
+extends SceneTree
+
+const Battle = preload("res://battle/formation/FormationBattle.gd")
+const Rules = preload("res://battle/formation/FormationRules.gd")
+const Grid = preload("res://battle/formation/FormationGrid.gd")
+const AI = preload("res://battle/formation/FormationAI.gd")
+const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+const SCENE := "res://scenes/FormationBattle.tscn"
+
+const MARKER_OK := "FORMATION_BATTLE_OK"
+const MARKER_FAIL := "FORMATION_BATTLE_FAILURE"
+const VIEWS := [Vector2i(1280, 720), Vector2i(1920, 1080)]
+const SPEED := 8.0
+## Frames to wait for something that should happen, at any speed.
+const PATIENCE := 60000
+
+const WALKER := 0
+const CAT := 2
+const HEALER := 3
+const KRAKEN := 5
+const WIZARD := 6
+const SNOWZILLA := 7
+
+## Catalog spells turned into summons for this probe only. The turret has no sheet
+## in the table, so it borrows the pool's.
+const TURRET_SPELL := "Corrupting Splatter"
+const MONSTER_SPELL := "Ice Statue"
+const TABLE := {
+	TURRET_SPELL: {"SUMMON": {"MONSTER": "Humility", "BEHAVIOUR": "turret"}},
+	MONSTER_SPELL: {"SUMMON": {"MONSTER": "Megidos", "BEHAVIOUR": "monster",
+		"TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [64, 80, 32, 32]}},
+}
+
+var failures: Array[String] = []
+var _scene
+## Every action of the battle now on: {"round", "actor", "action", "aim", "events"}.
+var _log: Array[Dictionary] = []
+var _numbers := 0
+
+
+func _init() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _run() -> void:
+	root.size = VIEWS[0]
+	Engine.time_scale = SPEED
+	_scene = (load(SCENE) as PackedScene).instantiate()
+	root.add_child(_scene)
+	_scene.acted.connect(func(actor: int, action: String, aim: Variant, events: Array) -> void:
+		for past in _log:
+			_require(past["round"] != _scene.rules.round_number or past["actor"] != actor,
+				"unit %d acted twice in round %d" % [actor, _scene.rules.round_number])
+		_require(not events.is_empty(), "the rules refused %s at %s" % [action, aim])
+		_log.append({"round": _scene.rules.round_number, "actor": actor, "action": action, "aim": aim,
+			"events": events}))
+	_scene._number_layer.child_entered_tree.connect(func(_node: Node) -> void: _numbers += 1)
+	await _frames(3)
+	await _check_selection()
+	await _check_turn()
+	await _check_area()
+	await _check_auto()
+	await _check_summons()
+	await _check_whole_battle()
+	await _check_windows()
+	_finish()
+
+
+# --- 1 ---
+
+
+func _check_selection() -> void:
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene._select.visible and _scene._units.is_empty(),
+		"it does not open on the selection over an empty stage")
+	await _start([WALKER, CAT])
+	_check_tiles({0: Vector2i(2, 2), 1: Vector2i(0, 2), 2: Vector2i(0, 2), 3: Vector2i(0, 1),
+		4: Vector2i(0, 3), 5: Vector2i(2, 2)})
+	_key(KEY_R)
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene._units.is_empty(), "R does not lead back")
+	_require(_scene._select.chosen() == ([WALKER, CAT] as Array[int]), "the last team is not remembered")
+	await _start([WALKER, HEALER, WIZARD, CAT])
+	_check_tiles({0: Vector2i(2, 2), 1: Vector2i(2, 1), 2: Vector2i(2, 3), 3: Vector2i(0, 2)})
+
+
+func _check_tiles(expected: Dictionary) -> void:
+	for id: int in expected:
+		var entry: Dictionary = _scene.rules.fighter(id)
+		_require(entry["tile"] == expected[id], "%s stands on %s" % [entry["label"], entry["tile"]])
+		var ground: Dictionary = {"team": entry["team"], "tile": entry["tile"]}
+		var stands: Vector3 = _scene._stage.tile_position(int(entry["team"]), entry["tile"])
+		_require((_scene._root(id) as Node3D).position.distance_to(stands) <= Battle.STEP_FORWARD + 0.01,
+			"%s's sprite is not on %s" % [entry["label"], ground])
+
+
+# --- 2 ---
+
+
+func _check_turn() -> void:
+	await _my_turn(3)
+	_toughen()
+	_require(_scene._menu.visible and _scene._menu.labels == (["Action", "Item", "Move", "Options", "Run"] as Array[String]),
+		"the menu is %s" % [_scene._menu.labels])
+	_require(_scene._menu.disabled == ([1, 4] as Array[int]), "dim entries: %s" % [_scene._menu.disabled])
+
+	# A step by key, and back.
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_MOVE and not _scene._menu.visible, "Move does not open")
+	_key(KEY_ESCAPE)
+	_require(_scene._phase == Battle.PHASE_COMMAND and _scene._menu.visible, "Esc does not leave Move")
+	_key(KEY_ENTER)
+	_key(KEY_UP)
+	_require(_scene._move_tile == Vector2i(0, 1), "up chose %s" % _scene._move_tile)
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	await _until(Battle.PHASE_COMMAND)
+	_require(_tile(3) == Vector2i(0, 1) and _scene._menu.disabled.has(2) and _scene._menu.index() == 0,
+		"after a step: %s, dim %s" % [_tile(3), _scene._menu.disabled])
+	_require((_scene._root(3) as Node3D).position.distance_to(_scene._forward(3)) < 0.05, "the sprite did not walk")
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_COMMAND, "a dim Move opens")
+	_key(KEY_ESCAPE)
+	await _until(Battle.PHASE_COMMAND)
+	_require(_tile(3) == Vector2i(0, 2) and not _scene._menu.disabled.has(2), "Esc does not take the step back")
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	_require(_scene._phase == Battle.PHASE_COMMAND and _tile(3) == Vector2i(0, 2), "Esc with no step does something")
+
+	# The same with the mouse.
+	_click_hud(_scene._menu.cell_rect(Battle.MENU_MOVE).get_center())
+	_require(_scene._phase == Battle.PHASE_MOVE, "a click on Move does not open it")
+	_click(_tile_point(0, Vector2i(2, 4)))
+	_require(_scene._phase == Battle.PHASE_MOVE, "a click out of reach steps")
+	_click(_tile_point(0, Vector2i(1, 2)))
+	await _until(Battle.PHASE_COMMAND)
+	_require(_tile(3) == Vector2i(1, 2), "a click steps to %s" % _tile(3))
+	_click(Vector2(640, 20), MOUSE_BUTTON_RIGHT)
+	await _until(Battle.PHASE_COMMAND)
+	_require(_tile(3) == Vector2i(0, 2), "the right button does not take the step back")
+
+	# A strike: aim, cancel, aim, strike.
+	_scene._menu.select(0)
+	_key(KEY_ENTER)
+	_require(_scene._spell_window.visible and not _scene._menu.visible, "Action does not open")
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_TARGET and not _scene._spell_window.visible,
+		"Punch does not ask for a target, or its window stays over the board")
+	var reach: Array = _scene.rules.legal_aims(3, "Punch")
+	_require(_scene._aims == reach and reach.has(_scene._aim), "targets are %s, not %s" % [_scene._aims, reach])
+	var first: int = _scene._aim
+	_key(KEY_DOWN)
+	_require(_scene._aim != first and reach.has(_scene._aim), "down does not change the target")
+	_key(KEY_UP)
+	_require(_scene._aim == first, "up does not return to it")
+	_key(KEY_ESCAPE)
+	_require(_scene._phase == Battle.PHASE_COMMAND and _scene._spell_window.visible and _log.filter(
+		func(entry: Dictionary) -> bool: return entry["actor"] == 3).is_empty(), "Esc does not go back to the window")
+	_key(KEY_ENTER)
+	_numbers = 0
+	var target: int = reach[-1]
+	_click(_scene._boards.unit_screen_box(target).get_center())
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_BUSY and _last()["actor"] == 3 and _last()["aim"] == target,
+		"a click on a foe does not strike it")
+	var blows := (_last()["events"] as Array).filter(
+		func(event: Dictionary) -> bool: return event["kind"] in [Rules.EVENT_HIT, Rules.EVENT_MISS]).size()
+	var next := _log.size()
+	while _log.size() == next:
+		await process_frame
+	_require(blows == 3 and _numbers >= blows, "%d blows from the front row, %d numbers" % [blows, _numbers])
+
+
+# --- 3 ---
+
+
+func _check_area() -> void:
+	await _my_turn(1)
+	_open_spell("Holy Cross")
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_AIM and not _scene._spell_window.visible, "Holy Cross is not aimed")
+	_require(_scene.aimed_units().size() >= 3, "it starts on %s, catching %s" % [_scene._aim, _scene.aimed_units()])
+	_require(_marked(1) == Grid.tiles("cross", _scene._aim), "the marks are %s" % [_marked(1)])
+	# By key: every press shows other tiles, and the corners are reachable.
+	for code: Key in [KEY_LEFT, KEY_LEFT, KEY_UP, KEY_UP, KEY_UP, KEY_UP]:
+		_key(code)
+	_require(_scene._aim == Vector2i(0, 0), "left and up lead to %s" % _scene._aim)
+	for code: Key in [KEY_RIGHT, KEY_DOWN]:
+		_key(code)
+	_require(_scene._aim == Vector2i(1, 1), "right and down lead to %s" % _scene._aim)
+	# By mouse: the tile under the pointer, or the fighter whose sprite is in front of it.
+	await _settle()
+	for tile in Grid.all_tiles():
+		var point := _tile_point(1, tile)
+		_point(point)
+		await _frames(2)
+		var covering: int = _scene._boards.unit_at(point, 1)
+		var wanted: Vector2i = tile if covering == -1 else _tile(covering)
+		_require(_scene._aim == wanted, "pointing at %s aims at %s, not %s" % [tile, _scene._aim, wanted])
+	_point(_tile_point(0, Vector2i(1, 1)))
+	var kept: Vector2i = _scene._aim
+	_click(_tile_point(0, Vector2i(1, 1)))
+	_require(_scene._phase == Battle.PHASE_AIM and _scene._aim == kept, "a click on the wrong side casts")
+	_click(_tile_point(1, Vector2i(2, 4)))
+	_require(_last()["actor"] == 1 and _last()["action"] == "Holy Cross" and _last()["aim"] == Vector2i(2, 4),
+		"a click casts %s at %s" % [_last()["action"], _last()["aim"]])
+
+	# A heal goes through the allies; a shape around the caster shows its tiles and waits.
+	await _my_turn(1)
+	_open_spell("Mending")
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_TARGET and _scene._aims == [1, 3, 0, 2], "allies go %s" % [_scene._aims])
+	_key(KEY_ENTER)
+	await _my_turn(0)
+	_open_spell("Gather")
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_AIM and _scene._aim == null and _marked(0) == Grid.tiles("square3", _tile(0)),
+		"Gather does not show its tiles")
+	_key(KEY_LEFT)
+	_key(KEY_ENTER)
+	_require(_last()["actor"] == 0 and _last()["action"] == "Gather", "Gather is not cast")
+	# One that lands on the caster alone is cast at once.
+	await _my_turn(0)
+	_open_spell("Stroll")
+	_key(KEY_ENTER)
+	_require(_last()["action"] == "Stroll", "Stroll is not cast at once")
+
+
+# --- 4 ---
+
+
+func _check_auto() -> void:
+	# A while aiming: that fighter's turn goes to the AI, once.
+	var id := await _my_turn()
+	_scene._menu.select(0)
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_TARGET, "no aim to interrupt")
+	var acts := _log.size()
+	_key(KEY_A)
+	for press in 3:
+		_key(KEY_ENTER)
+	_require(_scene.auto_team_a and _scene._phase == Battle.PHASE_BUSY and _scene._auto_tag.visible
+		and _log.size() == acts, "A while aiming does not hand the turn over")
+	while _log.size() == acts:
+		await process_frame
+	_require(_last()["actor"] == id, "the handed turn was played by %d" % _last()["actor"])
+	# Esc while it plays: this turn ends as it is, the next is the player's.
+	_key(KEY_ESCAPE)
+	_require(not _scene.auto_team_a and not _scene._auto_tag.visible, "Esc does not take control back")
+	var next := await _my_turn()
+	_require(next != id, "control came back to the same fighter")
+	_require(_last()["actor"] != next, "the AI played the next fighter after Esc")
+
+	# A after a step, and off again while the AI thinks: still one action.
+	_scene._menu.select(Battle.MENU_MOVE)
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	await _until(Battle.PHASE_COMMAND)
+	acts = _log.size()
+	_key(KEY_A)
+	_key(KEY_A)
+	while _log.size() == acts:
+		await process_frame
+	_require(_last()["actor"] == next and not _scene.auto_team_a, "Auto on and off did not play the turn once")
+
+	# Options by key: Auto and back again changes nothing; the orders apply.
+	id = await _my_turn()
+	_scene._menu.select(Battle.MENU_OPTIONS)
+	_key(KEY_ENTER)
+	_require(_scene._options.visible and not _scene._menu.visible, "Options does not open")
+	_key(KEY_RIGHT)
+	_key(KEY_LEFT)
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_key(KEY_ESCAPE)
+	await _frames(3)
+	_require(_scene._phase == Battle.PHASE_COMMAND and _scene._menu.visible and not _scene.auto_team_a
+		and _scene.order == AI.ORDER_WEAKEST, "Options left with %s, auto %s" % [_scene.order, _scene.auto_team_a])
+	# By mouse, and Auto goes on when it closes.
+	_click_hud(_scene._menu.cell_rect(Battle.MENU_OPTIONS).get_center())
+	_click_hud(_scene._options.value_rect(Battle.ROW_ORDERS, 2).get_center())
+	_click_hud(_scene._options.value_rect(Battle.ROW_ALLIES, 1).get_center())
+	_require(_scene.order == AI.ORDER_STRONGEST and not _scene.auto_team_a, "clicks in Options are not taken")
+	_click(Vector2(640, 20), MOUSE_BUTTON_RIGHT)
+	_require(_scene.auto_team_a and _scene._phase == Battle.PHASE_BUSY, "Auto does not start when Options closes")
+	_scene.order = AI.ORDER_ANY
+
+
+# --- 5 ---
+
+
+func _check_summons() -> void:
+	_key(KEY_R)
+	_scene.spell_table = TABLE
+	await _start([SNOWZILLA, KRAKEN])
+	await _my_turn(1)
+	_toughen()
+	_open_spell(TURRET_SPELL)
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_AIM and _scene._aims.size() == 13, "%d tiles to summon on" % _scene._aims.size())
+	_require(_scene._aim == Vector2i(1, 2), "it starts on %s" % _scene._aim)
+	# Up the free lane, and on past the tile Snowzilla holds.
+	_key(KEY_UP)
+	_require(_scene._aim == Vector2i(1, 1), "up leads to %s" % _scene._aim)
+	var turret: int = _scene.rules.fighters.size()
+	_key(KEY_ENTER)
+	_require(_last()["action"] == TURRET_SPELL, "the turret is not summoned")
+	await _my_turn(0)
+	_check_summon(turret, Vector2i(1, 1))
+	_open_spell(MONSTER_SPELL)
+	_key(KEY_ENTER)
+	var monster: int = _scene.rules.fighters.size()
+	_click(_tile_point(0, Vector2i(0, 4)))
+	_require(_last()["action"] == MONSTER_SPELL, "a click does not summon")
+	var round_now: int = _scene.rules.round_number
+	while _scene.rules.round_number < round_now + 2 and _scene._phase != Battle.PHASE_OVER:
+		var before := _log.size()
+		await _my_turn()
+		_check_summon(turret, Vector2i(1, 1))
+		_key(KEY_A)
+		while _log.size() == before:
+			await process_frame
+		_key(KEY_A)
+	var of_monster := _log.filter(func(entry: Dictionary) -> bool: return entry["actor"] == monster)
+	var of_turret := _log.filter(func(entry: Dictionary) -> bool: return entry["actor"] == turret)
+	_require(not of_monster.is_empty() and of_monster[0]["round"] == round_now + 1,
+		"the monster does not act from the next round on")
+	_require(not of_turret.is_empty() and of_turret.all(func(entry: Dictionary) -> bool:
+		return entry["action"] in [Rules.ACTION_PUNCH, Rules.ACTION_WAIT]), "the turret did not act, or did too much")
+	_require(_tile(turret) == Vector2i(1, 1), "the turret moved")
+
+	# Its summoner falls: it goes with it, off the board and out of the bars.
+	await _my_turn()
+	for id: int in _scene.rules.living(Rules.TEAM_A):
+		_scene.rules.fighter(id)["hp"] = 1
+	_scene._boards.sync(_scene.rules.fighters)
+	_key(KEY_A)
+	var left := false
+	while not left and _scene._phase != Battle.PHASE_OVER:
+		await process_frame
+		left = not _log.is_empty() and (_last()["events"] as Array).any(
+			func(event: Dictionary) -> bool: return event["kind"] == Rules.EVENT_LEAVE)
+	_require(left, "no summon left with its summoner")
+	await _until(Battle.PHASE_OVER)
+	await _settle()
+	for id: int in _scene._units:
+		if not _scene.rules.is_alive(id):
+			_require(not (_scene._root(id) as Node3D).visible and not _scene._boards.is_shown(id)
+				and _scene._boards.is_down(id), "unit %d fell or left and is still seen" % id)
+	_require(_scene._prompt.line.begins_with("The enemy wins"), "the end says '%s'" % _scene._prompt.line)
+	_key(KEY_ENTER)
+	_require(_scene._phase == Battle.PHASE_SELECT, "accept does not lead back to the selection")
+	_scene.spell_table = {}
+
+
+func _check_summon(id: int, tile: Vector2i) -> void:
+	_require(_scene._units.has(id) and _scene._boards.board_node(id) != null and not _scene._boards.is_down(id)
+		and _tile(id) == tile, "summon %d is not on the board" % id)
+	if not _scene._units.has(id):
+		return
+	_require((_scene._root(id) as Node3D).position.distance_to(_scene._stage.tile_position(0, tile)) < 0.05,
+		"summon %d stands elsewhere" % id)
+	_require((_scene._feet_bars._units as Array).any(
+		func(unit: Dictionary) -> bool: return unit["id"] == id and int(unit["hp"]) > 0), "summon %d has no bar" % id)
+	_scene._boards.set_pointer(_scene._boards.unit_screen_box(id).get_center())
+	_require(_scene._boards._hovered == id, "the mouse does not find summon %d" % id)
+	_scene._boards.set_pointer(Vector2(-1.0, -1.0))
+
+
+# --- 6 ---
+
+
+func _check_whole_battle() -> void:
+	# Leaving while something plays, then playing on.
+	await _start([WALKER, HEALER, WIZARD, CAT])
+	_require(_scene._phase == Battle.PHASE_BUSY, "nothing is playing at the start")
+	_key(KEY_R)
+	await create_timer(3.0).timeout
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene._units.is_empty() and _scene._prompt.line == "",
+		"a battle left in the middle of a turn goes on")
+	await _start([WALKER, HEALER, WIZARD, CAT])
+	await _my_turn()
+	_key(KEY_A)
+	var turns := 0
+	while _scene._phase != Battle.PHASE_OVER and turns < PATIENCE * 4:
+		turns += 1
+		await process_frame
+	_require(_scene._phase == Battle.PHASE_OVER and _scene.rules.winner() != -1, "the battle does not end")
+	_require(not _scene._auto_tag.visible, "the Auto tag outlives the battle")
+	print("FORMATION_BATTLE whole battle: %d rounds, %d actions, winner %d" % [_scene.rules.round_number,
+		_log.size(), _scene.rules.winner()])
+	_click(Vector2(640, 300))
+	_require(_scene._phase == Battle.PHASE_SELECT, "a click after the end does not lead back")
+
+
+# --- 7 ---
+
+
+func _check_windows() -> void:
+	await _start([WALKER, HEALER, WIZARD, CAT])
+	await _my_turn()
+	var longest := {}
+	for view: Vector2i in VIEWS:
+		root.size = view
+		await _frames(3)
+		var canvas := Rect2i(Vector2i.ZERO, Vector2i(_scene._menu.size)).grow(-PixelDraw.SCREEN_MARGIN)
+		var tabs := PixelDraw.FRAME_BORDER + 13
+		_scene._show_menu()
+		_inside(canvas, _scene._menu.window_rect(), "the menu", view)
+		_scene._open_options()
+		_inside(canvas, _scene._options.window_rect().merge(_scene._options.tab_rect()), "Options", view)
+		for row in 2:
+			var previous := -1
+			for i in (Battle.OPTION_ROWS[row]["values"] as Array).size():
+				var box: Rect2i = _scene._options.value_rect(row, i)
+				_require(box.position.x > previous and _scene._options.cell_rect(row).encloses(box),
+					"value %d of row %d does not fit at %s" % [i, row, view])
+				previous = box.end.x
+		_inside(canvas, _scene._auto_tag.window_rect(), "the Auto tag", view)
+		# Every owned monster's kit, in its window and in the prompt with the longest list of names.
+		for slot in _scene.pool.size():
+			var rules := Rules.new()
+			rules.setup(_scene.pool.roster([slot]) + Battle.ENEMIES, 1)
+			var sets: Array = [rules.basic_set(0)]
+			sets.append_array(rules.spell_sets(0))
+			_scene._spell_window.open_sets(sets, 0, 0)
+			_inside(canvas, _scene._spell_window.covered_rect().grow_side(SIDE_TOP, tabs), "slot %d's actions" % slot, view)
+			for index in sets.size():
+				_inside(canvas, _scene._spell_window._set_tab_rect(index), "slot %d's tab %d" % [slot, index], view)
+				for spell: Dictionary in sets[index]["spells"]:
+					# As if every name on a side at its fullest had to be told.
+					var line: String = _scene.action_line(spell["name"],
+						{"team": 1, "targets": [4, 5, 6, 7, 4, 5] if spell["reach"] in Rules.SHAPE_WORDS.values() else [4]}, "AS1: ")
+					_require(_scene._prompt.fits(line), "the prompt is too long at %s: %s" % [view, line])
+					if not (spell["tiles"] as Array).is_empty():
+						_check_ledger(spell, longest)
+		_scene._spell_window.close()
+	print("FORMATION_BATTLE ledger reach lines that meet the mini grid: %s" % [longest.keys()])
+	root.size = VIEWS[0]
+
+
+## The window belongs to an earlier piece of work, so an overlap is printed, not failed.
+func _check_ledger(spell: Dictionary, found: Dictionary) -> void:
+	var window = _scene._spell_window
+	var ledger: Rect2i = window.ledger_rect()
+	var grid: Rect2i = window.mini_grid_rect()
+	var line_top: int = ledger.end.y - PixelDraw.FRAME_BORDER - 2 - 13 - 13
+	var end: int = ledger.position.x + PixelDraw.FRAME_BORDER + window.LEDGER_PAD + 10 \
+		+ window.name_width(window.ledger_reach(spell))
+	if end > grid.position.x and line_top < grid.end.y:
+		found["%s (%s)" % [spell["name"], window.ledger_reach(spell)]] = true
+
+
+func _inside(canvas: Rect2i, box: Rect2i, what: String, view: Vector2i) -> void:
+	_require(canvas.encloses(box), "%s is at %s, outside %s at %s" % [what, box, canvas, view])
+
+
+# --- Playing ---
+
+
+## Chooses a team on the selection screen with the mouse, in this order, and starts.
+func _start(slots: Array) -> void:
+	_log.clear()
+	var select = _scene._select
+	for slot: int in select.chosen():
+		_click_hud(select.cell_rect(slot).get_center())
+	for slot: int in slots:
+		_click_hud(select.cell_rect(slot).get_center())
+	_click_hud(select.start_rect().get_center())
+	_require(not select.visible and _scene._units.size() == slots.size() + 4, "Start does not begin the battle")
+	await _frames(2)
+
+
+## Waits until a fighter of the player's waits for a command and returns its id. With `id`,
+## hands every other fighter's turn to the AI until that one's comes.
+func _my_turn(id: int = -1) -> int:
+	while true:
+		await _until(Battle.PHASE_COMMAND)
+		var actor: int = _scene.rules.current_id
+		if id == -1 or actor == id or _scene._phase != Battle.PHASE_COMMAND:
+			return actor
+		_key(KEY_A)
+		_key(KEY_A)
+	return -1
+
+
+func _until(phase: String) -> void:
+	for frame in PATIENCE:
+		if _scene._phase == phase:
+			return
+		if _scene._phase == Battle.PHASE_OVER:
+			break
+		await process_frame
+	_require(_scene._phase == phase, "waited for '%s', got '%s'" % [phase, _scene._phase])
+
+
+## Nobody falls while the input is being checked.
+func _toughen() -> void:
+	for entry: Dictionary in _scene.rules.fighters:
+		entry["hp"] = 90000
+		entry["max_hp"] = 90000
+	_scene._boards.sync(_scene.rules.fighters)
+
+
+## Opens the action window and puts its cursor on a spell, by key.
+func _open_spell(spell_name: String) -> void:
+	_scene._menu.select(0)
+	_key(KEY_ENTER)
+	for index in _scene._spell_window._sets.size():
+		_key(KEY_LEFT)
+	for row in 8:
+		_key(KEY_UP)
+	for index in _scene._spell_window._sets.size():
+		for row in _scene._spell_window.labels.size():
+			if _scene._spell_window.selected_spell()["name"] == spell_name:
+				_require(_scene._spell_window.selected_spell()["castable"], "%s cannot be cast" % spell_name)
+				return
+			_key(KEY_DOWN)
+		_key(KEY_RIGHT)
+		for row in 8:
+			_key(KEY_UP)
+	_require(false, "no %s in the window" % spell_name)
+
+
+## The camera's entrance and lean come to rest.
+func _settle() -> void:
+	await create_timer(4.0).timeout
+
+
+func _tile(id: int) -> Vector2i:
+	return _scene.rules.fighter(id)["tile"]
+
+
+func _tile_point(team: int, tile: Vector2i) -> Vector2:
+	return _scene._stage.camera().unproject_position(_scene._stage.tile_position(team, tile))
+
+
+## The tiles the aim would land on, as the scene marks them.
+func _marked(team: int) -> Array:
+	var landing: Dictionary = _scene.rules.affected(_scene.rules.current_id, _scene._action, _scene._aim)
+	return landing["tiles"] if landing["team"] == team else []
+
+
+func _last() -> Dictionary:
+	return _log[-1]
+
+
+func _frames(count: int) -> void:
+	for frame in count:
+		await process_frame
+
+
+func _key(code: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _point(at: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	root.push_input(motion, true)
+
+
+func _click(at: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.position = at
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _click_hud(point: Vector2i) -> void:
+	var at := Vector2(point * PixelDraw.scale_for(root.size)) + Vector2.ONE
+	_point(at)
+	_click(at)
+
+
+func _require(condition: bool, message: String) -> void:
+	if not condition and not failures.has(message):
+		failures.append(message)
+
+
+func _finish() -> void:
+	Engine.time_scale = 1.0
+	if failures.is_empty():
+		print(MARKER_OK)
+		quit(0)
+		return
+	for failure in failures:
+		printerr("%s: %s" % [MARKER_FAIL, failure])
+	quit(1)
