@@ -1,0 +1,5 @@
+{
+	"probes": [
+		{"script": "res://checks/battle/probe_formation_select.gd", "marker": "FORMATION_SELECT_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}

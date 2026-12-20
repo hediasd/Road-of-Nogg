@@ -1,0 +1,16 @@
+{
+	"TEAM_SIZE": 4,
+	"DEFAULT_TEAM": [0, 3, 6, 2],
+	"OWNED": [
+		{"MONSTER": "Walker of the Woods", "LEVEL": 1, "TEXTURE": "res://assets/textures/Katherine with Hoshigami Style.png", "FRAME": [22, 0, 42, 64]},
+		{"MONSTER": "Lesser Bigua", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [16, 48, 16, 16]},
+		{"MONSTER": "Paper Cat", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [0, 80, 32, 32]},
+		{"MONSTER": "Healer Mage", "LEVEL": 1, "TEXTURE": "res://assets/textures/Pot Girl.png"},
+		{"MONSTER": "Humility", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [0, 48, 16, 16]},
+		{"MONSTER": "Kraken Summoner", "LEVEL": 1, "TEXTURE": "res://assets/textures/Croak.png", "FRAME": [96, 0, 48, 32]},
+		{"MONSTER": "Polar Weather Wizard", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [32, 80, 32, 32]},
+		{"MONSTER": "Snowzilla", "LEVEL": 1, "TEXTURE": "res://assets/textures/Ice Golem.png"},
+		{"MONSTER": "Megidos", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [64, 80, 32, 32]},
+		{"MONSTER": "Lilypad Tender", "LEVEL": 1, "TEXTURE": "res://assets/textures/Croak.png", "FRAME": [0, 0, 48, 32]}
+	]
+}

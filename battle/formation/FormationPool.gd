@@ -1,0 +1,238 @@
+## The monsters the player owns, for the formation battle's team selection.
+##
+## Headless: a RefCounted that loads `data/formation_pool.json`, describes one
+## owned monster as plain data (`info`) and turns a chosen list of slots into
+## roster entries placed on team A's grid (`roster`). A slot is an index into
+## the file's OWNED list.
+##
+## A tile is `Vector2i(depth, lane)`: depth 0 is the front row, lanes run 0-4.
+##
+## The pool is a fixed list for now. It is not the road's saved company.
+
+extends RefCounted
+
+const ArcRules = preload("res://battle/arc_prototype/ArcBattleRules.gd")
+const MonsterFactoryScript = preload("res://content/MonsterFactory.gd")
+const MonsterReferencesScript = preload("res://content/MonsterReferences.gd")
+const SpellReferencesScript = preload("res://content/SpellReferences.gd")
+
+const PATH := "res://data/formation_pool.json"
+const TEAM := 0
+const LABEL_PREFIX := "A"
+## Shown for a catalog value that is missing or not decided yet.
+const TBC := "TBC"
+
+## Where the team stands, in the order chosen: strikers and defenders fill the
+## front row, leaders and controllers the back row.
+const FRONT_TILES: Array[Vector2i] = [Vector2i(0, 2), Vector2i(0, 1), Vector2i(0, 3), Vector2i(0, 4)]
+const BACK_TILES: Array[Vector2i] = [Vector2i(2, 2), Vector2i(2, 1), Vector2i(2, 3), Vector2i(2, 0)]
+const FRONT_ARCHETYPES := ["striker", "defender"]
+const BACK_ARCHETYPES := ["leader", "controller"]
+## A row has tiles for this many, so a team cannot be larger.
+const MAX_TEAM_SIZE := 4
+
+var team_size := 0
+var default_team: Array[int] = []
+var _owned: Array = []
+
+
+## Loads the pool. On a bad file it reports why, leaves the pool empty and
+## returns false.
+func load_file(path: String = PATH) -> bool:
+	team_size = 0
+	default_team = []
+	_owned = []
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var problem := validate(data)
+	if problem != "":
+		push_error("FormationPool: %s: %s" % [path, problem])
+		return false
+	team_size = int(data["TEAM_SIZE"])
+	_owned = data["OWNED"]
+	for slot in data["DEFAULT_TEAM"]:
+		default_team.append(int(slot))
+	return true
+
+
+## What is wrong with parsed pool data, or "" when it is good.
+static func validate(data: Variant) -> String:
+	if not data is Dictionary:
+		return "not a JSON object"
+	for key in ["TEAM_SIZE", "DEFAULT_TEAM", "OWNED"]:
+		if not data.has(key):
+			return "no %s" % key
+	if not _is_whole(data["TEAM_SIZE"]) or int(data["TEAM_SIZE"]) < 1 or int(data["TEAM_SIZE"]) > MAX_TEAM_SIZE:
+		return "TEAM_SIZE must be 1 to %d" % MAX_TEAM_SIZE
+	if not data["OWNED"] is Array or (data["OWNED"] as Array).is_empty():
+		return "OWNED must be a list with at least one monster"
+	for slot in (data["OWNED"] as Array).size():
+		var problem := _entry_problem(data["OWNED"][slot])
+		if problem != "":
+			return "OWNED slot %d: %s" % [slot, problem]
+	if not data["DEFAULT_TEAM"] is Array:
+		return "DEFAULT_TEAM must be a list"
+	var team_error := team_problem(data["DEFAULT_TEAM"], (data["OWNED"] as Array).size(), int(data["TEAM_SIZE"]))
+	return "" if team_error == "" else "DEFAULT_TEAM: %s" % team_error
+
+
+## What is wrong with a chosen list of slots, or "" when it can fight.
+static func team_problem(slots: Array, owned: int, size: int) -> String:
+	if slots.is_empty() or slots.size() > size:
+		return "a team is 1 to %d monsters, not %d" % [size, slots.size()]
+	var seen := {}
+	for slot in slots:
+		if not _is_whole(slot) or int(slot) < 0 or int(slot) >= owned:
+			return "no slot %s" % str(slot)
+		if seen.has(int(slot)):
+			return "slot %d is chosen twice" % int(slot)
+		seen[int(slot)] = true
+	return ""
+
+
+static func _entry_problem(entry: Variant) -> String:
+	if not entry is Dictionary:
+		return "not an object"
+	var monster := str(entry.get("MONSTER", ""))
+	if not MonsterReferencesScript.hasReference(monster):
+		return "unknown MONSTER '%s'" % monster
+	var archetype := str(MonsterReferencesScript.getReference(monster).get("ARCHETYPE", ""))
+	if not FRONT_ARCHETYPES.has(archetype) and not BACK_ARCHETYPES.has(archetype):
+		return "%s has archetype '%s', which has no row to stand in" % [monster, archetype]
+	if not _is_whole(entry.get("LEVEL")) or int(entry["LEVEL"]) < 1:
+		return "LEVEL must be a whole number from 1"
+	if not ResourceLoader.exists(str(entry.get("TEXTURE", ""))):
+		return "no TEXTURE at '%s'" % str(entry.get("TEXTURE", ""))
+	if entry.has("FRAME"):
+		var frame: Variant = entry["FRAME"]
+		if not frame is Array or (frame as Array).size() != 4 or not (frame as Array).all(_is_whole) \
+				or frame[0] < 0 or frame[1] < 0 or frame[2] < 1 or frame[3] < 1:
+			return "FRAME must be [x, y, width, height]"
+	var extra: Variant = entry.get("EXTRA_SPELLS", [])
+	if not extra is Array:
+		return "EXTRA_SPELLS must be a list"
+	for spell_name in extra:
+		if not SpellReferencesScript.hasReference(str(spell_name)):
+			return "unknown spell '%s' in EXTRA_SPELLS" % str(spell_name)
+	return ""
+
+
+static func _is_whole(value: Variant) -> bool:
+	return value is int or (value is float and value == floorf(value))
+
+
+func size() -> int:
+	return _owned.size()
+
+
+## Everything the selection screen shows about one owned monster:
+## `slot`, `monster`, `level`, `hp` (as in battle, so already scaled), `atk`,
+## `def`, `spd`, `luck`, `elements`, `race`, `family`, `archetype`, `sets`,
+## `passives`, `texture` and, unless the whole image is used, `frame`.
+##
+## A set is `{"element", "spells"}`, each spell `{"name", "level", "elements"}`
+## with level 0 for none. An extra spell joins the first set of its own
+## element, or opens a new one.
+func info(slot: int) -> Dictionary:
+	if slot < 0 or slot >= _owned.size():
+		push_error("FormationPool: no slot %d" % slot)
+		return {}
+	var entry: Dictionary = _owned[slot]
+	var monster_name := str(entry["MONSTER"])
+	var reference: Dictionary = MonsterReferencesScript.getReference(monster_name)
+	var monster = MonsterFactoryScript.createMonster(monster_name, slot, int(entry["LEVEL"]))
+	var sets: Array = []
+	for names: Array in reference.get("SPELLS", []):
+		var spells := names.map(_spell_info)
+		sets.append({"element": _home_element(spells), "spells": spells})
+	for spell_name in entry.get("EXTRA_SPELLS", []):
+		_add_extra(sets, _spell_info(str(spell_name)))
+	var out := {
+		"slot": slot,
+		"monster": monster_name,
+		"level": int(entry["LEVEL"]),
+		"hp": int(monster.max_hitpoints) * ArcRules.HP_SCALE,
+		"atk": int(monster.atk),
+		"def": int(monster.def),
+		"spd": int(monster.speed),
+		"luck": int(monster.luck),
+		"elements": (monster.elements as Array).duplicate(),
+		"race": _known(reference.get("RACE")),
+		"family": _known(reference.get("FAMILY")),
+		"archetype": _known(reference.get("ARCHETYPE")),
+		"sets": sets,
+		"passives": (reference.get("PASSIVES", []) as Array).duplicate(),
+		"texture": str(entry["TEXTURE"]),
+	}
+	if entry.has("FRAME"):
+		out["frame"] = _frame(entry)
+	return out
+
+
+## Roster entries for the chosen slots, in the order chosen: `label` (A1 up),
+## `team`, `monster`, `level`, `texture`, `tile`, `extra_spells` and, unless the
+## whole image is used, `frame`. Empty, with an error, for a team that cannot
+## fight.
+func roster(slots: Array) -> Array:
+	var problem := team_problem(slots, _owned.size(), team_size)
+	if problem != "":
+		push_error("FormationPool: %s" % problem)
+		return []
+	var front := FRONT_TILES.duplicate()
+	var back := BACK_TILES.duplicate()
+	var out: Array = []
+	for slot in slots:
+		var entry: Dictionary = _owned[int(slot)]
+		var archetype := str(MonsterReferencesScript.getReference(entry["MONSTER"])["ARCHETYPE"])
+		var line: Array = front if FRONT_ARCHETYPES.has(archetype) else back
+		var fighter := {
+			"label": "%s%d" % [LABEL_PREFIX, out.size() + 1],
+			"team": TEAM,
+			"monster": str(entry["MONSTER"]),
+			"level": int(entry["LEVEL"]),
+			"texture": str(entry["TEXTURE"]),
+			"tile": line.pop_front(),
+			"extra_spells": (entry.get("EXTRA_SPELLS", []) as Array).duplicate(),
+		}
+		if entry.has("FRAME"):
+			fighter["frame"] = _frame(entry)
+		out.append(fighter)
+	return out
+
+
+static func _frame(entry: Dictionary) -> Rect2i:
+	var f: Array = entry["FRAME"]
+	return Rect2i(int(f[0]), int(f[1]), int(f[2]), int(f[3]))
+
+
+static func _known(value: Variant) -> String:
+	var word := "" if value == null else str(value)
+	return TBC if word == "" or word == "none" else word
+
+
+static func _spell_info(spell_name: String) -> Dictionary:
+	var reference: Dictionary = SpellReferencesScript.getReference(spell_name)
+	var level: Variant = reference.get("SEQUENCE_LEVEL")
+	return {
+		"name": spell_name,
+		"level": 0 if level == null else int(level),
+		"elements": (reference.get("ELEMENTS", ["none"]) as Array).duplicate(),
+	}
+
+
+## The element every spell of the set shares, else the first spell's first: the
+## rule the battle uses for a set's bar.
+static func _home_element(spells: Array) -> String:
+	if spells.is_empty() or (spells[0]["elements"] as Array).is_empty():
+		return "none"
+	for element in spells[0]["elements"]:
+		if spells.all(func(spell: Dictionary) -> bool: return (spell["elements"] as Array).has(element)):
+			return str(element)
+	return str(spells[0]["elements"][0])
+
+
+static func _add_extra(sets: Array, spell: Dictionary) -> void:
+	for spell_set: Dictionary in sets:
+		if (spell["elements"] as Array).has(spell_set["element"]):
+			(spell_set["spells"] as Array).append(spell)
+			return
+	sets.append({"element": _home_element([spell]), "spells": [spell]})
