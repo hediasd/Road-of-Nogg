@@ -16,6 +16,8 @@ tetris idea are gone.
 look: its sprites, sky, menu, action window, world boards, feet HP bars,
 damage numbers and moving camera.
 
+- Every battle opens on a team selection screen: pick up to four monsters from
+  the ones you own, with the selected monster's information beside them.
 - Each side stands on a grid 3 tiles deep and 5 lanes wide.
 - A fighter may move one tile, then act.
 - Where a fighter stands changes what it does and who can reach it.
@@ -39,6 +41,12 @@ damage numbers and moving camera.
 9. Each character has a `Summon` number: how many summons it can have out.
    It starts at 1, with at most 2 summons per team (he was tentative on this).
 10. Summons usually come from spells.
+11. A simple screen at the start of the battle, where the player chooses which
+    monsters to bring from a pool of monsters they own. The selection is on the
+    right, information on the currently selected monster on the left. His
+    sketch is `docs/plans/references/formation-team-select.png`: the left half
+    is a status screen from another game, the red strokes on the right are
+    monsters, and the circle is the cursor.
 
 ### How Ogre Battle 64 does it
 
@@ -66,14 +74,41 @@ rounds: the battle runs until one side has no fighters left.
 Depth 0 is the front row (nearest the enemy), 1 the middle, 2 the back. Lane is
 0 to 4, and lane N faces the enemy's lane N.
 
-**Starting formation** (same eight fighters as the arc prototype):
+**The pool**, in this order: the road's company of six
+(`data/roads.json`), then the other four fighters of the arc prototype. All
+are Level 1. It is its own data file for now; connecting it to the road's saved
+company comes later.
+
+| Slot | Catalog monster | Sprite sheet (`assets/textures/`) | Frame x, y, w, h |
+|---|---|---|---|
+| 1 | Walker of the Woods | Katherine with Hoshigami Style.png | 22, 0, 42, 64 |
+| 2 | Lesser Bigua | Hillslingon.png (stand-in) | 16, 48, 16, 16 |
+| 3 | Paper Cat | Hillslingon.png | 0, 80, 32, 32 |
+| 4 | Healer Mage | Pot Girl.png | whole image |
+| 5 | Humility | Hillslingon.png (stand-in) | 0, 48, 16, 16 |
+| 6 | Kraken Summoner | Croak.png | 96, 0, 48, 32 |
+| 7 | Polar Weather Wizard | Hillslingon.png | 32, 80, 32, 32 |
+| 8 | Snowzilla | Ice Golem.png | whole image |
+| 9 | Megidos | Hillslingon.png | 64, 80, 32, 32 |
+| 10 | Lilypad Tender | Croak.png | 0, 0, 48, 32 |
+
+Lesser Bigua and Humility have no sprite yet. Their stand-ins are placeholders
+to be replaced by Henri's art, not a design choice.
+
+**Choosing a team.** One to four monsters, each slot at most once. The enemy
+team is fixed, and may hold the same monsters. The first battle opens with
+slots 1, 4, 7 and 3 chosen (the arc prototype's team); later battles open with
+the last team chosen. R and the end of a battle lead back to this screen.
+
+**Placing the team.** Automatic, in the order chosen. Strikers and defenders
+take the first free tile of (0, 2), (0, 1), (0, 3), (0, 4). Leaders and
+controllers take the first free tile of (2, 2), (2, 1), (2, 3), (2, 0). The
+first turn's Move can adjust it. Fighters are labelled A1 to A4 in that order.
+
+**Enemy formation** (the arc prototype's enemies):
 
 | Fighter | Catalog monster | Archetype | Tile (depth, lane) |
 |---|---|---|---|
-| A1 | Walker of the Woods | leader | (1, 3) |
-| A2 | Healer Mage | leader | (2, 2) |
-| A3 | Polar Weather Wizard | controller | (2, 1) |
-| A4 | Paper Cat | striker | (0, 2) |
 | B1 | Lilypad Tender | defender | (0, 2) |
 | B2 | Snowzilla | striker | (0, 1) |
 | B3 | Megidos | striker | (0, 3) |
@@ -496,7 +531,7 @@ every turn. Measure both over the seeded battles.
 input states and a new Options window, and the feel of aiming and moving is a
 judgement call.
 
-**Depends on:** FRM-2, FRM-3, FRM-4, FRM-5.
+**Depends on:** FRM-2, FRM-3, FRM-4, FRM-5, FRM-9.
 
 **Touches:**
 - `battle/formation/FormationBattle.gd` (new)
@@ -507,8 +542,11 @@ judgement call.
 - `checks/manifests/formation.json`
 
 **End state:**
+- The scene opens on FRM-9's selection screen over the empty stage. Start
+  closes it, places the team by the rule in "Placing the team" and begins the
+  battle. R, and accept once the battle is over, lead back to it.
 - The scene plays from start to finish with keyboard and mouse, in the arc
-  prototype's look and pacing, and R starts a new battle.
+  prototype's look and pacing.
 - The menu is Action, Item, Move, Options, Run.
 - **Aiming:** area spells move an aim tile by tile and show every tile they
   will hit; the mouse does the same, and a click confirms. Single-target
@@ -545,7 +583,8 @@ may collide. Auto switched in the middle of aiming must not act twice.
 
 **Validation:**
 - Self-contained: `probe_formation_battle.gd` prints `FORMATION_BATTLE_OK` and
-  is registered. It loads the scene; walks menu, move, undo, aim, cancel and
+  is registered. It loads the scene; picks a team of two and then of four and
+  checks their tiles; walks menu, move, undo, aim, cancel and
   cast with real input events; toggles Auto during aiming; injects a summon
   table and checks that a turret and a monster appear, act and leave; runs a
   whole battle on Auto; and checks that windows keep the screen margin. The
@@ -566,19 +605,21 @@ data entry against a fixed format.
 
 **Touches:**
 - `data/formation_spells.json`
-- `battle/formation/FormationBattle.gd` (the `ROSTER` constant only)
+- `data/formation_pool.json`
+- `battle/formation/FormationBattle.gd` (the enemy roster constant only)
 - `checks/battle/probe_formation_battle.gd`
 
 **End state:**
 - Each chosen spell has a `SUMMON` entry in the format given in FRM-4, with
   exactly the creature and behaviour Henri named.
 - Each fighter he named carries its spell: through the roster key
-  `"extra_spells": [<name>]` if the catalog monster does not already know it.
-- At least one fighter on the player's side can summon.
+  `"extra_spells": [<name>]` (`"EXTRA_SPELLS"` in the pool file) if the catalog
+  monster does not already know it.
+- At least one monster in the player's pool can summon.
 - The probe casts every real summon spell once and checks that the right
   creature appears.
 
-**Implementation:** Edit only the three files above. Do not edit the rules, the
+**Implementation:** Edit only the four files above. Do not edit the rules, the
 spell catalog or the monster catalog, and invent no name. If a spell cannot be
 expressed in the format, commit `wip: FRM-7` and report it.
 
@@ -602,13 +643,14 @@ the sessions that built it cannot judge fairly.
 - `battle/formation/FormationBattle.gd`
 - `battle/formation/FormationOptionsWindow.gd`
 - `battle/formation/FormationSpellWindow.gd`
+- `battle/formation/FormationTeamSelect.gd`
 - `checks/battle/capture_formation_battle.gd`
 
-**End state:** The deferred checks of FRM-2 and FRM-6 are answered from
+**End state:** The deferred checks of FRM-2, FRM-6 and FRM-9 are answered from
 captures of real play at the default settings, small defects are fixed, and
 larger ones are reported.
 
-**Implementation (brief):** Capture a manual turn (menu, move, aim with each
+**Implementation (brief):** Capture the selection screen, a manual turn (menu, move, aim with each
 shape, cast), an Auto battle, and a board at its fullest with summons on both
 sides. Read the images. Look for: tiles hidden by sprites, marks that do not
 say what will be hit, boards or bars that collide, numbers that cannot be told
@@ -621,11 +663,83 @@ in this file goes to Henri as a question.
 **Validation:**
 - Deferred: this item is the validation.
 
+### FRM-9 — The team selection screen
+
+**Model:** Opus 5 / GPT Sol
+
+**Model rationale:** The sketch gives the arrangement but not the design. What
+to show about a monster, and how to make it read at 240 lines in the game's own
+style, has to be worked out by measuring, rendering and looking.
+
+**Depends on:** none. It reads the catalogs and its own pool file, not the
+rules.
+
+**Touches:**
+- `battle/formation/FormationTeamSelect.gd` (new)
+- `battle/formation/FormationPool.gd` (new)
+- `data/formation_pool.json` (new)
+- `checks/battle/probe_formation_select.gd` (new)
+- `checks/battle/capture_formation_select.gd` (new)
+- `checks/manifests/formation_select.json` (new)
+
+**End state:**
+- `data/formation_pool.json` holds the pool table above as
+  `{"TEAM_SIZE": 4, "DEFAULT_TEAM": [0, 3, 6, 2], "OWNED": [{"MONSTER", "LEVEL", "TEXTURE", "FRAME", "EXTRA_SPELLS"}]}`,
+  with `FRAME` left out for whole images and `EXTRA_SPELLS` optional.
+- `FormationPool.gd` is a headless `RefCounted` that loads the file, refuses a
+  bad one with a clear error, returns the information of one owned monster as
+  plain data, and turns a chosen list of slots into roster entries with
+  `label`, `team`, `monster`, `texture`, `frame`, `tile` and `extra_spells`,
+  placed by the rule in "Placing the team".
+- `FormationTeamSelect.gd` draws the screen from that plain data and emits
+  `confirmed(slots: Array)`.
+  - **Right half:** the pool as sprites in a grid of 4 columns, a cursor, a
+    mark with the pick order on every chosen monster, how many are chosen out
+    of four, and Start.
+  - **Left half:** the selected monster, arranged like the reference. On top, a
+    plate with its sprite as a portrait, name, Level, element cubes and HP.
+    Below it, two panes: ATK, DEF, SPD and LUCK with race, family and
+    archetype as separate fields; and its spells by element set, then its
+    passives.
+- Arrow keys and the mouse move the cursor, and the left half follows at once.
+  Accept or click chooses or removes a monster. A fifth pick is refused
+  visibly. Start works with at least one chosen.
+
+**Implementation (brief):**
+- Measure the reference image before laying anything out: the proportions of
+  the plate, panes, rows and gaps. Take its arrangement, not its art or fonts.
+- Draw with `battle/arc_prototype/hud/ArcPixelDraw.gd`, the MenuFull window art
+  and the game fonts, so it belongs with the action window. Follow
+  `docs/UI_DESIGN.md` section 10c. Do not edit anything in
+  `battle/arc_prototype/`.
+- The cast-iron constraint is width: the canvas is 427x240 art px and the
+  longest spell name is 160 art px wide. Walker of the Woods has seven spells
+  in two sets, so it is the case to design for. Lilypad Tender and Snowzilla
+  cover short lists and passives.
+- HP is shown as in battle: the catalog value times `HP_SCALE` (50, from
+  `ArcBattleRules.gd`).
+- A catalog value of `TBC` or a missing one is shown as `TBC`. Never invent text.
+- Commit body: the measurements, the layout chosen and why, and what was left
+  off the screen.
+
+**Risk:** Too much text on the left. Cutting information beats shrinking or
+clipping it; say what was cut.
+
+**Validation:**
+- Self-contained: `probe_formation_select.gd` prints `FORMATION_SELECT_OK` and
+  is registered in its own manifest. It checks the pool file against the
+  catalog and the sheets, the placement rule for several teams (four strikers,
+  four leaders, one alone), real input for choosing, removing, refusing a fifth
+  and starting, and that no text leaves its window for any of the ten monsters
+  at 1280x720 and 1920x1080. The capture renders Walker of the Woods, Snowzilla
+  and a full team; read the images and describe them in the commit.
+- Deferred: how the screen feels in use, for FRM-8.
+
 ## Waves
 
 | Wave | Items | Why disjoint |
 |------|-------|--------------|
-| 1 | FRM-1, FRM-2, FRM-3 | geometry and data vs. stage vs. window; no shared path. Convergence review after this wave |
+| 1 | FRM-1, FRM-2, FRM-3, FRM-9 | geometry and data vs. stage vs. action window vs. selection screen; no shared path. Convergence review after this wave |
 | 2 | FRM-4 | the rules boundary; the AI and the scene depend on it |
 | 3 | FRM-5 | needs the rules; shares the manifest with FRM-4 and FRM-6 |
 | 4 | FRM-6 | joins everything |
@@ -637,7 +751,9 @@ in this file goes to Henri as a question.
 - Launching the game into this battle, or connecting it to the road and world
   map. That follows once Henri keeps the mode, together with moving the rules
   into the simulation layer and retiring the arc prototype.
-- A formation screen before the battle. The starting formation is fixed.
+- Arranging the formation before the battle. The selection screen picks who
+  fights; the tiles are assigned automatically.
+- Owning, gaining or levelling monsters. The pool is a fixed list.
 - Ogre Battle 64's limited attacks per battle and win by damage dealt.
 - Auto per fighter, an "attack the leader" order, items, running away, large
   units that fill several tiles, tiles that keep burning, shapes that cross
