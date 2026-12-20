@@ -320,8 +320,7 @@ static func _summon_worth(rules: Rules, id: int, action: String, tile: Vector2i,
 		left += float(rules.fighter(foe)["hp"])
 		facing = facing or rules.fighter(foe)["tile"].y == tile.y
 	var worth := minf(SUMMON, left * 0.4)
-	# The rules do not offer what a spell summons, so this reads their table.
-	var monster := str(rules._table[action]["SUMMON"]["MONSTER"])
+	var monster := str(rules.summon_entry(action)["MONSTER"])
 	var archetype := str(MonsterReferencesScript.getReference(monster).get("ARCHETYPE", ""))
 	var strikes: Array = Rules.ROW_STRIKES.get(archetype, [1, 1, 1])
 	var power: Array = Rules.ROW_POWER.get(archetype, [1.0, 1.0, 1.0])

@@ -150,15 +150,17 @@ const TEAM_SUMMON_CAP := 2
 # --- Numbers ---
 
 ## HP_SCALE sets the size of the numbers; DAMAGE_SCALE is set against it, and
-## with it the length of a battle. Heals have their own scale: at the damage
-## scale a healer in the back row undoes two attackers' work every turn, and at
-## this one about one attacker's.
+## with it the length of a battle. It is tuned on `FormationAI` playing both
+## sides (median about 8 rounds, first fall about round 2); random play lasts
+## longer. Heals have their own scale: at the damage scale a healer in the back
+## row undoes two attackers' work every turn, and at this one about one
+## attacker's.
 const HP_SCALE := 50
-const DAMAGE_SCALE := 110
-const HEAL_SCALE := 50
+const DAMAGE_SCALE := 75
+const HEAL_SCALE := 35
 ## What one strike of an elementless action deals, out of a full hit. With the
-## hit chance, a striker's three from the front row come to about 1.3 full hits.
-const STRIKE_SHARE := 0.55
+## hit chance, a striker's three from the front row come to about one full hit.
+const STRIKE_SHARE := 0.4
 const STRIKE_HIT_CHANCE := 0.8
 const CRIT_MULTIPLIER := 1.25
 const DEFEND_FACTOR := 0.5
@@ -546,6 +548,12 @@ func target_kind(action: String) -> String:
 ## What has to be pointed at before acting: AIM_UNIT, AIM_TILE or AIM_NONE.
 func aim_kind(action: String) -> String:
 	return str(_plan(action)["aim"])
+
+
+## What a spell summons, as its `SUMMON` entry in the spell table, or {} when it
+## summons nothing. A copy.
+func summon_entry(action: String) -> Dictionary:
+	return (_table.get(action, {}).get("SUMMON", {}) as Dictionary).duplicate(true)
 
 
 ## The team on whose side the action lands.

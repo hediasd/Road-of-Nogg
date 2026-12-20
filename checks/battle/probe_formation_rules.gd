@@ -687,7 +687,9 @@ func _check_battles() -> void:
 			for kind: String in Rules.EVENT_KINDS:
 				_require(used.has(kind) or kind == Rules.EVENT_MOVE, "no battle had a '%s'" % kind)
 		else:
-			_require(inside > 60, "battles do not mostly last 4 to 10 rounds")
+			# Random play only has to end in reasonable time; `probe_formation_ai.gd`
+			# holds the length of sensible battles.
+			_require(rounds[SEEDS / 2] <= 18 and rounds[SEEDS * 19 / 20] <= 35, "random battles drag on")
 		_require(var_to_str(_play(11, with_summons)["log"]) == var_to_str(_play(11, with_summons)["log"]), "seed 11 did not replay")
 
 

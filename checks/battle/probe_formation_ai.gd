@@ -34,6 +34,7 @@ const CAT := "Paper Cat"
 const WIZARD := "Polar Weather Wizard"
 const LILY := "Lilypad Tender"
 const SNOW := "Snowzilla"
+const GON := "Defaultgon"
 const MEGIDOS := "Megidos"
 const KRAKEN := "Kraken Summoner"
 const HUMILITY := "Humility"
@@ -199,8 +200,9 @@ func _check_steps() -> void:
 	# A caster in the front row steps back.
 	rules = _fresh([_unit(0, WIZARD, 0, 2), _unit(0, HUMILITY, 0, 1), _unit(1, MEGIDOS, 0, 2), _unit(1, SNOW, 0, 3)])
 	_require(_ask(rules, 0)["move"] == Vector2i(1, 2), "the Wizard in front chose %s" % _ask(rules, 0))
-	# A caster in an open lane steps behind its defender.
-	rules = _fresh([_unit(0, HEALER, 2, 1), _unit(0, HUMILITY, 0, 2), _unit(1, SNOW, 0, 1), _unit(1, SNOW, 0, 2)])
+	# A caster in an open lane steps behind its defender. Against lighter hitters
+	# it may rather step aside, out of one foe's reach.
+	rules = _fresh([_unit(0, HEALER, 2, 1), _unit(0, HUMILITY, 0, 2), _unit(1, GON, 0, 1), _unit(1, GON, 0, 2)])
 	_hp(rules, 0, 0.6)
 	_require(_ask(rules, 0)["move"] == Vector2i(2, 2), "the uncovered Healer chose %s" % _ask(rules, 0))
 	# One that has its row, its cover and its targets stays.
@@ -334,6 +336,10 @@ func _check_battles() -> void:
 		_require(sums["returns"] * 50 <= sums["turns"], "%s: units step to and fro" % set_up[0])
 		_require(rows["striker"][0] * 2 > rows["striker"][0] + rows["striker"][1] + rows["striker"][2],
 			"%s: strikers hide" % set_up[0])
+		if not set_up[2]:
+			var inside := rounds.filter(func(count: int) -> bool: return count >= 4 and count <= 10).size()
+			_require(inside * 100 > seeds * 60, "%s: battles do not mostly last 4 to 10 rounds" % set_up[0])
+			_require(falls.count(1) * 2 < seeds, "%s: somebody usually falls in round 1" % set_up[0])
 		if set_up[2]:
 			_require(used.has(Rules.EVENT_SUMMON), "%s: nobody summoned" % set_up[0])
 	_require(var_to_str(_play(11, [AI.ORDER_ANY, AI.ORDER_ANY], true)["log"])
