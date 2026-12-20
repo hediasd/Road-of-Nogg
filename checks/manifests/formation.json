@@ -1,5 +1,6 @@
 {
 	"probes": [
-		{"script": "res://checks/battle/probe_formation_grid.gd", "marker": "FORMATION_GRID_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/battle/probe_formation_grid.gd", "marker": "FORMATION_GRID_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/battle/probe_formation_rules.gd", "marker": "FORMATION_RULES_OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }
