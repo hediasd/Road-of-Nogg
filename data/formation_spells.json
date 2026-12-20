@@ -1,0 +1,88 @@
+{
+	"SPELLS": {
+		"Ice Plow": {
+			"SHAPE": "lane",
+			"PLACED": "aim"
+		},
+		"Dark Nova": {
+			"SHAPE": "cross",
+			"PLACED": "aim"
+		},
+		"Bramble Crown": {
+			"SHAPE": "square3",
+			"PLACED": "aim"
+		},
+		"Roses at Summers End": {
+			"SHAPE": "all",
+			"PLACED": "aim"
+		},
+		"Corallitic Acid Reflux": {
+			"SHAPE": "all",
+			"PLACED": "aim"
+		},
+		"Wicker Man": {
+			"SHAPE": "cross",
+			"PLACED": "aim"
+		},
+		"Closing of the Third Sanctuary": {
+			"SHAPE": "square3",
+			"PLACED": "aim"
+		},
+		"Opening of the Third Sanctuary": {
+			"SHAPE": "square3",
+			"PLACED": "aim"
+		},
+		"Holy Cross": {
+			"SHAPE": "cross",
+			"PLACED": "aim"
+		},
+		"Smoke Tower": {
+			"SHAPE": "big_cross",
+			"PLACED": "aim"
+		},
+		"Sudden Storm": {
+			"SHAPE": "square2",
+			"PLACED": "aim"
+		},
+		"Corrupting Splatter": {
+			"SHAPE": "square2",
+			"PLACED": "aim"
+		},
+		"Magenta Reduction": {
+			"SHAPE": "row",
+			"PLACED": "aim"
+		},
+		"Aurora Veil": {
+			"SHAPE": "row",
+			"PLACED": "aim"
+		},
+		"Solar Storm": {
+			"SHAPE": "row_pair",
+			"PLACED": "aim"
+		},
+		"Falling Ceiling": {
+			"SHAPE": "square3",
+			"PLACED": "aim"
+		},
+		"Chill": {
+			"SHAPE": "lane",
+			"PLACED": "caster_lane"
+		},
+		"Shine": {
+			"SHAPE": "square3",
+			"PLACED": "caster"
+		},
+		"Cheers": {
+			"SHAPE": "square3",
+			"PLACED": "caster"
+		},
+		"Gather": {
+			"SHAPE": "square3",
+			"PLACED": "caster"
+		},
+		"Ooze Shield": {
+			"SHAPE": "square3",
+			"PLACED": "caster"
+		}
+	}
+}
