@@ -401,6 +401,15 @@ func _check_summon(id: int, tile: Vector2i) -> void:
 func _check_whole_battle() -> void:
 	# Leaving while something plays, then playing on.
 	await _start([WALKER, HEALER, WIZARD, CAT])
+	# Wait for something to be playing. The first step may already be over when the
+	# first frames are slow, and a fighter of the player's may be waiting: Auto
+	# hands it to the AI, which then plays.
+	var waited := 0
+	while _scene._phase != Battle.PHASE_BUSY and waited < PATIENCE:
+		if _scene._phase == Battle.PHASE_COMMAND and not _scene.auto_team_a:
+			_key(KEY_A)
+		waited += 1
+		await process_frame
 	_require(_scene._phase == Battle.PHASE_BUSY, "nothing is playing at the start")
 	_key(KEY_R)
 	await create_timer(3.0).timeout
