@@ -84,7 +84,9 @@ const STAT_COLUMNS := 2
 const STAT_LINE := 11
 const STAT_COLUMN_GAP := 12
 
-const LINE := 11
+## basis33 stands 10 px above its baseline and 4 below; at 11 a label's tails
+## would reach into the value under it.
+const LINE := 12
 const SPELL_PITCH_MAX := 14
 const SPELL_PITCH_MIN := 12
 const SET_GAP := 4
@@ -127,10 +129,53 @@ const WORD_TBC := "TBC"
 const WORD_POWER := "Power"
 const WORD_HEALS := "Heals"
 
-## The font of names, spell names, race, family and the other words set in
-## Nogg Herald. Only the font capture changes it.
-var name_font: Font = HERALD
-var name_font_size := HERALD_SIZE
+## The font of names, spell names, race, family, headings and the spell's
+## window: basis33, Henri's choice of 2026-12-21 over Nogg Herald. 16 is the
+## size at which every glyph lands on whole pixels. The font capture swaps it.
+const NAME_FONT_PATH := "res://assets/Fonts/basis33.ttf"
+const NAME_FONT_SIZE := 16
+const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789()'.,+-/"
+static var _inks := {}
+var name_font: Font = pixel_font(NAME_FONT_PATH)
+var name_font_size := NAME_FONT_SIZE
+
+
+## The rows a font's letters can cover, from the top of its line: (first, end).
+## A text's box is these rows, not the font's whole line height, which for an
+## outline font holds empty rows above and below.
+static func ink_rows(font: Font, font_size: int) -> Vector2i:
+	var key := [font.get_instance_id(), font_size]
+	if _inks.has(key):
+		return _inks[key]
+	var server := TextServerManager.get_primary_interface()
+	var shaped := server.create_shaped_text()
+	server.shaped_text_add_string(shaped, INK_SAMPLE, font.get_rids(), font_size)
+	var top := 0.0
+	var bottom := 0.0
+	for glyph: Dictionary in server.shaped_text_get_glyphs(shaped):
+		var offset: Vector2 = server.font_get_glyph_offset(glyph["font_rid"], Vector2i(font_size, 0), glyph["index"])
+		var size: Vector2 = server.font_get_glyph_size(glyph["font_rid"], Vector2i(font_size, 0), glyph["index"])
+		top = minf(top, offset.y)
+		bottom = maxf(bottom, offset.y + size.y)
+	server.free_rid(shaped)
+	var rows := Vector2i(BASELINE + floori(top), BASELINE + ceili(bottom))
+	_inks[key] = rows
+	return rows
+
+
+## An outline font set to keep its pixel grid: no smoothing, hinting or
+## sub-pixel placement, and no ligatures (some faces join "..." into one glyph).
+static func pixel_font(path: String) -> Font:
+	var font := (load(path) as FontFile).duplicate() as FontFile
+	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+	font.hinting = TextServer.HINTING_NONE
+	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	font.oversampling = 1.0
+	font.generate_mipmaps = false
+	var plain := FontVariation.new()
+	plain.base_font = font
+	plain.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("liga"): 0}
+	return plain
 
 var _monsters: Array = []
 var _limit := 0
@@ -751,11 +796,14 @@ static func _grid_size() -> Vector2i:
 func _text_item(out: Array, window: Rect2i, at: Vector2i, value: String, color: Color, font: Font,
 		font_size: int, options: Dictionary = {}) -> void:
 	var width := text_width(value, font, font_size)
-	var height := int(font.get_height(font_size))
+	var ink := ink_rows(font, font_size)
+	var height := ink.y - ink.x
+	var line_top := at.y
+	at.y += ink.x
 	var card := bool(options.get("card", false))
 	var item := {"window": window, "text": value, "full": value, "color": color, "font": font,
 		"size": font_size, "fades": bool(options.get("fades", true)), "card": card, "cut": false,
-		"scroll": -1, "rect": Rect2i(at, Vector2i(width, height))}
+		"scroll": -1, "rect": Rect2i(at, Vector2i(width, height)), "line_top": line_top}
 	var room := int(options.get("room", -1))
 	if room >= 0 and width > room:
 		item["rect"] = Rect2i(at, Vector2i(room, height))
@@ -869,10 +917,10 @@ func _draw_item(item: Dictionary, alpha: float) -> void:
 		var shadow := Color(SHADOW, alpha)
 		var rect: Rect2i = item["rect"]
 		if int(item["scroll"]) >= 0:
-			_write_clipped(rect, Vector2i(rect.position.x - int(item["scroll"]), rect.position.y), item["full"],
+			_write_clipped(rect, Vector2i(rect.position.x - int(item["scroll"]), int(item["line_top"])), item["full"],
 				color, shadow, item["font"], item["size"])
 		else:
-			_write(rect.position, item["text"], color, shadow, item["font"], item["size"])
+			_write(Vector2i(rect.position.x, int(item["line_top"])), item["text"], color, shadow, item["font"], item["size"])
 	elif item.has("cubes"):
 		_draw_cubes(item, alpha)
 	elif item.has("tile"):

@@ -200,7 +200,7 @@ func _check_windows(at: String) -> void:
 		_require(inside.encloses(rect), "%s: '%s' at %s leaves %s" % [at, label, rect, inside])
 		_require(window != _screen.plate_rect() or rect.end.x < portrait_x, "%s: '%s' runs into the portrait" % [at, label])
 		if items[index].has("font"):
-			_require(items[index]["font"] in [PixelDraw.TERMINAL, PixelDraw.HERALD], "%s: '%s' is not in a game font" % [at, label])
+			_require(items[index]["font"] in [PixelDraw.TERMINAL, _screen.name_font], "%s: '%s' is not in a game font" % [at, label])
 			_check_fit(at, items[index])
 		for other in index:
 			# The spell's window lies over the pool; what it covers may sit under it.
