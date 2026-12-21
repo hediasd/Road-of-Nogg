@@ -7,10 +7,18 @@
 ## 2. PLACEMENT. Four strikers, four leaders, a mixed team, the default team and
 ##    one alone stand where the rule puts them, labelled in the order chosen.
 ## 3. TEXT. For each owned monster, at 1280x720 and 1920x1080, with a full team
-##    and a refusal showing: the windows keep the screen margin, everything
-##    written stays inside its window and nothing written overlaps.
-## 4. INPUT. Real key and mouse events, pushed through the window, move the
+##    and a refusal showing, and with each of its spells' windows open, at rest
+##    and mid-scroll: the windows keep the screen margin, everything written
+##    stays inside its window and nothing written overlaps. Stats read LCK, not
+##    LUCK; Archetype is not shown.
+## 4. SCROLL. A name too long for its room rests cut with "...", scrolls in whole
+##    pixels to its end, holds, and starts again cut.
+## 5. MARKS. Chosen monsters carry the light blue outline and no number.
+## 6. INPUT. Real key and mouse events, pushed through the window, move the
 ##    cursor, choose, remove, refuse a fifth, refuse an empty start, and start.
+##    A click on a spell opens its window; a second click, a click elsewhere,
+##    Esc, a right click or a key closes it, and while it is open the mouse
+##    does not move the cursor or choose.
 
 extends SceneTree
 
@@ -45,6 +53,7 @@ func _run() -> void:
 		_check_refusals()
 		_check_placement()
 		await _check_text()
+		await _check_scroll()
 		await _check_input()
 	_finish()
 
@@ -67,6 +76,10 @@ func _check_pool() -> void:
 			return spell_set["spells"].map(func(spell: Dictionary) -> String: return spell["name"]))
 		_require(str(names) == str(catalog["SPELLS"]), "%s: spells are %s" % [OWNED[slot], names])
 		_require(str(info["passives"]) == str(catalog.get("PASSIVES", [])), "%s: passives differ" % OWNED[slot])
+		for spell_set: Dictionary in info["sets"]:
+			for spell: Dictionary in spell_set["spells"]:
+				for key in PoolScript.DETAIL_KEYS:
+					_require(spell.has(key), "%s: %s has no %s for its window" % [OWNED[slot], spell["name"], key])
 		var image: Image = SelectScript._load_image(info["texture"])
 		var region: Rect2i = info.get("frame", Rect2i(Vector2i.ZERO, image.get_size()))
 		_require(Rect2i(Vector2i.ZERO, image.get_size()).encloses(region),
@@ -143,18 +156,32 @@ func _check_text() -> void:
 		for slot in monsters.size():
 			_screen.open(monsters, _pool.team_size, [slot])
 			_check_windows("%s, slot %d" % [view, slot])
+			_require(_shows("LCK") and not _shows("LUCK") and not _shows("Archetype"),
+				"%s, slot %d: the stats read LUCK, or Archetype is shown" % [view, slot])
 			for word in [SelectScript.WORD_FULL, SelectScript.WORD_EMPTY]:
 				_screen._refuse(word)
 				for step in 12:
 					_screen._refuse_t = step * 0.015
 					_check_windows("%s, slot %d, refusing" % [view, slot])
+			_screen._refuse_t = SelectScript.REFUSE_TIME
+			for spell in _screen._spell_list().size():
+				_screen._open_card(spell)
+				for seconds in [0.0, SelectScript.SCROLL_HOLD + 0.3, SelectScript.SCROLL_HOLD + 2.0, 30.0]:
+					_screen._scroll_t = seconds
+					_screen._card_t = seconds
+					_check_windows("%s, slot %d, spell %d at %.1fs" % [view, slot, spell, seconds])
+			_screen._close_card()
+		_check_marks("%s" % view)
 	host.queue_free()
 	await process_frame
 
 
 func _check_windows(at: String) -> void:
 	var safe := Rect2i(Vector2i.ZERO, Vector2i(_screen.size)).grow(-PixelDraw.SCREEN_MARGIN)
-	for window: Rect2i in [_screen.plate_rect(), _screen.stats_rect(), _screen.spells_rect(), _screen.pool_rect()]:
+	var windows: Array = [_screen.plate_rect(), _screen.stats_rect(), _screen.spells_rect(), _screen.pool_rect()]
+	if not _screen.card_spell().is_empty():
+		windows.append(_screen.card_rect())
+	for window: Rect2i in windows:
 		_require(safe.encloses(window), "%s: window %s leaves the margin %s" % [at, window, safe])
 	var cells: Array = range(_pool.size()).map(_screen.cell_rect)
 	cells.append(_screen.start_rect())
@@ -174,11 +201,84 @@ func _check_windows(at: String) -> void:
 		_require(window != _screen.plate_rect() or rect.end.x < portrait_x, "%s: '%s' runs into the portrait" % [at, label])
 		if items[index].has("font"):
 			_require(items[index]["font"] in [PixelDraw.TERMINAL, PixelDraw.HERALD], "%s: '%s' is not in a game font" % [at, label])
+			_check_fit(at, items[index])
 		for other in index:
+			# The spell's window lies over the pool; what it covers may sit under it.
+			if bool(items[index]["card"]) != bool(items[other]["card"]):
+				continue
 			# Line cells may touch by their empty top and bottom rows.
 			var mine := rect.grow_individual(0, -1, 0, -1)
 			_require(not mine.intersects((items[other]["rect"] as Rect2i).grow_individual(0, -1, 0, -1)),
 				"%s: '%s' overlaps '%s'" % [at, label, items[other].get("text", items[other].get("cubes"))])
+
+
+## A text shown whole fits its rect; a cut one ends in "..." and fits its room;
+## a scrolling one has moved a whole number of pixels, no further than its end.
+func _check_fit(at: String, item: Dictionary) -> void:
+	var rect: Rect2i = item["rect"]
+	var shown := str(item["text"])
+	var width: int = _screen.text_width(shown, item["font"], item["size"])
+	var full: int = _screen.text_width(str(item["full"]), item["font"], item["size"])
+	if bool(item["cut"]):
+		_require(shown.ends_with(SelectScript.ELLIPSIS) and width <= rect.size.x and full > rect.size.x,
+			"%s: '%s' is cut wrongly to '%s'" % [at, item["full"], shown])
+	elif int(item["scroll"]) >= 0:
+		_require(shown == item["full"] and int(item["scroll"]) <= full - rect.size.x,
+			"%s: '%s' scrolls %d, past its end" % [at, item["full"], item["scroll"]])
+	else:
+		_require(shown == item["full"] and width == rect.size.x, "%s: '%s' is shown as '%s'" % [at, item["full"], shown])
+
+
+## Chosen monsters have the light blue outline over their cell, and nothing is
+## written in any cell.
+func _check_marks(at: String) -> void:
+	_screen.open(_monsters(), _pool.team_size, [0, 3, 6])
+	var marks: Array = _screen.chosen_marks()
+	_require(marks.map(func(mark: Dictionary) -> int: return mark["slot"]) == [0, 3, 6],
+		"%s: chosen monsters are marked %s" % [at, marks])
+	for mark: Dictionary in marks:
+		_require(mark["rect"] == _screen.cell_rect(mark["slot"]) and mark["tint"] == SelectScript.MARK_FILL,
+			"%s: the mark on %d is %s" % [at, mark["slot"], mark])
+	for item: Dictionary in _screen.items():
+		if not item.has("text"):
+			continue
+		for slot in _pool.size():
+			_require(not (item["rect"] as Rect2i).intersects(_screen.cell_rect(slot)),
+				"%s: '%s' is written over monster %d" % [at, item["text"], slot])
+
+
+## Walker's last spell: cut at first, then a pixel every 1/SCROLL_SPEED s up to
+## its end, held there, and cut again once the cycle is over.
+func _check_scroll() -> void:
+	_screen = SelectScript.new()
+	var host := PixelDraw.build_host(_screen, VIEWS[0])
+	root.add_child(host)
+	await process_frame
+	_screen.open(_monsters(), _pool.team_size, [])
+	var spell := "Roses at Summers End"
+	var item := _item_for(spell)
+	_require(bool(item.get("cut", false)) and str(item.get("text", "")).ends_with("..."),
+		"'%s' does not rest cut with '...': %s" % [spell, item])
+	if failures.is_empty():
+		var over: int = _screen.text_width(spell, item["font"], item["size"]) - (item["rect"] as Rect2i).size.x
+		var cycle: float = SelectScript.SCROLL_HOLD * 2.0 + over / SelectScript.SCROLL_SPEED
+		var expected := [[SelectScript.SCROLL_HOLD - 0.05, -1], [SelectScript.SCROLL_HOLD + 0.01, 0],
+			[SelectScript.SCROLL_HOLD + 0.56, 11], [SelectScript.SCROLL_HOLD + over / SelectScript.SCROLL_SPEED + 0.5, over],
+			[cycle - 0.05, over], [cycle + 0.05, -1], [cycle + SelectScript.SCROLL_HOLD + 0.56, 11]]
+		for pair: Array in expected:
+			_screen._scroll_t = pair[0]
+			item = _item_for(spell)
+			_require(int(item["scroll"]) == int(pair[1]) and bool(item["cut"]) == (int(pair[1]) == -1),
+				"at %.2fs '%s' scrolls %d, cut %s, not %d" % [pair[0], spell, item["scroll"], item["cut"], pair[1]])
+	host.queue_free()
+	await process_frame
+
+
+func _item_for(full: String) -> Dictionary:
+	for item: Dictionary in _screen.items():
+		if item.get("full", "") == full and not bool(item["card"]):
+			return item
+	return {}
 
 
 func _check_input() -> void:
@@ -229,11 +329,58 @@ func _check_input() -> void:
 	_require(_started == [[6, 3]], "Start by key emits %s" % [_started])
 	_click((_screen.start_rect() as Rect2i).get_center(), true)
 	_require(_started == [[6, 3], [6, 3]], "Start by click emits %s" % [_started])
+	_check_card_input()
 	_screen.close()
 	_key(KEY_ENTER)
 	_require(_started.size() == 2, "a closed screen still takes input")
 	scene.queue_free()
 	await process_frame
+
+
+## Opens and closes the spell's window every way it may be, on Walker.
+func _check_card_input() -> void:
+	_mouse(0, false)
+	var spells: Array = _screen._spell_list()
+	var last: int = spells.size() - 1
+	_spell_click(last, MOUSE_BUTTON_LEFT)
+	_require(_screen.card_spell().get("name", "") == spells[last]["name"], "a click on a spell opens %s" % [_screen.card_spell()])
+	var safe := Rect2i(Vector2i.ZERO, Vector2i(_screen.size)).grow(-PixelDraw.SCREEN_MARGIN)
+	_require(safe.encloses(_screen.card_rect()), "the last spell's window %s leaves the margin" % _screen.card_rect())
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	_require(_screen.card_spell().get("name", "") == spells[0]["name"], "a click on another spell opens %s" % [_screen.card_spell()])
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	_require(_screen.card_spell().is_empty(), "a second click leaves the window open")
+	var chosen: Array[int] = _screen.chosen()
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	# A monster in the top row, clear of the window.
+	_require(not _screen.card_rect().intersects(_screen.cell_rect(1)), "the window covers the top row")
+	_mouse(1, true)
+	_require(_screen.card_spell().is_empty() and _screen.chosen() == chosen and _screen.cursor() == 0,
+		"a click on a monster with the window open does more than close it")
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	_click((_screen.card_rect() as Rect2i).get_center(), true)
+	_require(not _screen.card_spell().is_empty(), "a click inside the window closes it")
+	_key(KEY_ESCAPE)
+	_require(_screen.card_spell().is_empty(), "Esc leaves the window open")
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	_spell_click(0, MOUSE_BUTTON_RIGHT)
+	_require(_screen.card_spell().is_empty(), "a right click leaves the window open")
+	_spell_click(0, MOUSE_BUTTON_LEFT)
+	_key(KEY_RIGHT)
+	_require(_screen.card_spell().is_empty() and _screen.cursor() == 1, "Right with the window open goes to %d" % _screen.cursor())
+
+
+func _spell_click(index: int, button: MouseButton) -> void:
+	var at := Vector2((_screen.spell_rect(index) as Rect2i).get_center() * PixelDraw.scale_for(root.size)) + Vector2.ONE
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	root.push_input(motion, true)
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.position = at
+		event.pressed = pressed
+		root.push_input(event, true)
 
 
 func _shows(value: String) -> bool:

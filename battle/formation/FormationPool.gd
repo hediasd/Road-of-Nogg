@@ -12,6 +12,7 @@
 extends RefCounted
 
 const ArcRules = preload("res://battle/arc_prototype/ArcBattleRules.gd")
+const RulesScript = preload("res://battle/formation/FormationRules.gd")
 const MonsterFactoryScript = preload("res://content/MonsterFactory.gd")
 const MonsterReferencesScript = preload("res://content/MonsterReferences.gd")
 const SpellReferencesScript = preload("res://content/SpellReferences.gd")
@@ -30,6 +31,10 @@ const FRONT_ARCHETYPES := ["striker", "defender"]
 const BACK_ARCHETYPES := ["leader", "controller"]
 ## A row has tiles for this many, so a team cannot be larger.
 const MAX_TEAM_SIZE := 4
+## What the selection screen's spell window shows of a spell, taken from the
+## rules' own window row so the two windows say the same thing.
+const DETAIL_KEYS := ["target", "tiles", "reach", "power", "power_lines", "power_flat", "heals", "rest",
+	"status", "negative", "desc"]
 
 var team_size := 0
 var default_team: Array[int] = []
@@ -130,8 +135,9 @@ func size() -> int:
 ## `passives`, `texture` and, unless the whole image is used, `frame`.
 ##
 ## A set is `{"element", "spells"}`, each spell `{"name", "level", "elements"}`
-## with level 0 for none. An extra spell joins the first set of its own
-## element, or opens a new one.
+## with level 0 for none, plus the DETAIL_KEYS of the battle's spell window row
+## as the monster would stand at the start of a battle. An extra spell joins
+## the first set of its own element, or opens a new one.
 func info(slot: int) -> Dictionary:
 	if slot < 0 or slot >= _owned.size():
 		push_error("FormationPool: no slot %d" % slot)
@@ -146,6 +152,7 @@ func info(slot: int) -> Dictionary:
 		sets.append({"element": _home_element(spells), "spells": spells})
 	for spell_name in entry.get("EXTRA_SPELLS", []):
 		_add_extra(sets, _spell_info(str(spell_name)))
+	_add_details(slot, sets)
 	var out := {
 		"slot": slot,
 		"monster": monster_name,
@@ -197,6 +204,36 @@ func roster(slots: Array) -> Array:
 			fighter["frame"] = _frame(entry)
 		out.append(fighter)
 	return out
+
+
+## Fills in each spell's DETAIL_KEYS from a rules instance holding the monster
+## alone, where it would stand as a first pick, against a copy of itself.
+## `matchups` and the bar are left out: they depend on the battle.
+func _add_details(slot: int, sets: Array) -> void:
+	var entry: Dictionary = _owned[slot]
+	var archetype := str(MonsterReferencesScript.getReference(entry["MONSTER"]).get("ARCHETYPE", ""))
+	var unit := {
+		"label": "%s1" % LABEL_PREFIX,
+		"team": TEAM,
+		"monster": str(entry["MONSTER"]),
+		"level": int(entry["LEVEL"]),
+		"tile": FRONT_TILES[0] if FRONT_ARCHETYPES.has(archetype) else BACK_TILES[0],
+		"extra_spells": (entry.get("EXTRA_SPELLS", []) as Array).duplicate(),
+	}
+	var foe := unit.duplicate()
+	foe["label"] = "B1"
+	foe["team"] = 1 - TEAM
+	foe["tile"] = FRONT_TILES[0]
+	foe["extra_spells"] = []
+	var rules = RulesScript.new()
+	if not rules.setup([unit, foe], 0):
+		return
+	for spell_set: Dictionary in sets:
+		for spell: Dictionary in spell_set["spells"]:
+			var row: Dictionary = rules.spell_info(0, str(spell["name"]))
+			for key in DETAIL_KEYS:
+				if row.has(key):
+					spell[key] = row[key]
 
 
 static func _frame(entry: Dictionary) -> Rect2i:
