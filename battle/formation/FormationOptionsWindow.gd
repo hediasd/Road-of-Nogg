@@ -1,6 +1,6 @@
 ## The formation battle's Options window: one row per setting, its name on the
-## left and every value it can take beside it, the one in force marked with the
-## game's pointer. It opens in the action menu's place and is drawn with the same
+## left and every value it can take beside it, the one in force carried by the menu's
+## selection bar. It opens in the action menu's place and is drawn with the same
 ## frame, title tab, fonts and selection bar.
 ##
 ## Up and down change the row, left and right the value; the window keeps the
@@ -10,11 +10,10 @@
 extends "res://battle/arc_prototype/hud/ArcActionMenu.gd"
 
 ## Space between the names and the first value, and between two values. A value's
-## pointer sits inside its own box.
+## box holds its text with VALUE_PAD on each side.
 const NAME_GAP := 10
 const VALUE_GAP := 8
-const POINTER_W := 8
-const POINTER_GAP := 3
+const VALUE_PAD := 4
 const SOFT := Color8(176, 184, 186)
 
 ## One entry per row: {"label": String, "values": Array of String}.
@@ -63,7 +62,7 @@ func value_at(point: Vector2) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-## A value's clickable box: its pointer's room, its text, and the row's height.
+## A value's clickable box: its text with its padding, and the row's height.
 func value_rect(row: int, i: int) -> Rect2i:
 	var cell := cell_rect(row)
 	var x := cell.position.x + GUTTER + _names_width() + NAME_GAP
@@ -77,7 +76,7 @@ func _values(row: int) -> Array:
 
 
 func _value_width(row: int, i: int) -> int:
-	return POINTER_W + POINTER_GAP + text_width(str(_values(row)[i]))
+	return text_width(str(_values(row)[i])) + 2 * VALUE_PAD
 
 
 func _names_width() -> int:
@@ -107,7 +106,6 @@ func _draw() -> void:
 		var tab := tab_rect()
 		frame(tab)
 		text(tab.position + Vector2i(FRAME_BORDER + TAB_PAD, FRAME_BORDER + 1), title, INK, SHADOW)
-	_highlight(cell_rect(_index))
 	for row in _rows.size():
 		var cell := cell_rect(row)
 		# As in the base: the glyphs sit 2 pixels below the text cell's top and are 8 tall.
@@ -117,6 +115,6 @@ func _draw() -> void:
 			var box := value_rect(row, i)
 			var on := i == _chosen[row]
 			if on:
-				pointer(Vector2i(box.position.x, cell.position.y + (cell.size.y - 7) / 2), INK, SHADOW)
-			text(Vector2i(box.position.x + POINTER_W + POINTER_GAP, y), str(_values(row)[i]),
+				_highlight(box)
+			text(Vector2i(box.position.x + VALUE_PAD, y), str(_values(row)[i]),
 				INK if on else DIM, SHADOW)
