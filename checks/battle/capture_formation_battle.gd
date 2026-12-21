@@ -14,7 +14,8 @@
 ##   over.png         the end
 ##   hd_*.png         the menu and an aim at 1920x1080
 ##
-## Images land in `battle_output/formation_battle/` (gitignored). Needs a renderer,
+## The camera glides to each new framing in about a second, so pictures of a new phase wait
+## that long. Images land in `battle_output/formation_battle/` (gitignored). Needs a renderer,
 ## so it is not registered in a probe manifest:
 ##
 ##   ./Godot_v4.4-stable_win64.exe --path . --script checks/battle/capture_formation_battle.gd
@@ -78,16 +79,16 @@ func _shoot_turn() -> void:
 	await _save("menu")
 	_key(KEY_DOWN)
 	_key(KEY_ENTER)
-	await _save("move", 0.4)
+	await _save("move", 1.2)
 	_key(KEY_ESCAPE)
 	_scene._menu.select(3)
 	_key(KEY_ENTER)
-	await _save("options", 0.2)
+	await _save("options", 1.0)
 	_key(KEY_ESCAPE)
 	_scene._menu.select(0)
 	_key(KEY_ENTER)
 	_key(KEY_ENTER)
-	await _save("target", 0.8)
+	await _save("target", 1.2)
 	# On Auto until a foe's blow is landing.
 	_key(KEY_A)
 	while _scene._landing.is_empty() or int(_scene._landing["team"]) == 1:
@@ -106,9 +107,9 @@ func _shoot_shapes() -> void:
 	for shape: String in SHAPES:
 		_open_spell(SHAPES[shape])
 		if shape == "cross":
-			await _save("window", 0.3)
+			await _save("window", 1.0)
 		_key(KEY_ENTER)
-		await _save("aim_%s" % shape, 0.7)
+		await _save("aim_%s" % shape, 1.2)
 		if shape == "cross":
 			_viewport.size = VIEW_HD
 			await _save("hd_aim", 0.5)
@@ -167,7 +168,7 @@ func _shoot_full_board() -> void:
 	_viewport.size = VIEW
 	_open_spell("Aurora Veil")
 	_key(KEY_ENTER)
-	await _save("full_aim", 0.7)
+	await _save("full_aim", 1.2)
 	_key(KEY_ENTER)
 	await _save("full_blow", 0.62)
 	_key(KEY_A)

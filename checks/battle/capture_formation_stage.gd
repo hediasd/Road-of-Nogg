@@ -1,18 +1,29 @@
-## Renders the formation battle's stage so it can be looked at, and measures it:
+## Renders the formation battle's stage so it can be looked at, and measures its camera.
 ##
-##   empty.png         the board alone
-##   formation.png     the starting formation, the actor's tile marked
-##   menu.png          the same with the prompt, the main menu and the feet bars, to judge room
-##   aim_square3.png   a square3 aim on the enemy side, with every enemy tile in reach
+## The camera frames what the scene names (`FormationStage.set_frame`); these pictures use
+## the framings the battle scene uses:
+##
+##   empty.png         the whole board, as behind the team selection
+##   formation.png     a unit's turn: that unit alone, in the room above the main menu
+##   menu.png          the same with the prompt, the main menu and the feet bars
+##   aim_square3.png   a square3 aim: every enemy tile can be chosen, so all fifteen
 ##   aim_big_cross.png a big_cross aim, the same way
-##   orbit_left.png    the idle orbit's two extremes, with a fighter on every corner tile
-##   orbit_right.png
+##   blow.png          the big_cross playing: the caster and where it lands
+##   blow_wide.png     the widest action: a back-corner caster on a whole side
+##   orbit_left.png    the aim framing at the idle orbit's two extremes, a fighter on every
+##   orbit_right.png   corner tile
 ##
-## It then prints, over the entrance, the idle orbit and every focus:
-##   - how many tiles ever left the screen (must be 0);
-##   - whether `tile_at` finds every tile again from its centre;
-##   - the furthest the tiles reach under the main menu on team A's turns, and
-##     the furthest the head of a 32 px fighter reaches behind the prompt, in screen pixels.
+## and, for Henri to compare, `alternatives/<name>_{menu,aim_big_cross,blow}.png` at the
+## other closest distances in ALTERNATIVES.
+##
+## It then prints, over every framing at every pose of the entrance, the idle orbit and the
+## lean:
+##   - how many framed points (tile corners and the head above each tile) ever leave their
+##     screen box, which keeps clear of the prompt and the windows (must be 0);
+##   - whether `tile_at` finds every framed tile again from its centre (must be all);
+##   - the camera's distance and a 32 px sprite's width at 1280x720 in each framing;
+## and, with the framing jumping on its real spring, how far points stray outside the box
+## while the camera glides, and how long until it has settled.
 ##
 ## The images land in `battle_output/formation_stage/`, which is gitignored. Needs a
 ## renderer, so it is not registered in a probe manifest:
@@ -29,6 +40,10 @@ const PromptScript = preload("res://battle/arc_prototype/hud/ArcPromptPlate.gd")
 const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
 const OUT_DIR := "res://battle_output/formation_stage"
 const VIEW := Vector2i(1280, 720)
+## The battle scene's gap between the board and the prompt or a window, in HUD pixels.
+const ROOM_GAP := 8
+## Other closest distances to show Henri, beside the stage's own.
+const ALTERNATIVES := {"closer": 11.0, "farther": 16.5}
 
 ## Sprites, as [texture, frame]; a frame of zero size means the whole image.
 const SHEET := "res://assets/textures/Hillslingon.png"
@@ -61,10 +76,10 @@ const SQUARE3 := [Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3), Vector2i(1, 1)
 const BIG_CROSS := [Vector2i(0, 2), Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(1, 3),
 	Vector2i(1, 4), Vector2i(2, 2)]
 
-## How long a battle the orbit is followed through, and how often the focus jumps.
-const FOLLOW_SECONDS := 900.0
-const FOLLOW_STEP := 0.1
-const FOCUS_SECONDS := 1.7
+## How long a battle the spring is followed through, and how often the framing jumps.
+const FOLLOW_SECONDS := 600.0
+const FOLLOW_STEP := 1.0 / 60.0
+const FRAME_SECONDS := 2.5
 
 var _stage: Node3D
 var _units: Array[Node3D] = []
@@ -80,7 +95,7 @@ func _init() -> void:
 
 
 func _run() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR + "/alternatives"))
 	DisplayServer.window_set_size(VIEW)
 	root.size = VIEW
 	_stage = StageScript.new()
@@ -90,53 +105,135 @@ func _run() -> void:
 	_build_hud()
 	await process_frame
 
-	_hold(Vector2.ZERO, null)
+	_stage.set_frame([], _room())
+	_stage.hold(Vector2.ZERO, 0.0)
 	await _save("empty")
 
-	var actor := {"team": 0, "tile": Vector2i(2, 2)}
-	var active := {"team": 0, "tile": Vector2i(2, 2), "kind": "active"}
 	_place(FORMATION)
-	_stage.set_marks([active])
-	_hold(Vector2.ZERO, actor)
-	await _save("formation")
-	_show_hud(true)
-	await _save("menu")
-	_show_hud(false)
-
-	var target := {"team": 1, "tile": Vector2i(1, 2)}
+	await _shoot_turn("")
 	for shape: Array in [["square3", SQUARE3], ["big_cross", BIG_CROSS]]:
-		var marks := [active]
-		for tile in _all_tiles():
-			marks.append({"team": 1, "tile": tile, "kind": "reach"})
-		for tile: Vector2i in shape[1]:
-			marks.append({"team": 1, "tile": tile, "kind": "aim"})
-		_stage.set_marks(marks)
-		_hold(Vector2.ZERO, target)
-		await _save("aim_%s" % shape[0])
-	_stage.set_marks([])
+		await _shoot_aim(shape[0], shape[1], "")
+	await _shoot_blow(BIG_CROSS, "blow", "")
+	# The widest: a back-corner caster and a whole side.
+	_place(CORNERS)
+	_frame_tiles([{"team": 0, "tile": Vector2i(2, 0)}] + _side(1), _room())
+	_stage.set_marks(_marks(0, Vector2i(2, 0), _all_tiles(), "aim"))
+	_hold_on({"team": 0, "tile": Vector2i(2, 0)})
+	await _save("blow_wide")
 
 	var span := _idle_span()
-	_place(CORNERS)
-	_hold(Vector2(span.x, 0.0), null)
+	_frame_tiles(_side(1), _room())
+	_stage.set_marks(_marks(0, Vector2i(2, 2), _all_tiles(), "reach"))
+	var middle: Vector3 = _stage.tile_position(1, Vector2i(1, 2))
+	_stage.hold(Vector2(span.x, 0.0), StageScript.lean_goal(middle))
 	await _save("orbit_left")
-	_hold(Vector2(span.y, 0.0), null)
+	_stage.hold(Vector2(span.y, 0.0), StageScript.lean_goal(middle))
 	await _save("orbit_right")
+	_stage.set_marks([])
 
-	var lost := _measure(span)
-	if lost > 0:
-		push_error("FORMATION_STAGE: %d tiles left the screen" % lost)
+	for name: String in ALTERNATIVES:
+		_stage.closest = ALTERNATIVES[name]
+		_place(FORMATION)
+		await _shoot_turn("alternatives/%s_" % name)
+		var turn_width := _sprite_width(_stage.tile_position(0, Vector2i(2, 2)))
+		await _shoot_aim("big_cross", BIG_CROSS, "alternatives/%s_" % name)
+		var aim_width := _sprite_width(_stage.tile_position(1, Vector2i(1, 2)))
+		await _shoot_blow(BIG_CROSS, "blow", "alternatives/%s_" % name)
+		print("alternative %s: closest %.1f, a sprite %.0f px wide on a turn, %.0f aiming" % [name,
+			ALTERNATIVES[name], turn_width, aim_width])
+	_stage.closest = StageScript.CAMERA_CLOSEST
+
+	var failed := _measure(span) + _follow()
+	if failed > 0:
+		push_error("FORMATION_STAGE: %d framing failures" % failed)
 		quit(1)
 		return
 	print("FORMATION_STAGE_CAPTURED to %s" % ProjectSettings.globalize_path(OUT_DIR))
 	quit(0)
 
 
-## Holds the camera at an orbit pose, fully leaned toward a {"team", "tile"} or null.
-func _hold(pose: Vector2, focus: Variant) -> void:
-	var point: Variant = null
-	if focus != null:
-		point = _stage.tile_position(focus["team"], focus["tile"])
-	_stage.pose_camera(pose, StageScript.lean_goal(point))
+## A2 at (2, 2) takes its turn: the room above the menu, then the menu itself.
+func _shoot_turn(prefix: String) -> void:
+	var actor := {"team": 0, "tile": Vector2i(2, 2)}
+	_frame_tiles([actor], _turn_room())
+	_stage.set_marks(_marks(0, Vector2i(2, 2), [], ""))
+	_hold_on(actor)
+	if prefix == "":
+		await _save("formation")
+	_show_hud(true, true, "A1: choose an action.")
+	await _save(prefix + "menu")
+	_show_hud(false)
+
+
+## Every enemy tile can be chosen; the shape is aimed at (1, 2).
+func _shoot_aim(shape: String, tiles: Array, prefix: String) -> void:
+	_frame_tiles(_side(1), _room())
+	var marks := _marks(0, Vector2i(2, 2), _all_tiles(), "reach")
+	for tile: Vector2i in tiles:
+		marks.append({"team": 1, "tile": tile, "kind": "aim"})
+	_stage.set_marks(marks)
+	_hold_on({"team": 1, "tile": Vector2i(1, 2)})
+	_show_hud(true, false, "A1: choose a tile.")
+	await _save("%saim_%s" % [prefix, shape])
+	_show_hud(false)
+	_stage.set_marks([])
+
+
+## The shape playing: its caster and where it lands.
+func _shoot_blow(tiles: Array, name: String, prefix: String) -> void:
+	var framed: Array = [{"team": 0, "tile": Vector2i(2, 2)}]
+	for tile: Vector2i in tiles:
+		framed.append({"team": 1, "tile": tile})
+	_frame_tiles(framed, _room())
+	_stage.set_marks(_marks(0, Vector2i(2, 2), tiles, "aim"))
+	var middle: Vector3 = (_stage.tile_position(0, Vector2i(2, 2)) + _stage.tile_position(1, Vector2i(1, 2))) * 0.5
+	_stage.hold(Vector2.ZERO, StageScript.lean_goal(middle))
+	_show_hud(true, false, "A1: a spell.")
+	await _save(prefix + name)
+	_show_hud(false)
+	_stage.set_marks([])
+
+
+func _frame_tiles(tiles: Array, box: Rect2) -> void:
+	_stage.set_frame(tiles, box)
+
+
+## Holds the camera at rest, fully leaned toward a {"team", "tile"}.
+func _hold_on(focus: Dictionary) -> void:
+	_stage.hold(Vector2.ZERO, StageScript.lean_goal(_stage.tile_position(focus["team"], focus["tile"])))
+
+
+## The actor's active mark, plus `tiles` on team B as `kind`.
+func _marks(team: int, tile: Vector2i, tiles: Array, kind: String) -> Array:
+	var marks := [{"team": team, "tile": tile, "kind": "active"}]
+	for other: Vector2i in tiles:
+		marks.append({"team": 1, "tile": other, "kind": kind})
+	return marks
+
+
+# --- Rooms, as the battle scene computes them ----------------------------------
+
+func _scale() -> float:
+	return float(PixelDrawScript.scale_for(VIEW))
+
+
+func _prompt_bottom() -> float:
+	return float((PixelDrawScript.SCREEN_MARGIN + PixelDrawScript.FRAME_BORDER * 2 + 17) * _scale())
+
+
+## Under the prompt, inside the margin, above the lowest feet bars.
+func _room() -> Rect2:
+	var margin := PixelDrawScript.SCREEN_MARGIN * _scale()
+	var top := _prompt_bottom() + ROOM_GAP * _scale()
+	var bottom := VIEW.y - margin - ROOM_GAP * _scale()
+	return Rect2(margin, top, VIEW.x - margin * 2.0, bottom - top)
+
+
+## The room above the main menu.
+func _turn_room() -> Rect2:
+	var room := _room()
+	room.end.y = (_menu.window_rect().position.y - ROOM_GAP) * _scale()
+	return room
 
 
 # --- Measuring ---------------------------------------------------------------
@@ -149,92 +246,156 @@ func _all_tiles() -> Array[Vector2i]:
 	return out
 
 
+func _side(team: int) -> Array:
+	var out := []
+	for tile in _all_tiles():
+		out.append({"team": team, "tile": tile})
+	return out
+
+
+## Every framing the battle uses, as [name, tiles, box, lean focus]: the whole board; a turn
+## on every tile; a step from every tile; aiming at either side; a one-tile blow and a whole
+## side from every tile.
+func _framings() -> Array:
+	var out := [["board", [], _room(), null]]
+	for team in 2:
+		for tile in _all_tiles():
+			var standing := {"team": team, "tile": tile}
+			var point: Vector3 = _stage.tile_position(team, tile)
+			out.append(["turn", [standing], _turn_room(), point])
+			var step: Array = [standing]
+			for other in _all_tiles():
+				if absi(other.x - tile.x) + absi(other.y - tile.y) == 1:
+					step.append({"team": team, "tile": other})
+			out.append(["step", step, _room(), point])
+			var foe := 1 - team
+			out.append(["blow", [standing, {"team": foe, "tile": tile}], _room(), point])
+			out.append(["blow_side", [standing] + _side(foe), _room(), point])
+		out.append(["aim", _side(team), _room(), _stage.tile_position(team, Vector2i(1, 2))])
+	return out
+
+
 ## The least and most yaw the settled orbit reaches.
 func _idle_span() -> Vector2:
 	var span := Vector2(INF, -INF)
 	var t := 10.0
-	while t < FOLLOW_SECONDS:
+	while t < 900.0:
 		var yaw: float = _stage.orbit_pose(t).x
 		span = Vector2(minf(span.x, yaw), maxf(span.y, yaw))
 		t += 0.5
 	return span
 
 
-## Follows a long battle with the focus jumping between tiles on its real spring, then every
-## focus at the orbit's outer poses. Returns how many tiles ever left the screen.
-func _measure(span: Vector2) -> int:
-	var view := Rect2(Vector2.ZERO, Vector2(VIEW))
+## How far outside `box` the framed points of `tiles` are, in screen pixels (0 inside), and
+## how many framed tile centres `tile_at` does not find again.
+func _look(tiles: Array, box: Rect2) -> Vector2:
 	var cam: Camera3D = _stage.camera()
-	var tiles := []
-	for team in 2:
-		for tile in _all_tiles():
-			var centre: Vector3 = _stage.tile_position(team, tile)
-			var along: Vector3 = _stage.toward_enemy(team) * 0.5
-			var across := along.rotated(Vector3.UP, PI * 0.5)
-			tiles.append({"team": team, "tile": tile, "centre": centre, "corners": [
-				centre + along + across, centre + along - across,
-				centre - along - across, centre - along + across]})
-	var lost := {}
-	var stats := {"margin": INF, "menu": -INF, "prompt": -INF, "poses": 0, "missed": 0}
-	var menu := _menu_box()
-	var prompt_end := float((PixelDrawScript.SCREEN_MARGIN + PixelDrawScript.FRAME_BORDER * 2 + 17)
-		* PixelDrawScript.scale_for(VIEW))
-	var tall := Vector3.UP * ArcScript.SPRITE_BOX * ArcScript.SPRITE_PIXEL_SIZE
-	# `held` poses also check `tile_at`; `menu_up` ones are those a player sees the menu in.
-	var look := func(held: bool, menu_up: bool) -> void:
-		stats["poses"] += 1
-		for i in tiles.size():
-			for corner: Vector3 in tiles[i]["corners"]:
-				var at := cam.unproject_position(corner)
-				if not view.has_point(at):
-					lost[i] = true
-				stats["margin"] = minf(stats["margin"], minf(
-					minf(at.x, view.end.x - at.x), minf(at.y, view.end.y - at.y)))
-				if menu_up and at.x > menu.position.x and at.x < menu.end.x:
-					stats["menu"] = maxf(stats["menu"], at.y - menu.position.y)
-			# The prompt is about as wide as the menu.
-			var head := cam.unproject_position(tiles[i]["centre"] + tall)
-			if menu_up and head.x > menu.position.x and head.x < menu.end.x:
-				stats["prompt"] = maxf(stats["prompt"], prompt_end - head.y)
-			if held:
-				var hit: Dictionary = _stage.tile_at(cam.unproject_position(tiles[i]["centre"]))
-				if hit != {"team": tiles[i]["team"], "tile": tiles[i]["tile"]}:
-					stats["missed"] += 1
+	var framed := tiles if not tiles.is_empty() else _side(0) + _side(1)
+	var out := 0.0
+	var missed := 0
+	for entry: Dictionary in framed:
+		var centre: Vector3 = _stage.tile_position(entry["team"], entry["tile"])
+		var along: Vector3 = _stage.toward_enemy(entry["team"]) * (0.5 - StageScript.TILE_INSET)
+		var across := along.rotated(Vector3.UP, PI * 0.5)
+		for point: Vector3 in [centre + along + across, centre + along - across, centre - along - across,
+				centre - along + across, centre + Vector3.UP * StageScript.HEAD_ROOM]:
+			var at := cam.unproject_position(point)
+			out = maxf(out, maxf(maxf(box.position.x - at.x, at.x - box.end.x),
+				maxf(box.position.y - at.y, at.y - box.end.y)))
+		if _stage.tile_at(cam.unproject_position(centre)) != {"team": entry["team"], "tile": entry["tile"]}:
+			missed += 1
+	return Vector2(out, missed)
 
-	_hold(Vector2.ZERO, null)
-	look.call(true, true)
-	print("rest: tiles reach %.0f px under the menu, heads %.0f px behind the prompt, %.0f px from the screen edge" % [
-		stats["menu"], stats["prompt"], stats["margin"]])
 
-	for yaw in [StageScript.ORBIT_ENTRANCE_YAW, 0.0, span.x, span.y]:
-		for rise in [-StageScript.ORBIT_IDLE_RISE, 0.0, StageScript.ORBIT_IDLE_RISE]:
-			for focus in [null] + tiles:
-				_hold(Vector2(yaw, rise), focus)
-				look.call(true, yaw != StageScript.ORBIT_ENTRANCE_YAW
-					and (focus == null or focus["team"] == 0))
+## A 32 px sprite's width on screen, standing at `point`.
+func _sprite_width(point: Vector3) -> float:
+	var cam: Camera3D = _stage.camera()
+	var right := cam.global_basis.x
+	right.y = 0.0
+	right = right.normalized() * ArcScript.SPRITE_BOX * ArcScript.SPRITE_PIXEL_SIZE * 0.5
+	var top := point + Vector3.UP * 0.5
+	return cam.unproject_position(top + right).x - cam.unproject_position(top - right).x
 
+
+## Every framing at the entrance's start, at rest and at the idle orbit's extremes, each with
+## both tilts and both full leans. Returns the failures.
+func _measure(span: Vector2) -> int:
+	var stats := {}
+	var poses := 0
+	var lost := 0
+	var missed := 0
+	var worst := 0.0
+	for framing: Array in _framings():
+		_stage.set_frame(framing[1], framing[2])
+		var kind: String = framing[0]
+		if not stats.has(kind):
+			stats[kind] = {"near": INF, "far": -INF, "wide": -INF, "narrow": INF}
+		for yaw in [StageScript.ORBIT_ENTRANCE_YAW, 0.0, span.x, span.y]:
+			for tilt in [-StageScript.ORBIT_IDLE_TILT, 0.0, StageScript.ORBIT_IDLE_TILT]:
+				for lean in [-StageScript.LEAN_YAW, StageScript.lean_goal(framing[3]), StageScript.LEAN_YAW]:
+					_stage.hold(Vector2(yaw, tilt), lean)
+					poses += 1
+					var seen := _look(framing[1], framing[2])
+					worst = maxf(worst, seen.x)
+					if seen.x > 1.0:
+						lost += 1
+					missed += int(seen.y)
+					if yaw == StageScript.ORBIT_ENTRANCE_YAW:
+						continue
+					var distance: float = _stage.camera().global_position.distance_to(_stage._look)
+					var width := _sprite_width(_stage._look)
+					var entry: Dictionary = stats[kind]
+					entry["near"] = minf(entry["near"], distance)
+					entry["far"] = maxf(entry["far"], distance)
+					entry["wide"] = maxf(entry["wide"], width)
+					entry["narrow"] = minf(entry["narrow"], width)
+	for kind: String in stats:
+		var entry: Dictionary = stats[kind]
+		print("%-9s distance %.1f to %.1f, a sprite %.0f to %.0f px wide" % [kind, entry["near"], entry["far"],
+			entry["narrow"], entry["wide"]])
+	print("framing: %d poses, %d with a point outside its box (worst %.1f px), %d wrong tile_at" % [
+		poses, lost, worst, missed])
+	return lost + missed
+
+
+## A long battle on the real springs: the framing jumps at random every FRAME_SECONDS. Prints
+## how far points stray while the camera glides and when it is back inside. Returns the
+## failures: a framing still outside its box after its first second.
+func _follow() -> int:
+	var framings := _framings()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	_stage.restart_orbit()
+	_stage.snap()
 	var t := 0.0
-	var next_focus := 0.0
+	var next := 0.0
+	var since := 0.0
+	var current: Array = framings[0]
+	var gliding := 0.0
+	var late := 0
+	var late_worst := 0.0
+	var settle := 0.0
 	while t < FOLLOW_SECONDS:
-		if t >= next_focus:
-			next_focus = t + FOCUS_SECONDS
-			_stage.set_focus(tiles[rng.randi_range(0, tiles.size() - 1)]["centre"])
+		if t >= next:
+			next = t + FRAME_SECONDS
+			since = 0.0
+			current = framings[rng.randi_range(0, framings.size() - 1)]
+			_stage.set_frame(current[1], current[2])
+			_stage.set_focus(current[3])
 		_stage._process(FOLLOW_STEP)
-		look.call(false, false)
+		var out := _look(current[1], current[2]).x
+		if out > 1.0:
+			if since < 1.0:
+				gliding = maxf(gliding, out)
+				settle = maxf(settle, since)
+			else:
+				late += 1
+				late_worst = maxf(late_worst, out)
 		t += FOLLOW_STEP
-	print("orbit: idle yaw %.1f to %.1f, %d poses, %d tiles left the screen, closest %.0f px from the edge, at most %.0f px under the menu and %.0f px behind the prompt, %d wrong tile_at" % [
-		span.x, span.y, stats["poses"], lost.size(), stats["margin"], stats["menu"], stats["prompt"], stats["missed"]])
-	return lost.size() + int(stats["missed"])
-
-
-## The open main menu in screen pixels.
-func _menu_box() -> Rect2:
-	var scale := float(PixelDrawScript.scale_for(VIEW))
-	var box := Rect2(_menu.covered_rect())
-	return Rect2(box.position * scale, box.size * scale)
+		since += FOLLOW_STEP
+	print("glide: %.0f s, framing every %.1f s: at most %.0f px outside while gliding, inside after %.2f s, %d late frames (worst %.1f px)" % [
+		FOLLOW_SECONDS, FRAME_SECONDS, gliding, settle, late, late_worst])
+	return late
 
 
 # --- Fighters and HUD --------------------------------------------------------
@@ -311,20 +472,23 @@ func _build_hud() -> void:
 	layer.add_child(_hud_host)
 	_menu.open(["Action", "Item", "Move", "Options", "Run"] as Array[String], 0)
 	_menu.disabled = [1, 4] as Array[int]
-	_prompt.set_line("A1: choose an action.")
 	_show_hud(false)
 
 
-func _show_hud(shown: bool) -> void:
+func _show_hud(shown: bool, menu: bool = false, line: String = "") -> void:
 	_hud_host.visible = shown
 	if not shown:
 		return
-	var scale := float(PixelDrawScript.scale_for(VIEW))
+	_menu.visible = menu
+	_prompt.set_line(line)
 	var bars := []
 	for i in _feet.size():
 		bars.append({"id": i, "team": _feet[i]["team"], "hp": 3, "max_hp": 3,
-			"feet": _stage.camera().unproject_position(_feet[i]["unit"].global_position) / scale})
-	_bars.set_units(bars, [Rect2i(_menu.covered_rect())] as Array[Rect2i])
+			"feet": _stage.camera().unproject_position(_feet[i]["unit"].global_position) / _scale()})
+	var menus: Array[Rect2i] = []
+	if menu:
+		menus.append(Rect2i(_menu.covered_rect()))
+	_bars.set_units(bars, menus)
 
 
 func _save(name: String) -> void:

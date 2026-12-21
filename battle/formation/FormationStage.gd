@@ -7,7 +7,8 @@
 ## and lane 4 the near one.
 ##
 ## The look, the orbit and the lean are copied from the arc prototype
-## (`battle/arc_prototype/ArcBattlePrototype.gd`), which stays as it is.
+## (`battle/arc_prototype/ArcBattlePrototype.gd`), which stays as it is. The camera is this
+## stage's own: it keeps what the scene names in view and comes close (see `set_frame`).
 ##
 ## Fighters are the scene's: stand them on `tile_position`, sprite up from y = 0. Marks lie
 ## under y = 0.01, where the arc prototype puts its shadows, and draw before them.
@@ -38,34 +39,43 @@ const TILE_INSET := 0.03
 ## How far the board is turned about the vertical axis: 0 puts the teams straight left and
 ## right; 45 on the diagonal, team A at the bottom left and team B at the top right.
 const BOARD_TURN_DEGREES := 40.0
-## The camera's rest pose: how steeply it looks down, how far it stands from its look point,
-## and that point on the ground. The point sits well toward the camera from the board's
-## centre, which lifts the board clear of the menu at the bottom of the screen.
+## The camera looks down CAMERA_PITCH_DEGREES through a CAMERA_FOV lens. It does not stand
+## still: the scene names the tiles that matter now and the screen box they must fit in (see
+## `set_frame`), and the camera comes as close as that box allows, but never closer than
+## `closest` units from its look point. A 32 px sprite is then about 1700 / distance pixels
+## wide at 1280x720. Look point and distance follow on a spring, nearly critically damped so
+## a zoom never swings past the box. The fit is redone every frame at the camera's yaw, so the
+## orbit and the lean can turn it without losing a tile.
 const CAMERA_PITCH_DEGREES := 36.0
-const CAMERA_DISTANCE := 21.5
-const CAMERA_TARGET := Vector3(0.0, 0.0, 2.0)
 const CAMERA_FOV := 23.0
+const CAMERA_CLOSEST := 13.5
+const FRAME_PERIOD := 1.0
+const FRAME_DAMPING := 0.9
+## How far above a framed tile its fighter's head, and the number over it, must stay in view.
+const HEAD_ROOM := 1.2
+## The fit keeps this fraction of the screen's height clear inside the box, so the camera's
+## lag behind the turning orbit and lean never carries a framed point out of it.
+const FRAME_SLACK := 0.01
 
-## The orbit: yaw around CAMERA_TARGET and height, on two layers.
+## The orbit: yaw around the look point and a slight tilt, on two layers.
 ##   - an entrance per battle: a damped spring from ORBIT_ENTRANCE_YAW down to rest, which
 ##     swings past rest once before settling;
 ##   - an idle sway that never resolves: noise at two unrelated rates, its amplitude ramping
 ##     up on the same decay that kills the entrance.
+## The tilt, in degrees of pitch, is the arc prototype's rise of the camera, made independent
+## of the distance so the framing can fit it.
 const ORBIT_ENTRANCE_YAW := 38.0
 const ORBIT_ENTRANCE_PERIOD := 5.2
 const ORBIT_ENTRANCE_DECAY := 0.75
 const ORBIT_IDLE_YAW := 14.0
-const ORBIT_IDLE_RISE := 0.45
+const ORBIT_IDLE_TILT := 1.0
 const ORBIT_RATE_SLOW := 0.037
 const ORBIT_RATE_FAST := 0.093
 const ORBIT_NOISE_SEED := 7
 
-## The lean toward the focus: the look point pans LEAN_PAN of the way to it sideways and
-## LEAN_PAN_DEPTH of the way in depth, and the yaw swings up to LEAN_YAW degrees to its side,
-## full at LEAN_REACH units off centre. All of it follows on a soft spring that swings a
-## touch past and settles.
-const LEAN_PAN := 0.3
-const LEAN_PAN_DEPTH := 0.12
+## The lean toward the focus: the yaw swings up to LEAN_YAW degrees to its side, full at
+## LEAN_REACH units off centre, on a soft spring that swings a touch past and settles. The
+## arc prototype's lean also pans toward the focus; here the framing does the panning.
 const LEAN_YAW := 5.0
 const LEAN_REACH := 3.0
 const LEAN_PERIOD := 1.25
@@ -93,6 +103,8 @@ const TILE_Y := 0.003
 const MARK_Y := 0.006
 
 var orbit_enabled := true
+## The nearest the camera comes to its look point; checks set it to render other distances.
+var closest := CAMERA_CLOSEST
 
 var _camera: Camera3D
 ## The board's own frame: +x toward team B, +z toward the near lanes.
@@ -101,9 +113,20 @@ var _marks: MeshInstance3D
 var _orbit_t := 0.0
 var _orbit_noise: FastNoiseLite
 var _focus: Variant = null
-## The lean's spring state: x pan, yaw in degrees, z pan; and its velocities.
-var _lean := Vector3.ZERO
-var _lean_velocity := Vector3.ZERO
+## The lean's spring: yaw in degrees, and its velocity.
+var _lean := 0.0
+var _lean_velocity := 0.0
+## What the camera keeps in view: points in the stage's space and a box in screen pixels (an
+## empty box is the whole screen).
+var _frame_points := PackedVector3Array()
+var _frame_box := Rect2()
+## The framing's spring: look point on the ground and distance, and their velocities. Not yet
+## placed until the first frame.
+var _look := Vector3.ZERO
+var _look_velocity := Vector3.ZERO
+var _distance := 0.0
+var _distance_velocity := 0.0
+var _placed := false
 
 
 func _init() -> void:
@@ -113,6 +136,7 @@ func _init() -> void:
 	_orbit_noise.frequency = 1.0
 	_build_sky()
 	_build_board()
+	set_frame([], Rect2())
 	_camera = Camera3D.new()
 	_camera.name = "Camera"
 	_camera.fov = CAMERA_FOV
@@ -122,13 +146,16 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_place_camera()
+	_process(0.0)
 
 
 func _process(delta: float) -> void:
 	_orbit_t += delta
 	_step_lean(delta)
-	_place_camera()
+	var pose := orbit_pose(_orbit_t) if orbit_enabled else Vector2.ZERO
+	var goal := frame_goal(pose.x + _lean, CAMERA_PITCH_DEGREES + pose.y)
+	_step_frame(delta, goal)
+	place_camera(pose.x + _lean, CAMERA_PITCH_DEGREES + pose.y, _look, _distance)
 
 
 # --- Interface ---------------------------------------------------------------
@@ -192,6 +219,37 @@ func set_focus(point: Variant) -> void:
 	_focus = point
 
 
+## What the camera keeps in view: tiles as {"team", "tile"} (an empty array is the whole
+## board), each with its fighter's head above it, inside `box` in screen pixels (an empty box
+## is the whole screen). The camera glides to the new framing.
+func set_frame(tiles: Array, box: Rect2) -> void:
+	var framed := tiles
+	if framed.is_empty():
+		framed = []
+		for team in [TEAM_A, TEAM_B]:
+			for depth in DEPTH:
+				for lane in LANES:
+					framed.append({"team": team, "tile": Vector2i(depth, lane)})
+	var points := PackedVector3Array()
+	for entry: Dictionary in framed:
+		var team := int(entry["team"])
+		var rect := _tile_rect(team, entry["tile"])
+		for corner: Vector2 in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end,
+				Vector2(rect.position.x, rect.end.y)]:
+			points.append(_board.transform * Vector3(corner.x, 0.0, corner.y))
+		points.append(tile_position(team, entry["tile"]) + Vector3.UP * HEAD_ROOM)
+	_frame_points = points
+	_frame_box = box
+
+
+## Jumps the camera to its framing and lean at once, as if they had long settled.
+func snap() -> void:
+	_lean = lean_goal(_focus)
+	_lean_velocity = 0.0
+	_placed = false
+	_process(0.0)
+
+
 ## Plays the entrance again, for a new battle.
 func restart_orbit() -> void:
 	_orbit_t = 0.0
@@ -199,7 +257,7 @@ func restart_orbit() -> void:
 
 # --- Camera ------------------------------------------------------------------
 
-## The orbit at clock `t` seconds: x is the yaw in degrees, y the rise in world units.
+## The orbit at clock `t` seconds: x is the yaw in degrees, y the tilt in degrees of pitch.
 func orbit_pose(t: float) -> Vector2:
 	var fade := exp(-ORBIT_ENTRANCE_DECAY * t)
 	var entrance := ORBIT_ENTRANCE_YAW * fade * cos(TAU / ORBIT_ENTRANCE_PERIOD * t)
@@ -207,35 +265,121 @@ func orbit_pose(t: float) -> Vector2:
 	var slow := _orbit_noise.get_noise_1d(t * ORBIT_RATE_SLOW)
 	var fast := _orbit_noise.get_noise_1d(1000.0 + t * ORBIT_RATE_FAST)
 	var sway := (slow * 1.35 + fast * 0.65) * 0.5
-	var rise_noise := _orbit_noise.get_noise_1d(5000.0 + t * ORBIT_RATE_SLOW)
+	var tilt_noise := _orbit_noise.get_noise_1d(5000.0 + t * ORBIT_RATE_SLOW)
 	return Vector2(entrance + ORBIT_IDLE_YAW * idle_ramp * sway,
-		ORBIT_IDLE_RISE * idle_ramp * rise_noise)
+		ORBIT_IDLE_TILT * idle_ramp * tilt_noise)
 
 
-## The lean's resting value for a focus point: x pan, yaw in degrees, z pan.
-static func lean_goal(focus: Variant) -> Vector3:
+## The lean's resting yaw, in degrees, for a focus point.
+static func lean_goal(focus: Variant) -> float:
 	if focus == null:
-		return Vector3.ZERO
-	# Measured from the board's centre, not the look point, so the middle of the board is
-	# the neutral focus.
-	var point := focus as Vector3
-	return Vector3(point.x * LEAN_PAN, LEAN_YAW * clampf(point.x / LEAN_REACH, -1.0, 1.0),
-		point.z * LEAN_PAN_DEPTH)
+		return 0.0
+	# Measured from the board's centre, so the middle of the board is the neutral focus.
+	return LEAN_YAW * clampf((focus as Vector3).x / LEAN_REACH, -1.0, 1.0)
 
 
-func _place_camera() -> void:
-	pose_camera(orbit_pose(_orbit_t) if orbit_enabled else Vector2.ZERO, _lean)
+## Puts the camera `distance` units from `look`, turned `yaw` degrees and looking down
+## `pitch` degrees. `_process` calls it every frame; with processing off, a check can hold
+## any pose.
+func place_camera(yaw: float, pitch: float, look: Vector3, distance: float) -> void:
+	var basis := view_basis(yaw, pitch)
+	_camera.transform = Transform3D(basis, look + basis.z * distance)
 
 
-## Puts the camera at an orbit pose and a lean. `_process` calls it every frame; with
-## processing off, a check can hold any pose.
-func pose_camera(pose: Vector2, lean: Vector3) -> void:
-	var pitch := deg_to_rad(CAMERA_PITCH_DEGREES)
-	var look := CAMERA_TARGET + Vector3(lean.x, 0.0, lean.z)
-	var offset := (Vector3(0.0, sin(pitch), cos(pitch)) * CAMERA_DISTANCE).rotated(
-		Vector3.UP, deg_to_rad(pose.x + lean.y))
-	offset.y += pose.y
-	_camera.transform = Transform3D(Basis(), look + offset).looking_at(look, Vector3.UP)
+## Holds the camera at an orbit pose and a lean yaw, settled on the framing.
+func hold(pose: Vector2, lean_yaw: float) -> void:
+	var goal := frame_goal(pose.x + lean_yaw, CAMERA_PITCH_DEGREES + pose.y)
+	_look = goal["look"]
+	_distance = goal["distance"]
+	_look_velocity = Vector3.ZERO
+	_distance_velocity = 0.0
+	_placed = true
+	place_camera(pose.x + lean_yaw, CAMERA_PITCH_DEGREES + pose.y, _look, _distance)
+
+
+## The camera's axes for a yaw and a pitch: x right, y up, z back toward the camera.
+static func view_basis(yaw: float, pitch: float) -> Basis:
+	var p := deg_to_rad(pitch)
+	var back := Vector3(0.0, sin(p), cos(p)).rotated(Vector3.UP, deg_to_rad(yaw))
+	return Basis.looking_at(-back, Vector3.UP)
+
+
+## Where the camera stands to show the framed points inside the framed box at a yaw and a
+## pitch: {"look": Vector3 on the ground, "distance": float}.
+##
+## With the camera's turn fixed, a point stays inside the box's columns exactly when the
+## camera's sideways offset lies in an interval whose ends both move linearly as the camera
+## steps forward, at the same rate for every point; the same holds for rows and the upward
+## offset. So all points fit exactly while the narrowest interval is still open, which gives
+## the closest step in closed form, and the camera takes each interval's middle, which centres
+## the points in the box. The distance to the look point is linear in the step too, so
+## `closest` is kept by stepping back the exact amount.
+func frame_goal(yaw: float, pitch: float) -> Dictionary:
+	var basis := view_basis(yaw, pitch)
+	var view := _view_size()
+	var box := (_frame_box if _frame_box.has_area() else Rect2(Vector2.ZERO, view)).grow(
+		-FRAME_SLACK * view.y)
+	var tan_v := tan(deg_to_rad(CAMERA_FOV) * 0.5)
+	var tan_h := tan_v * view.x / view.y
+	# The box as bounds on x / depth and y / depth.
+	var x0 := (box.position.x / view.x * 2.0 - 1.0) * tan_h
+	var x1 := (box.end.x / view.x * 2.0 - 1.0) * tan_h
+	var y0 := (1.0 - box.end.y / view.y * 2.0) * tan_v
+	var y1 := (1.0 - box.position.y / view.y * 2.0) * tan_v
+	# For a camera at the stage's origin, stepped `s` forward: the sideways offset must lie in
+	# [low_x + x1 s, high_x + x0 s], the upward one in [low_y + y1 s, high_y + y0 s].
+	var to_view := basis.transposed()
+	var low_x := -INF
+	var high_x := INF
+	var low_y := -INF
+	var high_y := INF
+	var nearest := INF
+	for point in _frame_points:
+		var q := to_view * point
+		var depth := -q.z
+		low_x = maxf(low_x, q.x - x1 * depth)
+		high_x = minf(high_x, q.x - x0 * depth)
+		low_y = maxf(low_y, q.y - y1 * depth)
+		high_y = minf(high_y, q.y - y0 * depth)
+		nearest = minf(nearest, depth)
+	var step := minf(nearest - _camera.near - 0.5,
+		minf((high_x - low_x) / (x1 - x0), (high_y - low_y) / (y1 - y0)))
+	var at_step := func(s: float) -> Vector3:
+		return basis * Vector3((low_x + high_x + (x1 + x0) * s) * 0.5,
+			(low_y + high_y + (y1 + y0) * s) * 0.5, -s)
+	var forward := -basis.z
+	var camera_at: Vector3 = at_step.call(step)
+	var distance := -camera_at.y / forward.y
+	if distance < closest:
+		var back: Vector3 = at_step.call(step - 1.0)
+		step -= (closest - distance) / (-back.y / forward.y - distance)
+		camera_at = at_step.call(step)
+		distance = -camera_at.y / forward.y
+	return {"look": camera_at + forward * distance, "distance": distance}
+
+
+func _view_size() -> Vector2:
+	if not is_inside_tree():
+		return Vector2(1280.0, 720.0)
+	return get_viewport().get_visible_rect().size
+
+
+func _step_frame(delta: float, goal: Dictionary) -> void:
+	if not _placed:
+		_look = goal["look"]
+		_distance = goal["distance"]
+		_placed = true
+		return
+	var stiffness := pow(TAU / FRAME_PERIOD, 2.0)
+	var friction := 2.0 * FRAME_DAMPING * sqrt(stiffness)
+	var steps := maxi(1, ceili(delta / 0.01))
+	var h := delta / float(steps)
+	for i in steps:
+		_look_velocity += ((goal["look"] as Vector3 - _look) * stiffness - _look_velocity * friction) * h
+		_look += _look_velocity * h
+		_distance_velocity += ((float(goal["distance"]) - _distance) * stiffness
+			- _distance_velocity * friction) * h
+		_distance += _distance_velocity * h
 
 
 func _step_lean(delta: float) -> void:

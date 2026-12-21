@@ -3,9 +3,12 @@
 ## 1. SELECTION. It opens on the team selection over an empty stage. Teams of two
 ##    and of four stand where the placement rule puts them.
 ## 2. TURN. Menu, step, step back, aiming a strike, cancelling, striking: each by
-##    key and by mouse. A strike shows one number per blow.
+##    key and by mouse. A strike shows one number per blow. Once the camera has
+##    glided, the acting unit is in view above the menu, and every tile it can step
+##    to, and every foe it can strike, is in view under the prompt.
 ## 3. AREA. A shape is aimed by key and by mouse, lands on the tiles shown, and one
-##    that is not aimed waits for a confirmation.
+##    that is not aimed waits for a confirmation. Every tile it can be aimed at is in
+##    view under the prompt.
 ## 4. AUTO. Switched on while aiming, through Options and off again; nobody ever
 ##    acts twice in a round.
 ## 5. SUMMONS. With an injected spell table a turret and a monster appear, get a
@@ -118,6 +121,8 @@ func _check_turn() -> void:
 	_require(_scene._menu.visible and _scene._menu.labels == (["Action", "Item", "Move", "Options", "Run"] as Array[String]),
 		"the menu is %s" % [_scene._menu.labels])
 	_require(_scene._menu.disabled == ([1, 4] as Array[int]), "dim entries: %s" % [_scene._menu.disabled])
+	await _settle()
+	_check_in_view(0, [_tile(3)], "the acting unit")
 
 	# A step by key, and back.
 	_key(KEY_DOWN)
@@ -147,6 +152,8 @@ func _check_turn() -> void:
 	# The same with the mouse.
 	_click_hud(_scene._menu.cell_rect(Battle.MENU_MOVE).get_center())
 	_require(_scene._phase == Battle.PHASE_MOVE, "a click on Move does not open it")
+	await _settle()
+	_check_in_view(0, _scene._aims, "the tiles to step to")
 	_click(_tile_point(0, Vector2i(2, 4)))
 	_require(_scene._phase == Battle.PHASE_MOVE, "a click out of reach steps")
 	_click(_tile_point(0, Vector2i(1, 2)))
@@ -164,6 +171,8 @@ func _check_turn() -> void:
 	_require(_scene._phase == Battle.PHASE_TARGET and not _scene._spell_window.visible,
 		"Punch does not ask for a target, or its window stays over the board")
 	var reach: Array = _scene.rules.legal_aims(3, "Punch")
+	await _settle()
+	_check_in_view(1, reach.map(func(id: int) -> Vector2i: return _tile(id)), "the foes to strike")
 	_require(_scene._aims == reach and reach.has(_scene._aim), "targets are %s, not %s" % [_scene._aims, reach])
 	var first: int = _scene._aim
 	_key(KEY_DOWN)
@@ -207,6 +216,7 @@ func _check_area() -> void:
 	_require(_scene._aim == Vector2i(1, 1), "right and down lead to %s" % _scene._aim)
 	# By mouse: the tile under the pointer, or the fighter whose sprite is in front of it.
 	await _settle()
+	_check_in_view(1, Grid.all_tiles(), "the tiles to aim at")
 	for tile in Grid.all_tiles():
 		var point := _tile_point(1, tile)
 		_point(point)
@@ -543,6 +553,23 @@ func _open_spell(spell_name: String) -> void:
 ## The camera's entrance and lean come to rest.
 func _settle() -> void:
 	await create_timer(4.0).timeout
+
+
+## Each tile's ground is inside the box the camera frames now, which keeps clear of the
+## prompt and the open window, and `tile_at` finds it there.
+func _check_in_view(team: int, tiles: Array, what: String) -> void:
+	var box: Rect2 = _scene.camera_frame()["box"]
+	var cam: Camera3D = _scene._stage.camera()
+	for tile: Vector2i in tiles:
+		var centre: Vector3 = _scene._stage.tile_position(team, tile)
+		var along: Vector3 = _scene._stage.toward_enemy(team) * 0.45
+		var across := along.rotated(Vector3.UP, PI * 0.5)
+		for point: Vector3 in [centre, centre + along + across, centre + along - across,
+				centre - along - across, centre - along + across]:
+			_require(box.grow(1.0).has_point(cam.unproject_position(point)),
+				"%s: tile %s of team %d is not inside %s" % [what, tile, team, box])
+		_require(_scene._stage.tile_at(cam.unproject_position(centre)) == {"team": team, "tile": tile},
+			"%s: tile_at misses tile %s of team %d" % [what, tile, team])
 
 
 func _tile(id: int) -> Vector2i:

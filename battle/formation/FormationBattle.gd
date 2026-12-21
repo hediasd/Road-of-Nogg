@@ -114,6 +114,9 @@ const AI_THINK := 0.35
 const BETWEEN_TURNS := 0.15
 ## How long an action without a number stays up, so its line can be read.
 const READ_TIME := 0.5
+## Room the camera leaves between the board and a window or the prompt, in HUD pixels;
+## the feet bars hang about this far below a unit's feet.
+const CAMERA_ROOM_GAP := 8
 ## Gap between the top of the sprite and the bottom of its number.
 const NUMBER_CLEARANCE := 0.12
 ## Numbers in one action take turns above the head and this far below, in glyph
@@ -714,6 +717,8 @@ func _build_ui() -> void:
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.columns = 2
+	# Its size frames the camera before it first opens.
+	_menu.labels.assign(MENU)
 	_spell_window = SpellWindowScript.new()
 	_spell_window.name = "SpellWindow"
 	_options = OptionsScript.new()
@@ -792,8 +797,76 @@ func _process(_delta: float) -> void:
 	if _pointing:
 		_point_at(_pointer)
 	_stage.set_focus(focus_point())
+	var frame := camera_frame()
+	_stage.set_frame(frame["tiles"], frame["box"])
 	_place_boards_and_bars()
 	_place_markers()
+
+
+## What the camera keeps in view now, for `FormationStage.set_frame`: {"tiles", "box"}, the
+## box in screen pixels.
+##   - Choosing a tile, a target or a step: every tile that can be chosen, and where the
+##     choice lands, in the whole screen under the prompt (no window is open then).
+##   - An action playing: the acting unit and where it lands, the same way.
+##   - Otherwise, while a unit acts: that unit alone, in the room above the main menu, or
+##     above a taller window when one is open. Since the box holds one tile, the camera comes
+##     as close as it ever does there.
+##   - Selection and the end: the whole board.
+func camera_frame() -> Dictionary:
+	var box := _camera_room()
+	var actor: int = rules.current_id
+	if _phase in [PHASE_SELECT, PHASE_OVER] or not _units.has(actor):
+		return {"tiles": [], "box": box}
+	var team := int(rules.fighter(actor)["team"])
+	var standing := {"team": team, "tile": rules.fighter(actor)["tile"]}
+	var tiles: Array = []
+	var landing := _landing
+	match _phase:
+		PHASE_MOVE:
+			tiles.append(standing)
+			for tile: Vector2i in _aims:
+				tiles.append({"team": team, "tile": tile})
+			landing = {}
+		PHASE_TARGET, PHASE_AIM:
+			landing = rules.affected(actor, _action, _aim)
+			for aim: Variant in _aims:
+				if aim is int:
+					tiles.append({"team": int(rules.fighter(aim)["team"]), "tile": rules.fighter(aim)["tile"]})
+				elif aim != null:
+					tiles.append({"team": int(landing["team"]), "tile": aim})
+			if tiles.is_empty():
+				tiles.append(standing)
+		_:
+			tiles.append(standing)
+			if landing.is_empty():
+				box.end.y = minf(box.end.y, _window_top())
+	for tile: Vector2i in landing.get("tiles", []):
+		tiles.append({"team": int(landing["team"]), "tile": tile})
+	return {"tiles": tiles, "box": box}
+
+
+## The screen the board may fill, in screen pixels: inside the screen margin, under the
+## prompt, and above the Auto tag and the feet bars of the lowest tile.
+func _camera_room() -> Rect2:
+	var scale := float(_hud_scale())
+	var margin := PixelDrawScript.SCREEN_MARGIN * scale
+	var top := _prompt_bottom() + CAMERA_ROOM_GAP * scale
+	var bottom := _view().y - margin - CAMERA_ROOM_GAP * scale
+	if _auto_tag.visible:
+		bottom = minf(bottom, _auto_tag.window_rect().position.y * scale - CAMERA_ROOM_GAP * scale)
+	return Rect2(margin, top, _view().x - margin * 2.0, bottom - top)
+
+
+## The top of the main menu, or of a taller window and its tabs when one is open, in screen
+## pixels. The main menu counts even while it is closed, so the camera does not move when
+## it opens.
+func _window_top() -> float:
+	var top := float(_menu.window_rect().position.y)
+	for window in _windows():
+		if window.visible:
+			var tabs := 0 if window.title == "" else PixelDrawScript.FRAME_BORDER * 2 + 13
+			top = minf(top, window.covered_rect().position.y - tabs)
+	return (top - CAMERA_ROOM_GAP) * _hud_scale()
 
 
 ## What the camera leans toward: the acting unit while it chooses; the selected
