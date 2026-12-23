@@ -36,6 +36,7 @@ signal confirmed(slots: Array)
 
 const Menu = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const SpellWindow = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
+const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const FormationSpells = preload("res://battle/formation/FormationSpellWindow.gd")
 
 const INK := Menu.INK
@@ -75,7 +76,7 @@ const PORTRAIT_SCALE := 2
 ## Every text sits on this baseline below the top of its line, whatever its
 ## font: both game faces have this ascent, and a font tried in their place
 ## keeps the lines where they are.
-const BASELINE := 9
+const BASELINE := Fonts.BASELINE
 
 ## The stat places, two to a row. "" leaves a place empty.
 const STAT_KEYS := ["atk", "def", "spd", "luck", "", "", "", ""]
@@ -96,9 +97,9 @@ const START_H := 18
 const HEADER_H := 17
 
 ## Cut and scroll.
-const ELLIPSIS := "..."
-const SCROLL_HOLD := 1.5
-const SCROLL_SPEED := 20.0
+const ELLIPSIS := Fonts.ELLIPSIS
+const SCROLL_HOLD := Fonts.SCROLL_HOLD
+const SCROLL_SPEED := Fonts.SCROLL_SPEED
 
 ## The spell's window.
 const CARD_W := 150
@@ -130,14 +131,11 @@ const WORD_POWER := "Power"
 const WORD_HEALS := "Heals"
 
 ## The font of names, spell names, race, family, headings and the spell's
-## window: basis33, Henri's choice of 2026-12-21 over Nogg Herald. 16 is the
-## size at which every glyph lands on whole pixels. The font capture swaps it.
-const NAME_FONT_PATH := "res://assets/Fonts/basis33.ttf"
-const NAME_FONT_SIZE := 16
+## window. The font capture swaps it.
 const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789()'.,+-/"
 static var _inks := {}
-var name_font: Font = pixel_font(NAME_FONT_PATH)
-var name_font_size := NAME_FONT_SIZE
+var name_font: Font = Fonts.name_font()
+var name_font_size := Fonts.NAME_FONT_SIZE
 
 
 ## The rows a font's letters can cover, from the top of its line: (first, end).
@@ -162,20 +160,6 @@ static func ink_rows(font: Font, font_size: int) -> Vector2i:
 	_inks[key] = rows
 	return rows
 
-
-## An outline font set to keep its pixel grid: no smoothing, hinting or
-## sub-pixel placement, and no ligatures (some faces join "..." into one glyph).
-static func pixel_font(path: String) -> Font:
-	var font := (load(path) as FontFile).duplicate() as FontFile
-	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-	font.hinting = TextServer.HINTING_NONE
-	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	font.oversampling = 1.0
-	font.generate_mipmaps = false
-	var plain := FontVariation.new()
-	plain.base_font = font
-	plain.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("liga"): 0}
-	return plain
 
 var _monsters: Array = []
 var _limit := 0
@@ -619,7 +603,7 @@ func _plate_items(out: Array, monster: Dictionary) -> void:
 	_text_item(out, window, Vector2i(x, y), level, INK, TERMINAL, TERMINAL_SIZE)
 	x += text_width(level) + 12
 	for element in monster["elements"]:
-		_cube_item(out, window, Vector2i(x, y + 3), [str(element)], 0)
+		_cube_item(out, window, Vector2i(x, y), [str(element)], 0)
 		var code := SpellWindow.ElementCode.code(str(element))
 		_text_item(out, window, Vector2i(x + 11, y), code, SOFT, TERMINAL, TERMINAL_SIZE)
 		x += 11 + text_width(code) + 9
@@ -671,7 +655,7 @@ func _spell_items(out: Array) -> void:
 		match str(line["kind"]):
 			"set":
 				var element := str(line["element"])
-				_cube_item(out, window, Vector2i(x, y + 3), [element], 0)
+				_cube_item(out, window, Vector2i(x, y), [element], 0)
 				_text_item(out, window, Vector2i(x + 11, y), element.capitalize(), DIM, name_font, name_font_size,
 					{"room": right - x - 11})
 			"spell":
@@ -819,24 +803,18 @@ func _text_item(out: Array, window: Rect2i, at: Vector2i, value: String, color: 
 ## How far a text `overflow` pixels too long has scrolled `seconds` into its
 ## cycle, in whole pixels; -1 while it rests cut at its start.
 static func scroll_phase(overflow: int, seconds: float) -> int:
-	var cycle := SCROLL_HOLD * 2.0 + overflow / SCROLL_SPEED
-	var t := fmod(seconds, cycle)
-	if t < SCROLL_HOLD:
-		return -1
-	return mini(overflow, floori((t - SCROLL_HOLD) * SCROLL_SPEED))
+	return Fonts.scroll_phase(overflow, seconds)
 
 
 ## The longest start of `value` that fits `room` with "..." after it.
 func _cut(value: String, room: int, font: Font, font_size: int) -> String:
-	var shown := value
-	while shown != "" and text_width(shown.strip_edges() + ELLIPSIS, font, font_size) > room:
-		shown = shown.substr(0, shown.length() - 1)
-	return shown.strip_edges() + ELLIPSIS
+	return Fonts.cut(value, room, font, font_size)
 
 
 ## A lit cube for a bare element, or with `is_spell` the cubes a spell's Level
 ## calls for, as the action window draws them: one to three for Levels II to IV,
-## one hollow cube for Level I and none.
+## one hollow cube for Level I and none. `at` is the top left of the text line the
+## cubes belong to; they are centred on its capitals.
 func _cube_item(out: Array, window: Rect2i, at: Vector2i, elements: Array, level: int,
 		is_spell: bool = false, options: Dictionary = {}) -> void:
 	var rect := Rect2i(at, Vector2i.ONE * SpellWindow.CUBE_SIZE)
@@ -845,6 +823,9 @@ func _cube_item(out: Array, window: Rect2i, at: Vector2i, elements: Array, level
 		rect = Rect2i(at + layout[0], rect.size)
 		for offset: Vector2i in layout:
 			rect = rect.merge(Rect2i(at + offset, Vector2i.ONE * SpellWindow.CUBE_SIZE))
+	var shift := Fonts.centred(at.y, rect.size.y) - rect.position.y
+	at.y += shift
+	rect.position.y += shift
 	out.append({"window": window, "cubes": elements, "level": level, "spell": is_spell, "at": at,
 		"rect": rect, "fades": true, "card": bool(options.get("card", false))})
 
@@ -955,10 +936,11 @@ func _write_clipped(room: Rect2i, pos: Vector2i, value: String, color: Color, sh
 	if _clips_used == _clips.size():
 		var created := RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(created, get_canvas_item())
-		RenderingServer.canvas_item_set_clip(created, true)
 		_clips.append(created)
 	var clip := _clips[_clips_used]
 	_clips_used += 1
+	# Every draw anew: clearing a canvas item also turns its clipping off.
+	RenderingServer.canvas_item_set_clip(clip, true)
 	# Rows above and below are left open for tall glyphs and the shadow.
 	RenderingServer.canvas_item_set_custom_rect(clip, true,
 		Rect2(room.position.x, room.position.y - BASELINE, room.size.x, room.size.y + BASELINE * 2))

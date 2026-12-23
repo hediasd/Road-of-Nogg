@@ -1497,6 +1497,8 @@ func _steer_aim(event: InputEvent) -> bool:
 class Boards:
 	extends "res://battle/arc_prototype/world/ArcWorldBoards.gd"
 
+	const FormationCard = preload("res://battle/formation/FormationBoardCard.gd")
+
 	## While set, a blow raises no board. Several at once would bury the fighters they
 	## belong to; the numbers and the feet bars say it all.
 	var quiet := false
@@ -1512,6 +1514,20 @@ class Boards:
 		super(id, amount)
 		if quiet:
 			_boards[id]["news_t"] = news
+
+	## As the base, with the formation battle's own card face.
+	func _make_board(f: Dictionary, sprite: Texture2D) -> Dictionary:
+		var made := super(f, sprite)
+		var old = made["card"]
+		var card = FormationCard.new()
+		for key in ["size", "label", "team", "sprite", "shown", "max_hp"]:
+			card.set(key, old.get(key))
+		var viewport: SubViewport = made["viewport"]
+		viewport.remove_child(old)
+		old.free()
+		viewport.add_child(card)
+		made["card"] = card
+		return made
 
 	## Gives a unit that joined in the middle of a battle its board, up for a
 	## moment. It must already be in the scene's unit table.

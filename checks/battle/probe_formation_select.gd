@@ -202,6 +202,15 @@ func _check_windows(at: String) -> void:
 		if items[index].has("font"):
 			_require(items[index]["font"] in [PixelDraw.TERMINAL, _screen.name_font], "%s: '%s' is not in a game font" % [at, label])
 			_check_fit(at, items[index])
+		if items[index].has("cubes"):
+			# On the middle of the capitals of the text beside it, to the pixel. A
+			# spell with no Level may have its cube alone on the row.
+			var beside := items.filter(func(item: Dictionary) -> bool:
+				return item.has("line_top") and item["window"] == window \
+					and absi(rect.get_center().y - int(item["line_top"]) - 5) <= 4)
+			_require(beside.all(func(item: Dictionary) -> bool:
+				return absi((rect.position.y * 2 + rect.size.y) - (int(item["line_top"]) + 5) * 2) <= 1),
+				"%s: the cubes at %s are not centred on a text" % [at, rect])
 		for other in index:
 			# The spell's window lies over the pool; what it covers may sit under it.
 			if bool(items[index]["card"]) != bool(items[other]["card"]):

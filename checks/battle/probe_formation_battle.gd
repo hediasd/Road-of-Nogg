@@ -469,23 +469,25 @@ func _check_windows() -> void:
 					var line: String = _scene.action_line(spell["name"],
 						{"team": 1, "targets": [4, 5, 6, 7, 4, 5] if spell["reach"] in Rules.SHAPE_WORDS.values() else [4]}, "AS1: ")
 					_require(_scene._prompt.fits(line), "the prompt is too long at %s: %s" % [view, line])
-					if not (spell["tiles"] as Array).is_empty():
-						_check_ledger(spell, longest)
+					_check_ledger(spell, longest)
 		_scene._spell_window.close()
-	print("FORMATION_BATTLE ledger reach lines that meet the mini grid: %s" % [longest.keys()])
+	print("FORMATION_BATTLE texts of the spell window that scroll: %s" % [longest.keys()])
 	root.size = VIEWS[0]
 
 
 ## The window belongs to an earlier piece of work, so an overlap is printed, not failed.
 func _check_ledger(spell: Dictionary, found: Dictionary) -> void:
 	var window = _scene._spell_window
-	var ledger: Rect2i = window.ledger_rect()
-	var grid: Rect2i = window.mini_grid_rect()
-	var line_top: int = ledger.end.y - PixelDraw.FRAME_BORDER - 2 - 13 - 13
-	var end: int = ledger.position.x + PixelDraw.FRAME_BORDER + window.LEDGER_PAD + 10 \
-		+ window.name_width(window.ledger_reach(spell))
-	if end > grid.position.x and line_top < grid.end.y:
-		found["%s (%s)" % [spell["name"], window.ledger_reach(spell)]] = true
+	var desc: Dictionary = window.ledger_text(spell)
+	for pair: Array in [[spell["name"], window.name_room()], [spell["name"], window.title_room(spell)],
+			[window.ledger_reach(spell), window.reach_room(spell)]]:
+		_require(int(pair[1]) >= 56, "%s: '%s' has only %d px" % [spell["name"], pair[0], pair[1]])
+		if window.name_width(str(pair[0])) > int(pair[1]):
+			found["%s (%s)" % [spell["name"], pair[0]]] = true
+	if desc["cut"]:
+		found["%s (description)" % spell["name"]] = true
+	_require(" ".join(desc["lines"]) == " ".join(str(spell["desc"]).split(" ", false)),
+		"%s: words are missing from the description" % spell["name"])
 
 
 func _inside(canvas: Rect2i, box: Rect2i, what: String, view: Vector2i) -> void:
