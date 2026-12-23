@@ -1562,6 +1562,9 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
 2. **Content inset.** Text keeps at least `NoggTheme.CONTENT_INSET` from its
    window's edges, and a row's text is never clipped.
 3. **Game fonts.** Labels and buttons resolve to Nogg Terminal or Nogg Herald.
+   The formation battle sets names, spell names and descriptions in basis33
+   instead of Herald (`battle/formation/FormationFonts.gd`), and centres element
+   cubes on the capitals of the text beside them.
    A CanvasLayer that is not under the HUD root needs
    `NoggTheme.build_game_theme()` on its own root, or everything in it falls
    back to Godot's default sans. Only the Debug drawer uses the dev face.
