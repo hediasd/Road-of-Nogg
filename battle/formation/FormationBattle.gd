@@ -2,8 +2,9 @@
 ##
 ## It joins the pieces beside it: `FormationTeamSelect` opens every battle,
 ## `FormationRules` holds the battle, `FormationAI` plays whoever the player does
-## not, and `FormationStage` is the arena. This scene takes the input, asks the
-## rules, and plays back the events they return. It never changes battle state on
+## not, `FormationStage` is the arena, and `FormationPlayback` keeps the units on it
+## and shows what the rules' events look like. This scene takes the input, asks the
+## rules, and hands their events over. It never changes battle state on
 ## its own. The turn loop, the motion and the input are the arc prototype's
 ## (`battle/arc_prototype/ArcBattlePrototype.gd`), and so are the HUD pieces it
 ## preloads; that prototype stays as it is.
@@ -17,6 +18,11 @@
 ##   target   choosing one unit
 ##   aim      choosing a tile, or looking at where an unaimed shape will land
 ##   over     somebody won
+##   still    a roster stands on the board and nobody has a turn: `stand`
+##
+## `stand` puts a roster up without a battle, for looking at one thing: `act` then
+## takes an action with the rules and plays it, and `play` plays a list of events
+## that may be written by hand.
 ##
 ## Every battle has a generation number. Whatever waits (a timer, a tween) checks
 ## it when it wakes, so leaving a battle in the middle of a turn is always safe.
@@ -36,12 +42,11 @@ const AIScript = preload("res://battle/formation/FormationAI.gd")
 const StageScript = preload("res://battle/formation/FormationStage.gd")
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
+const PlaybackScript = preload("res://battle/formation/FormationPlayback.gd")
 const SheetReload = preload("res://battle/formation/FormationSheetReload.gd")
 const SpellWindowScript = preload("res://battle/formation/FormationSpellWindow.gd")
 const CanvasScript = preload("res://battle/formation/FormationCanvas.gd")
 const OptionsScript = preload("res://battle/formation/FormationOptionsWindow.gd")
-const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
-const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
@@ -88,43 +93,13 @@ const ORDER_VALUES := [AIScript.ORDER_ANY, AIScript.ORDER_WEAKEST, AIScript.ORDE
 const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
-const FLASH_COLOR := Color(1.0, 0.92, 0.55)
 
-## Motion, in seconds and world units.
-const STEP_FORWARD := 0.3
-const STEP_TIME := 0.14
-const WALK_TIME := 0.22
-const LUNGE := 0.3
-const LUNGE_TIME := 0.10
-const CAST_TIME := 0.32
-const TARGET_STAGGER := 0.09
-## Between two strikes of one action, and between two hits of one spell on one unit.
-const STRIKE_GAP := 0.3
-const LINE_GAP := 0.2
-const DODGE_DISTANCE := 0.35
-const DODGE_HEIGHT := 0.18
-const DODGE_OUT := 0.14
-const DODGE_HOLD := 0.12
-const DODGE_BACK := 0.18
-const KNOCK_DISTANCE := 0.1
-const KNOCK_HOLD := 0.16
-const PUSH_TIME := 0.16
-const DOWN_DELAY := 0.35
-const DOWN_FADE := 0.45
-const APPEAR_TIME := 0.4
+## Waits of the turn loop, in seconds; the motion's are `FormationPlayback`'s.
 const AI_THINK := 0.35
 const BETWEEN_TURNS := 0.15
-## How long an action without a number stays up, so its line can be read.
-const READ_TIME := 0.5
 ## Room the camera leaves between the board and a window or the prompt, in HUD pixels;
 ## the feet bars hang about this far below a unit's feet.
 const CAMERA_ROOM_GAP := 8
-## Gap between the top of the sprite and the bottom of its number.
-const NUMBER_CLEARANCE := 0.12
-## Numbers in one action take turns above the head and this far below, in glyph
-## heights: a hop is one glyph high, so neither a unit's next number nor its
-## neighbour's prints over one still showing.
-const NUMBER_DROP := 2.1
 
 const PHASE_SELECT := "select"
 const PHASE_BUSY := "busy"
@@ -133,6 +108,7 @@ const PHASE_MOVE := "move"
 const PHASE_TARGET := "target"
 const PHASE_AIM := "aim"
 const PHASE_OVER := "over"
+const PHASE_STILL := "still"
 ## The phases in which something is being pointed at, and all those in which a
 ## fighter waits for the player.
 const AIMING_PHASES := [PHASE_MOVE, PHASE_TARGET, PHASE_AIM]
@@ -147,12 +123,11 @@ var auto_team_a := false
 ## Whom the player's side goes for when it acts on its own, summons included.
 var order: String = AIScript.ORDER_ANY
 
+## The units on the board, and all that moves them.
+var playback
 var _stage
 ## Holds the units, in the stage's space.
 var _arena: Node3D
-## id -> {root, sprite, shadow, height, rest, motion}. `rest` is where the unit
-## stands when nothing moves it, and `motion` the tween moving it now.
-var _units := {}
 var _boards: Boards
 var _number_layer: Control
 var _hud_host: SubViewportContainer
@@ -187,6 +162,8 @@ var _move_tile := NOWHERE
 ## again every frame, so the aim follows the pointer while the camera moves.
 var _pointing := false
 var _pointer := Vector2(-1.0, -1.0)
+## Whose turn is on view, or -1. The rules' `current_id`, except on a still board.
+var _actor := -1
 ## What the action now playing lands on: {"team", "tiles"} or {}.
 var _landing := {}
 
@@ -199,6 +176,7 @@ func _ready() -> void:
 	_team = pool.default_team.duplicate()
 	_build_world()
 	_build_ui()
+	playback.setup(_stage, _arena, _boards, _number_layer, _build_unit)
 	open_selection()
 
 
@@ -226,27 +204,54 @@ func _on_team_confirmed(slots: Array) -> void:
 
 ## Starts a battle between roster entries; see `FormationRules.setup`.
 func start_battle(roster: Array) -> void:
-	_generation += 1
 	_phase = PHASE_BUSY
-	_clear_battle()
-	_select.close()
-	if not rules.setup(roster, _seed, spell_table):
-		open_selection()
+	if not _put_up(roster, _seed):
 		return
 	_seed += 1
+	_stage.restart_orbit()
+	_next_turn.call_deferred(_generation)
+
+
+## Puts a roster on the board and leaves it there: nobody has a turn, and of the keys
+## only O and F1 work. `actor` stands stepped forward, as on its turn, with the camera
+## already on it; -1 for nobody, and the whole board. The camera does not orbit until O
+## is pressed. Returns false, on the selection screen, when the rules refuse the roster.
+func stand(roster: Array, actor: int = -1, seed_value: int = 1) -> bool:
+	_phase = PHASE_STILL
+	if not _put_up(roster, seed_value, actor):
+		return false
+	_set_prompt("")
+	_refresh_marks()
+	_stage.orbit_enabled = false
+	_frame_camera()
+	_stage.snap()
+	# `snap` keeps the speed of the glide it cuts short, which would carry the camera off.
+	_stage._look_velocity = Vector3.ZERO
+	_stage._distance_velocity = 0.0
+	return true
+
+
+func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
+	_generation += 1
+	_clear_battle()
+	_select.close()
+	if not rules.setup(roster, seed_value, spell_table):
+		open_selection()
+		return false
+	_actor = actor
 	var sprites := {}
 	for entry: Dictionary in rules.fighters:
 		var id := int(entry["id"])
-		_units[id] = _build_unit(entry)
-		sprites[id] = (_units[id]["sprite"] as Sprite3D).texture
-	_boards.setup(_stage.camera(), _units, rules.fighters, sprites)
-	_stage.restart_orbit()
-	_next_turn.call_deferred(_generation)
+		playback.put(entry, id == actor)
+		sprites[id] = (playback.units[id]["sprite"] as Sprite3D).texture
+	_boards.setup(_stage.camera(), playback.units, rules.fighters, sprites)
+	return true
 
 
 ## Takes down everything a battle put up. Every battle starts in the player's
 ## hands; the orders stay as they were.
 func _clear_battle() -> void:
+	_actor = -1
 	_landing = {}
 	_pointing = false
 	auto_team_a = false
@@ -255,12 +260,8 @@ func _clear_battle() -> void:
 	_spell_set = 0
 	_spell_index = 0
 	_close_windows()
-	for id: int in _units:
-		_root(id).queue_free()
-	_units.clear()
-	_boards.setup(_stage.camera(), _units, [], {})
-	for number in _number_layer.get_children():
-		number.queue_free()
+	playback.clear()
+	_boards.setup(_stage.camera(), playback.units, [], {})
 
 
 func _next_turn(generation: int) -> void:
@@ -275,10 +276,11 @@ func _next_turn(generation: int) -> void:
 		_set_prompt("%s wins. Enter: choose a team." % ("Your team" if winner == TEAM_A else "The enemy"))
 		return
 	var id: int = rules.begin_turn()
+	_actor = id
 	# Again, since a Defend ends as its turn begins.
 	_boards.sync(rules.fighters)
 	_refresh_marks()
-	await _step(id, true)
+	await playback.step(id, true)
 	if generation != _generation:
 		return
 	if _is_mine(id):
@@ -316,22 +318,80 @@ func _perform(actor: int, action: String, aim: Variant, generation: int) -> void
 	_spell_set = 0
 	_spell_index = 0
 	_boards.set_target(-1)
-	var landing: Dictionary = rules.affected(actor, action, aim)
-	_landing = {} if action in [RulesScript.ACTION_DEFEND, RulesScript.ACTION_WAIT] else landing
-	_set_prompt(action_line(action, landing, "%s: " % rules.fighter(actor)["label"]))
-	_boards.quiet = (landing["targets"] as Array).size() > 1
-	var events: Array[Dictionary] = rules.act(actor, action, aim)
-	acted.emit(actor, action, aim, events)
-	_refresh_marks()
-	await _play(actor, action, events, generation)
+	await act(actor, action, aim)
 	if generation != _generation:
 		return
-	_landing = {}
-	_refresh_marks()
-	_boards.sync(rules.fighters)
-	await _step(actor, false)
 	await _pause(BETWEEN_TURNS)
 	_next_turn(generation)
+
+
+## Takes an action with the rules and plays it as on the unit's turn, up to its step
+## back. Returns its events; none, with an error, when the rules refused it.
+func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
+	var landing: Dictionary = rules.affected(actor, action, aim)
+	_announce(actor, action, landing)
+	var events: Array[Dictionary] = rules.act(actor, action, aim)
+	acted.emit(actor, action, aim, events)
+	if await _play_out(actor, action, events, landing, rules.fighters):
+		_boards.sync(rules.fighters)
+		await playback.step(actor, false)
+	return events
+
+
+## Plays a list of events on a board `stand` put up, as on the turn of `actor`, up to its
+## step back. The rules do not change and are not asked whether it is possible.
+## `FormationPlayback.play` says what each argument may be; without a `landing`, the
+## events are taken to land on the units they name.
+func play(actor: int, action: String, events: Array, landing: Dictionary = {},
+		fighters: Array = rules.fighters) -> void:
+	if landing.is_empty():
+		landing = _landing_of(actor, events)
+	_actor = actor
+	_announce(actor, action, landing)
+	if await _play_out(actor, action, events, landing, fighters):
+		await playback.step(actor, false)
+
+
+## Tells the action on the prompt, and the camera where it lands. Comes before the rules
+## take it, since the line counts who still stands.
+func _announce(actor: int, action: String, landing: Dictionary) -> void:
+	var stays: bool = action in [RulesScript.ACTION_DEFEND, RulesScript.ACTION_WAIT]
+	_landing = {} if stays or (landing["tiles"] as Array).is_empty() else landing
+	_set_prompt("" if action == "" else action_line(action, landing, "%s: " % playback.units[actor]["entry"]["label"]))
+
+
+## Returns false when the battle was left meanwhile.
+func _play_out(actor: int, action: String, events: Array, landing: Dictionary, fighters: Array) -> bool:
+	var generation := _generation
+	_refresh_marks()
+	await playback.play(actor, action, events, landing, fighters)
+	if generation != _generation:
+		return false
+	_landing = {}
+	_refresh_marks()
+	return true
+
+
+## Where events land that came without it: everyone they name on the side of the first,
+## and the tile of a summon.
+func _landing_of(actor: int, events: Array) -> Dictionary:
+	var team := -1
+	var tiles: Array = []
+	var targets: Array = []
+	for event: Dictionary in events:
+		var id := int(event["target"])
+		var summons: bool = event["kind"] == RulesScript.EVENT_SUMMON
+		var unit: Dictionary = playback.units.get(actor if summons else id, {})
+		if unit.is_empty() or event["kind"] == RulesScript.EVENT_MOVE or targets.has(id):
+			continue
+		if team == -1:
+			team = int(unit["entry"]["team"])
+		if team != int(unit["entry"]["team"]):
+			continue
+		tiles.append(event["to"] if summons else unit["tile"])
+		if not summons:
+			targets.append(id)
+	return {"team": team, "tiles": tiles, "targets": targets}
 
 
 ## "A3: Dark Nova on B1, B3.", for the action being aimed as for the one playing.
@@ -341,7 +401,7 @@ func action_line(action: String, landing: Dictionary, before: String = "") -> St
 	if rules.target_kind(action) in [RulesScript.TARGET_SELF, RulesScript.TARGET_SUMMON]:
 		return line + "."
 	var names: Array = (landing["targets"] as Array).map(
-		func(id: int) -> String: return str(rules.fighter(id)["label"]))
+		func(id: int) -> String: return str(playback.units[id]["entry"]["label"]))
 	if names.is_empty():
 		return line + " on nobody."
 	var full := "%s on %s." % [line, ", ".join(names)]
@@ -349,120 +409,16 @@ func action_line(action: String, landing: Dictionary, before: String = "") -> St
 		if names.size() == rules.living(int(landing["team"])).size() else "%s on %d." % [line, names.size()]
 
 
-## Plays one action's events and waits until the last of them is over. Strikes
-## follow each other, the units of a shape react one after another, and a unit
-## falls once its last number has had a moment on screen.
-func _play(actor: int, action: String, events: Array[Dictionary], generation: int) -> void:
-	var strikes := RulesScript.is_basic(action)
-	if strikes:
-		var blows := 0
-		for event in events:
-			if event["kind"] in [RulesScript.EVENT_HIT, RulesScript.EVENT_MISS]:
-				blows = maxi(blows, int(event["strike"]) + 1)
-		for blow in blows:
-			_later(blow * STRIKE_GAP, generation, _attack.bind(actor, int(events[0]["target"])))
-	elif not action in [RulesScript.ACTION_DEFEND, RulesScript.ACTION_WAIT]:
-		_flash(actor)
-		await _pause(CAST_TIME)
-		if generation != _generation:
-			return
-
-	# Unit -> its place in the order of reaction, how many numbers it has shown,
-	# and when its last one comes.
-	var slots := {}
-	var counts := {}
-	var last := {}
-	var latest := 0.0
-	var end := 0.0
-	for event in events:
-		var kind := str(event["kind"])
-		var target := int(event["target"])
-		var at := 0.0
-		var lasts := READ_TIME
-		match kind:
-			RulesScript.EVENT_HIT, RulesScript.EVENT_MISS, RulesScript.EVENT_HEAL, RulesScript.EVENT_EFFECT:
-				if not slots.has(target):
-					slots[target] = slots.size()
-					counts[target] = 0
-				at = int(event["strike"]) * STRIKE_GAP + LUNGE_TIME if strikes \
-					else int(slots[target]) * TARGET_STAGGER + int(counts[target]) * LINE_GAP
-				if kind != RulesScript.EVENT_EFFECT:
-					var shown := "MISS" if kind == RulesScript.EVENT_MISS else str(event["amount"])
-					lasts = HopNumberScript.lifetime(HopNumberScript.STYLE_WAVE, shown.length())
-				_later(at, generation, _react.bind(event, int(slots[target]) + int(counts[target])))
-				counts[target] = int(counts[target]) + 1
-				last[target] = at
-			RulesScript.EVENT_DOWN:
-				at = float(last.get(target, 0.0)) + DOWN_DELAY
-				lasts = DOWN_FADE
-				_later(at, generation, _vanish.bind(target))
-			RulesScript.EVENT_LEAVE:
-				# Goes with its summoner, whose fall is the latest thing before it.
-				at = latest
-				lasts = DOWN_FADE
-				_later(at, generation, _vanish.bind(target))
-			RulesScript.EVENT_PUSH:
-				at = float(last.get(target, 0.0)) + KNOCK_HOLD
-				lasts = PUSH_TIME
-				_later(at, generation, _shift.bind(target, event["to"]))
-			RulesScript.EVENT_SUMMON:
-				lasts = APPEAR_TIME + READ_TIME
-				_appear(target)
-		latest = maxf(latest, at)
-		end = maxf(end, at + lasts)
-	await _pause(end)
-
-
-## One unit's reaction to one event; whether `nth` is even or odd places its number.
-func _react(event: Dictionary, nth: int) -> void:
-	var target := int(event["target"])
-	match str(event["kind"]):
-		RulesScript.EVENT_HIT:
-			_knock(target)
-			_boards.hit(target, int(event["amount"]))
-			_spawn_number(target, str(event["amount"]), nth,
-				NoggThemeScript.TEXT_ACCENT if bool(event["crit"]) else NoggThemeScript.TEXT_PRIMARY)
-		RulesScript.EVENT_MISS:
-			_dodge(target)
-			_spawn_number(target, "MISS", nth, NoggThemeScript.TEXT_PRIMARY)
-		RulesScript.EVENT_HEAL:
-			_boards.heal(target, int(event["amount"]))
-			_spawn_number(target, str(event["amount"]), nth, NoggThemeScript.TEXT_HEAL)
-		RulesScript.EVENT_EFFECT:
-			_flash(target)
-
-
 func _pause(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
 
 
-## Runs `what` in `seconds`, unless the battle is gone by then.
-func _later(seconds: float, generation: int, what: Callable) -> void:
-	if seconds <= 0.0:
-		what.call()
-		return
-	get_tree().create_timer(seconds).timeout.connect(func() -> void:
-		if generation == _generation:
-			what.call()
-	, CONNECT_ONE_SHOT)
-
-
-func _spawn_number(id: int, text: String, nth: int, color: Color) -> void:
-	var glyph: float = BillboardScript.ART_PIXELS_PER_GLYPH * BillboardScript.art_pixel()
-	var anchor := head_screen_position(id)
-	# Its glyphs and their hop stay under the prompt, which the far lane comes near.
-	anchor.y = maxf(anchor.y, _prompt_bottom() + glyph * 2.3) + (nth % 2) * NUMBER_DROP * glyph
-	HopNumberScript.spawn(_number_layer, anchor, text, color, HopNumberScript.STYLE_WAVE)
-
-
 # --- Units -------------------------------------------------------------------
 
+## A unit's nodes, for `FormationPlayback.put`: {root, sprite, shadow, height}.
 func _build_unit(entry: Dictionary) -> Dictionary:
-	var home: Vector3 = _stage.tile_position(int(entry["team"]), entry["tile"])
 	var root := Node3D.new()
 	root.name = "Unit_%d" % int(entry["id"])
-	root.position = home
-	_arena.add_child(root)
 
 	var art := _unit_art(entry)
 	var sprite := Sprite3D.new()
@@ -489,7 +445,7 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	shadow.position.y = 0.01
 	shadow.material_override = _shadow_material()
 	root.add_child(shadow)
-	return {"root": root, "sprite": sprite, "shadow": shadow, "height": height, "rest": home, "motion": null}
+	return {"root": root, "sprite": sprite, "shadow": shadow, "height": height}
 
 
 ## The unit's sprite. A summon whose table entry has no sheet borrows the pool's
@@ -543,144 +499,20 @@ func _shadow_material() -> StandardMaterial3D:
 	return material
 
 
-func _root(id: int) -> Node3D:
-	return _units[id]["root"] as Node3D
-
-
-## The point just above a unit's head, in screen pixels.
-func head_screen_position(id: int) -> Vector2:
-	return _stage.camera().unproject_position(_root(id).global_position
-		+ Vector3(0.0, float(_units[id]["height"]) + NUMBER_CLEARANCE, 0.0))
-
-
 func feet_screen_position(id: int) -> Vector2:
-	return _stage.camera().unproject_position(_root(id).global_position)
-
-
-## A new tween for the unit, in place of the one moving it now. It belongs to the
-## unit's node, so it goes with it.
-func _motion(id: int) -> Tween:
-	var running := _units[id]["motion"] as Tween
-	if running != null:
-		running.kill()
-	var tween := _root(id).create_tween()
-	_units[id]["motion"] = tween
-	return tween
-
-
-## Slides the unit to stand at `point`, and waits for it.
-func _slide(id: int, point: Vector3, seconds: float) -> void:
-	_units[id]["rest"] = point
-	_motion(id).tween_property(_root(id), "position", point, seconds)
-	await _pause(seconds)
-
-
-func _home(id: int) -> Vector3:
-	var entry: Dictionary = rules.fighter(id)
-	return _stage.tile_position(int(entry["team"]), entry["tile"])
-
-
-## Where the unit stands on its own turn: a little toward the enemy. A turret
-## stays put.
-func _forward(id: int) -> Vector3:
-	if rules.is_turret(id):
-		return _home(id)
-	return _home(id) + _stage.toward_enemy(int(rules.fighter(id)["team"])) * STEP_FORWARD
-
-
-func _step(id: int, forward: bool) -> void:
-	await _slide(id, _forward(id) if forward else _home(id), STEP_TIME)
+	return _stage.camera().unproject_position(playback.root(id).global_position)
 
 
 ## Plays the acting unit's step, or its step back, after the rules took it.
 func _walk(events: Array[Dictionary]) -> void:
-	if events.is_empty():
-		return
-	_refresh_marks()
-	var id := int(events[0]["target"])
-	await _slide(id, _forward(id), WALK_TIME)
+	if not events.is_empty():
+		await playback.play(int(events[0]["target"]), "", events)
 
 
-## A pushed unit lands on the tile the event names.
-func _shift(id: int, tile: Vector2i) -> void:
-	_slide(id, _stage.tile_position(int(rules.fighter(id)["team"]), tile), PUSH_TIME)
-
-
-## One blow: a lunge at the target, or a flash from a turret.
-func _attack(id: int, target: int) -> void:
-	if rules.is_turret(id):
-		_flash(id, LUNGE_TIME * 2.0)
-		return
-	var rest: Vector3 = _units[id]["rest"]
-	var toward := (_units[target]["rest"] as Vector3 - rest).normalized()
-	var tween := _motion(id)
-	tween.tween_property(_root(id), "position", rest + toward * LUNGE, LUNGE_TIME)
-	tween.tween_property(_root(id), "position", rest, LUNGE_TIME)
-
-
-func _flash(id: int, seconds: float = CAST_TIME) -> void:
-	var sprite := _units[id]["sprite"] as Sprite3D
-	var tween := sprite.create_tween()
-	tween.tween_property(sprite, "modulate", FLASH_COLOR, seconds * 0.5)
-	tween.tween_property(sprite, "modulate", Color.WHITE, seconds * 0.5)
-
-
-## Taking a hit: one abrupt step away from the attackers, a short stay, and an
-## abrupt step back. No easing, no shake, no blink.
-func _knock(id: int) -> void:
-	var rest: Vector3 = _units[id]["rest"]
-	var tween := _motion(id)
-	_root(id).position = rest - _stage.toward_enemy(int(rules.fighter(id)["team"])) * KNOCK_DISTANCE
-	tween.tween_interval(KNOCK_HOLD)
-	tween.tween_property(_root(id), "position", rest, 0.0)
-
-
-## The miss: a quick hop away from the attackers, a short hold, and a smaller hop
-## home.
-func _dodge(id: int) -> void:
-	var root := _root(id)
-	var rest: Vector3 = _units[id]["rest"]
-	var away: Vector3 = -_stage.toward_enemy(int(rules.fighter(id)["team"]))
-	var total := DODGE_OUT + DODGE_HOLD + DODGE_BACK
-	_motion(id).tween_method(func(t: float) -> void:
-		root.position = rest + dodge_offset(t, away)
-	, 0.0, total, total)
-
-
-static func dodge_offset(t: float, away: Vector3) -> Vector3:
-	if t <= 0.0:
-		return Vector3.ZERO
-	if t < DODGE_OUT:
-		var p := t / DODGE_OUT
-		return away * DODGE_DISTANCE * p + Vector3.UP * 4.0 * DODGE_HEIGHT * p * (1.0 - p)
-	if t < DODGE_OUT + DODGE_HOLD:
-		return away * DODGE_DISTANCE
-	var q := clampf((t - DODGE_OUT - DODGE_HOLD) / DODGE_BACK, 0.0, 1.0)
-	return away * DODGE_DISTANCE * (1.0 - q) + Vector3.UP * 2.0 * DODGE_HEIGHT * q * (1.0 - q)
-
-
-## A unit that fell or left fades out. Its node stays, unseen, until the battle is
-## over.
-func _vanish(id: int) -> void:
-	var root := _root(id)
-	var sprite := _units[id]["sprite"] as Sprite3D
-	(_units[id]["shadow"] as MeshInstance3D).visible = false
-	_boards.lay_down(id)
-	var tween := sprite.create_tween()
-	tween.tween_property(sprite, "modulate:a", 0.0, DOWN_FADE)
-	tween.tween_callback(root.hide)
-
-
-## A summon joins: its sprite, its feet bar and its board.
-func _appear(id: int) -> void:
-	var entry: Dictionary = rules.fighter(id)
-	_units[id] = _build_unit(entry)
-	var sprite := _units[id]["sprite"] as Sprite3D
-	_boards.join(entry, sprite.texture)
-	sprite.modulate = Color(FLASH_COLOR, 0.0)
-	var tween := sprite.create_tween()
-	tween.tween_property(sprite, "modulate:a", 1.0, APPEAR_TIME * 0.6)
-	tween.tween_property(sprite, "modulate", Color.WHITE, APPEAR_TIME * 0.4)
+## The marks go along with a step.
+func _on_started(event: Dictionary, _seconds: float) -> void:
+	if event["kind"] == RulesScript.EVENT_MOVE:
+		_refresh_marks()
 
 
 # --- Building ----------------------------------------------------------------
@@ -695,6 +527,10 @@ func _build_world() -> void:
 	_boards = Boards.new()
 	_boards.name = "Boards"
 	_arena.add_child(_boards)
+	playback = PlaybackScript.new()
+	playback.name = "Playback"
+	playback.started.connect(_on_started)
+	add_child(playback)
 
 
 func _build_ui() -> void:
@@ -775,6 +611,7 @@ func _full_rect() -> Control:
 
 func _layout_ui() -> void:
 	CanvasScript.fit(_hud_host, _view())
+	playback.number_ceiling = _prompt_bottom()
 	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
 		_view().y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
 
@@ -799,11 +636,15 @@ func _process(_delta: float) -> void:
 		return
 	if _pointing:
 		_point_at(_pointer)
+	_frame_camera()
+	_place_boards_and_bars()
+	_place_markers()
+
+
+func _frame_camera() -> void:
 	_stage.set_focus(focus_point())
 	var frame := camera_frame()
 	_stage.set_frame(frame["tiles"], frame["box"])
-	_place_boards_and_bars()
-	_place_markers()
 
 
 ## What the camera keeps in view now, for `FormationStage.set_frame`: {"tiles", "box"}, the
@@ -817,11 +658,10 @@ func _process(_delta: float) -> void:
 ##   - Selection and the end: the whole board.
 func camera_frame() -> Dictionary:
 	var box := _camera_room()
-	var actor: int = rules.current_id
-	if _phase in [PHASE_SELECT, PHASE_OVER] or not _units.has(actor):
+	if _phase in [PHASE_SELECT, PHASE_OVER] or not playback.units.has(_actor):
 		return {"tiles": [], "box": box}
-	var team := int(rules.fighter(actor)["team"])
-	var standing := {"team": team, "tile": rules.fighter(actor)["tile"]}
+	var team := _team_on_view()
+	var standing := {"team": team, "tile": playback.units[_actor]["tile"]}
 	var tiles: Array = []
 	var landing := _landing
 	match _phase:
@@ -831,7 +671,7 @@ func camera_frame() -> Dictionary:
 				tiles.append({"team": team, "tile": tile})
 			landing = {}
 		PHASE_TARGET, PHASE_AIM:
-			landing = rules.affected(actor, _action, _aim)
+			landing = rules.affected(_actor, _action, _aim)
 			for aim: Variant in _aims:
 				if aim is int:
 					tiles.append({"team": int(rules.fighter(aim)["team"]), "tile": rules.fighter(aim)["tile"]})
@@ -877,28 +717,31 @@ func _window_top() -> float:
 ## halfway between the unit and where it lands. While the mouse aims the point
 ## stays fixed, so the board does not slide away under it.
 func focus_point() -> Variant:
-	var actor: int = rules.current_id
-	if _phase in [PHASE_SELECT, PHASE_OVER] or not _units.has(actor):
+	if _phase in [PHASE_SELECT, PHASE_OVER] or not playback.units.has(_actor):
 		return null
 	if _phase == PHASE_TARGET and not _pointing:
-		return _root(int(_aim)).position
+		return playback.root(int(_aim)).position
 	if _phase in [PHASE_TARGET, PHASE_AIM]:
-		return _stage.tile_position(rules.aim_team(actor, _action), Vector2i(1, 2))
+		return _stage.tile_position(rules.aim_team(_actor, _action), Vector2i(1, 2))
 	if _landing.is_empty():
-		return _root(actor).position
+		return playback.root(_actor).position
 	var middle := Vector3.ZERO
 	var tiles: Array = _landing["tiles"]
 	for tile: Vector2i in tiles:
 		middle += _stage.tile_position(int(_landing["team"]), tile) / float(tiles.size())
-	return (_root(actor).position + middle) * 0.5
+	return (playback.root(_actor).position + middle) * 0.5
+
+
+func _team_on_view() -> int:
+	return int(playback.units[_actor]["entry"]["team"])
 
 
 func _place_boards_and_bars() -> void:
 	var scale := float(_hud_scale())
 	var units: Array = []
 	var soft: Array[Rect2] = []
-	for id: int in _units:
-		var entry: Dictionary = rules.fighter(id)
+	for id: int in playback.units:
+		var entry: Dictionary = playback.units[id]["entry"]
 		# The HP its board shows, so the bar drains with it and not before the blow
 		# lands.
 		var hp: int = 0 if _boards.is_down(id) else _boards.shown_hp(id)
@@ -908,7 +751,7 @@ func _place_boards_and_bars() -> void:
 		if hp > 0:
 			soft.append(_to_screen(FeetBarsScript.bar_rect(feet).grow_side(SIDE_LEFT, FeetBarsScript.CAP_W)))
 	# The acting unit's board stays up, but not over the tiles being chosen.
-	_boards.set_active(-1 if _phase in AIMING_PHASES + [PHASE_SELECT, PHASE_OVER] else rules.current_id)
+	_boards.set_active(-1 if _phase in AIMING_PHASES + [PHASE_SELECT, PHASE_OVER] else _actor)
 	_boards.set_keep_out(_board_keep_out())
 	_boards.set_soft_keep_out(soft)
 	var menus: Array[Rect2i] = []
@@ -918,7 +761,7 @@ func _place_boards_and_bars() -> void:
 	if _auto_tag.visible:
 		menus.append(_auto_tag.window_rect())
 	var boards: Array[Rect2i] = []
-	for id: int in _units:
+	for id: int in playback.units:
 		if _boards.is_shown(id):
 			var box: Rect2 = _boards.board_screen_box(id)
 			boards.append(Rect2i(Rect2(box.position / scale, box.size / scale)))
@@ -954,7 +797,7 @@ func _place_markers() -> void:
 		var marker := _markers[index]
 		marker.visible = index < ids.size()
 		if marker.visible:
-			marker.position = (head_screen_position(ids[index])
+			marker.position = (playback.head_screen_position(ids[index])
 				- Vector2(marker.size.x * 0.5, marker.size.y)).round()
 
 
@@ -967,17 +810,16 @@ func aimed_units() -> Array[int]:
 
 func _refresh_marks() -> void:
 	var marks: Array = []
-	var actor: int = rules.current_id
-	if not _phase in [PHASE_SELECT, PHASE_OVER] and actor != -1:
-		var team := int(rules.fighter(actor)["team"])
-		_mark(marks, team, [rules.fighter(actor)["tile"]], StageScript.MARK_ACTIVE)
+	if not _phase in [PHASE_SELECT, PHASE_OVER] and playback.units.has(_actor):
+		var team := _team_on_view()
+		_mark(marks, team, [playback.units[_actor]["tile"]], StageScript.MARK_ACTIVE)
 		var landing := _landing
 		match _phase:
 			PHASE_MOVE:
 				_mark(marks, team, _aims, StageScript.MARK_REACH)
 				_mark(marks, team, [_move_tile], StageScript.MARK_AIM)
 			PHASE_TARGET, PHASE_AIM:
-				landing = rules.affected(actor, _action, _aim)
+				landing = rules.affected(_actor, _action, _aim)
 				var reach: Array = []
 				for aim: Variant in _aims:
 					if aim != null:
@@ -1075,7 +917,7 @@ func _close_options() -> void:
 ## open or being aimed. Turned off, the AI finishes the turn it is on and the next
 ## fighter waits again.
 func set_auto(on: bool) -> void:
-	if _phase in [PHASE_SELECT, PHASE_OVER]:
+	if _phase in [PHASE_SELECT, PHASE_OVER, PHASE_STILL]:
 		return
 	auto_team_a = on
 	_auto_tag.visible = on
@@ -1335,9 +1177,11 @@ func _battle_key(key: Key) -> bool:
 		_help.visible = not _help.visible
 	elif key == KEY_O:
 		_stage.orbit_enabled = not _stage.orbit_enabled
-	elif key == KEY_A and _phase != PHASE_SELECT:
+	elif _phase in [PHASE_SELECT, PHASE_STILL]:
+		return false
+	elif key == KEY_A:
 		set_auto(not auto_team_a)
-	elif key == KEY_R and _phase != PHASE_SELECT:
+	elif key == KEY_R:
 		open_selection()
 	else:
 		return false

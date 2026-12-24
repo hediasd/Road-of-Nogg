@@ -17,10 +17,15 @@
 ##    the middle of a turn is safe.
 ## 7. WINDOWS. At 1280x720 and 1920x1080 every window keeps the screen margin, for
 ##    every monster's kit, and Options' text stays inside and apart.
+## 8. STILL BOARD. A roster put up with `stand` stands still, the same every time, and no
+##    key gives it a turn. `play` shows a list written by hand with an event of every kind,
+##    each signalled once and in time, without the rules changing. `act` plays a real
+##    action there, and leaving in the middle of one is safe.
 
 extends SceneTree
 
 const Battle = preload("res://battle/formation/FormationBattle.gd")
+const Playback = preload("res://battle/formation/FormationPlayback.gd")
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const AI = preload("res://battle/formation/FormationAI.gd")
@@ -83,6 +88,7 @@ func _run() -> void:
 	await _check_summons()
 	await _check_whole_battle()
 	await _check_windows()
+	await _check_still()
 	_finish()
 
 
@@ -90,13 +96,13 @@ func _run() -> void:
 
 
 func _check_selection() -> void:
-	_require(_scene._phase == Battle.PHASE_SELECT and _scene._select.visible and _scene._units.is_empty(),
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene._select.visible and _scene.playback.units.is_empty(),
 		"it does not open on the selection over an empty stage")
 	await _start([WALKER, CAT])
 	_check_tiles({0: Vector2i(2, 2), 1: Vector2i(0, 2), 2: Vector2i(0, 2), 3: Vector2i(0, 1),
 		4: Vector2i(0, 3), 5: Vector2i(2, 2)})
 	_key(KEY_R)
-	_require(_scene._phase == Battle.PHASE_SELECT and _scene._units.is_empty(), "R does not lead back")
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene.playback.units.is_empty(), "R does not lead back")
 	_require(_scene._select.chosen() == ([WALKER, CAT] as Array[int]), "the last team is not remembered")
 	await _start([WALKER, HEALER, WIZARD, CAT])
 	_check_tiles({0: Vector2i(2, 2), 1: Vector2i(2, 1), 2: Vector2i(2, 3), 3: Vector2i(0, 2)})
@@ -108,7 +114,7 @@ func _check_tiles(expected: Dictionary) -> void:
 		_require(entry["tile"] == expected[id], "%s stands on %s" % [entry["label"], entry["tile"]])
 		var ground: Dictionary = {"team": entry["team"], "tile": entry["tile"]}
 		var stands: Vector3 = _scene._stage.tile_position(int(entry["team"]), entry["tile"])
-		_require((_scene._root(id) as Node3D).position.distance_to(stands) <= Battle.STEP_FORWARD + 0.01,
+		_require((_scene.playback.root(id) as Node3D).position.distance_to(stands) <= Playback.STEP_FORWARD + 0.01,
 			"%s's sprite is not on %s" % [entry["label"], ground])
 
 
@@ -138,7 +144,7 @@ func _check_turn() -> void:
 	await _until(Battle.PHASE_COMMAND)
 	_require(_tile(3) == Vector2i(0, 1) and _scene._menu.disabled.has(2) and _scene._menu.index() == 0,
 		"after a step: %s, dim %s" % [_tile(3), _scene._menu.disabled])
-	_require((_scene._root(3) as Node3D).position.distance_to(_scene._forward(3)) < 0.05, "the sprite did not walk")
+	_require((_scene.playback.root(3) as Node3D).position.distance_to(_scene.playback.forward(3)) < 0.05, "the sprite did not walk")
 	_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	_require(_scene._phase == Battle.PHASE_COMMAND, "a dim Move opens")
@@ -371,9 +377,9 @@ func _check_summons() -> void:
 	_require(left, "no summon left with its summoner")
 	await _until(Battle.PHASE_OVER)
 	await _settle()
-	for id: int in _scene._units:
+	for id: int in _scene.playback.units:
 		if not _scene.rules.is_alive(id):
-			_require(not (_scene._root(id) as Node3D).visible and not _scene._boards.is_shown(id)
+			_require(not (_scene.playback.root(id) as Node3D).visible and not _scene._boards.is_shown(id)
 				and _scene._boards.is_down(id), "unit %d fell or left and is still seen" % id)
 	_require(_scene._prompt.line.begins_with("The enemy wins"), "the end says '%s'" % _scene._prompt.line)
 	_key(KEY_ENTER)
@@ -382,11 +388,11 @@ func _check_summons() -> void:
 
 
 func _check_summon(id: int, tile: Vector2i) -> void:
-	_require(_scene._units.has(id) and _scene._boards.board_node(id) != null and not _scene._boards.is_down(id)
+	_require(_scene.playback.units.has(id) and _scene._boards.board_node(id) != null and not _scene._boards.is_down(id)
 		and _tile(id) == tile, "summon %d is not on the board" % id)
-	if not _scene._units.has(id):
+	if not _scene.playback.units.has(id):
 		return
-	_require((_scene._root(id) as Node3D).position.distance_to(_scene._stage.tile_position(0, tile)) < 0.05,
+	_require((_scene.playback.root(id) as Node3D).position.distance_to(_scene._stage.tile_position(0, tile)) < 0.05,
 		"summon %d stands elsewhere" % id)
 	_require((_scene._feet_bars._units as Array).any(
 		func(unit: Dictionary) -> bool: return unit["id"] == id and int(unit["hp"]) > 0), "summon %d has no bar" % id)
@@ -413,7 +419,7 @@ func _check_whole_battle() -> void:
 	_require(_scene._phase == Battle.PHASE_BUSY, "nothing is playing at the start")
 	_key(KEY_R)
 	await create_timer(3.0).timeout
-	_require(_scene._phase == Battle.PHASE_SELECT and _scene._units.is_empty() and _scene._prompt.line == "",
+	_require(_scene._phase == Battle.PHASE_SELECT and _scene.playback.units.is_empty() and _scene._prompt.line == "",
 		"a battle left in the middle of a turn goes on")
 	await _start([WALKER, HEALER, WIZARD, CAT])
 	await _my_turn()
@@ -502,6 +508,118 @@ func _inside(canvas: Rect2i, box: Rect2i, what: String, view: Vector2i) -> void:
 	_require(canvas.encloses(box), "%s is at %s, outside %s at %s" % [what, box, canvas, view])
 
 
+# --- 8 ---
+
+
+func _check_still() -> void:
+	var roster: Array = _scene.pool.roster([WALKER, WIZARD]) + Battle.ENEMIES
+	roster[1]["extra_spells"] = ["Falling Ceiling"]
+	var looks: Array[String] = []
+	for time in 2:
+		_require(_scene.stand(roster, 1), "a roster cannot be stood up")
+		looks.append(_look_of_board())
+		for code: Key in [KEY_A, KEY_R, KEY_ENTER, KEY_ESCAPE, KEY_DOWN]:
+			_key(code)
+		await create_timer(2.0).timeout
+		_require(_look_of_board() == looks[time], "a still board moves")
+	_require(looks[0] == looks[1], "a roster stood up twice looks different")
+	_require(_scene._phase == Battle.PHASE_STILL and _scene.rules.current_id == -1 and not _scene.auto_team_a
+		and not _scene._menu.visible, "a still board has a turn")
+	var playback = _scene.playback
+	for id: int in playback.units:
+		_require(playback.root(id).position == (playback.forward(id) if id == 1 else playback.home(id)),
+			"unit %d does not stand where it should" % id)
+
+	# An event of every kind, most of which no rule would allow here.
+	var before := var_to_str(_scene.rules.fighters)
+	var twin: Dictionary = _scene.rules.fighter(0).duplicate()
+	twin.merge({"id": 40, "tile": Vector2i(0, 0), "label": "AS1"}, true)
+	var events := [_event(Rules.EVENT_HIT, 2, {"amount": 12}), _event(Rules.EVENT_HIT, 3, {"amount": 34, "crit": true}),
+		_event(Rules.EVENT_MISS, 4), _event(Rules.EVENT_HEAL, 5, {"amount": 56}), _event(Rules.EVENT_EFFECT, 5),
+		_event(Rules.EVENT_PUSH, 3, {"to": Vector2i(1, 1)}), _event(Rules.EVENT_DOWN, 2),
+		_event(Rules.EVENT_LEAVE, 4), _event(Rules.EVENT_SUMMON, 40, {"to": Vector2i(0, 0)}),
+		_event(Rules.EVENT_MOVE, 1, {"to": Vector2i(2, 3)}), _event(Rules.EVENT_DEFEND, -1),
+		_event(Rules.EVENT_WAIT, -1), _event(Rules.EVENT_EMPTY, -1)]
+	for kind: String in Rules.EVENT_KINDS:
+		_require(events.any(func(event: Dictionary) -> bool: return event["kind"] == kind), "no %s is played" % kind)
+	var seen: Array = []
+	var note := func(event: Dictionary, seconds: float) -> void: seen.append([event, seconds])
+	playback.started.connect(note)
+	_numbers = 0
+	await _scene.play(1, "Falling Ceiling", events, {}, [twin])
+	_require(seen.size() == events.size() and events.all(func(event: Dictionary) -> bool:
+		return seen.any(func(entry: Array) -> bool: return is_same(entry[0], event))),
+		"%d of %d events were signalled" % [seen.size(), events.size()])
+	for entry: Array in seen:
+		var least := Playback.CAST_TIME
+		match entry[0]["kind"]:
+			Rules.EVENT_MISS:
+				least += Playback.TARGET_STAGGER * 2.0
+			Rules.EVENT_DOWN:
+				least += Playback.DOWN_DELAY
+		_require(entry[1] >= least - 0.001, "a %s began after %.3f s, not %.3f" % [entry[0]["kind"], entry[1], least])
+	_require(_numbers == 4, "%d numbers for two hits, a miss and a heal" % _numbers)
+	_require(var_to_str(_scene.rules.fighters) == before and _scene.rules.history.is_empty(),
+		"events written by hand changed the rules")
+	_require(not playback.root(2).visible and not playback.root(4).visible, "who fell or left is still seen")
+	_require(playback.units.has(40) and _scene._boards.board_node(40) != null
+		and playback.root(40).position == _scene._stage.tile_position(0, Vector2i(0, 0)), "the summon did not join")
+	_require(playback.root(3).position.distance_to(_scene._stage.tile_position(1, Vector2i(1, 1))) < 0.001,
+		"the pushed unit is elsewhere")
+	_require(playback.root(1).position.distance_to(_scene._stage.tile_position(0, Vector2i(2, 3))) < 0.001,
+		"the actor did not walk, or did not step back")
+	_require(_scene._phase == Battle.PHASE_STILL and _scene._landing.is_empty(), "the board does not stand still again")
+
+	# Bare events have nothing before them; strikes follow each other.
+	_require(_scene.stand(roster, 0), "a roster cannot be stood up again")
+	seen.clear()
+	await _scene.play(0, "", [_event(Rules.EVENT_HEAL, 0, {"amount": 7})])
+	_require(seen.size() == 1 and seen[0][1] == 0.0 and _scene._prompt.line == "", "a bare event waits")
+	seen.clear()
+	await _scene.play(0, "Punch", range(3).map(func(strike: int) -> Dictionary:
+		return _event(Rules.EVENT_HIT, 2, {"amount": 1, "strike": strike})))
+	for strike in seen.size():
+		_require(seen[strike][1] >= Playback.LUNGE_TIME + strike * Playback.STRIKE_GAP - 0.001,
+			"strike %d lands after %.3f s" % [strike, seen[strike][1]])
+	playback.started.disconnect(note)
+
+	# A real action, and leaving in the middle of one.
+	_log.clear()
+	_require(_scene.stand(roster, 1), "a roster cannot be stood up again")
+	_scene.rules.stand_ready(1)
+	var real: Array = await _scene.act(1, "Falling Ceiling", Vector2i(1, 2))
+	_require(not real.is_empty() and _last()["events"] == real and _scene._phase == Battle.PHASE_STILL
+		and _scene.rules.current_id == 1, "an action on a still board does not play, or starts a turn")
+	_require(playback.root(1).position.distance_to(playback.home(1)) < 0.001, "the actor does not step back")
+	_log.clear()
+	_require(_scene.stand(roster, 1), "a roster cannot be stood up again")
+	_scene.rules.stand_ready(1)
+	_scene.act(1, "Falling Ceiling", Vector2i(1, 2))
+	await create_timer(Playback.CAST_TIME + 0.05).timeout
+	_scene.stand(roster, 1)
+	await create_timer(3.0).timeout
+	_require(_look_of_board() == looks[0], "an action left in the middle goes on")
+	_scene.open_selection()
+
+
+## An event as `FormationRules` writes it, from unit 1.
+func _event(kind: String, target: int, more: Dictionary = {}) -> Dictionary:
+	var event := {"kind": kind, "actor": 1, "target": target, "amount": 0, "crit": false, "spell": "",
+		"element": "none", "multiplier": 1.0, "strike": 0, "from": Rules.HERE, "to": Rules.HERE}
+	event.merge(more, true)
+	return event
+
+
+## Where the camera and every unit are, how they are lit, and their HP on the boards.
+func _look_of_board() -> String:
+	var out := var_to_str(_scene._stage.camera().global_transform)
+	for id: int in _scene.playback.units:
+		var unit: Dictionary = _scene.playback.units[id]
+		out += var_to_str([id, unit["root"].position, unit["root"].visible, unit["sprite"].modulate,
+			_scene._boards.shown_hp(id)])
+	return out + str(_scene._number_layer.get_child_count())
+
+
 # --- Playing ---
 
 
@@ -514,7 +632,7 @@ func _start(slots: Array) -> void:
 	for slot: int in slots:
 		_click_hud(select.cell_rect(slot).get_center())
 	_click_hud(select.start_rect().get_center())
-	_require(not select.visible and _scene._units.size() == slots.size() + 4, "Start does not begin the battle")
+	_require(not select.visible and _scene.playback.units.size() == slots.size() + 4, "Start does not begin the battle")
 	await _frames(2)
 
 
