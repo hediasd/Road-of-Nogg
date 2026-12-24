@@ -18,6 +18,8 @@ const NAME_ROOM_MAX := 98
 ## The area's picture starts this far below the top of the first description
 ## line, which puts it on the middle of the first two.
 const MINI_TOP := 2
+## How dark a status icon is on a spell that cannot be cast.
+const CHIP_DIM := Color(0.55, 0.55, 0.55)
 ## Clear space kept between description text and the picture.
 const MINI_CLEAR := 4
 
@@ -76,6 +78,12 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	super(cell, spell, charge, bright)
 	_rooms = {}
 	_cube_lift = 0
+
+
+## A spell that cannot be cast shows the same icon darkened: the sheet's own
+## dimmed row still holds the drawings from before the user repainted them.
+func _draw_chip(at: Vector2i, key: String, bright: bool) -> void:
+	_tile(at, STATUS_TILES[key], ROW_CHIP, CHIP, Color.WHITE if bright else CHIP_DIM)
 
 
 ## As the base, with the cubes, the ring and the arrow centred on the text.
