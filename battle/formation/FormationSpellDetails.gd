@@ -58,7 +58,7 @@ const INK := Sheet.INK
 const SOFT := Sheet.SOFT
 const DIM := Sheet.DIM
 
-const WORD_TBC := "TBC"
+const WORD_TBD := "TBD"
 const WORD_POWER := "Power"
 const WORD_HEALS := "Heals"
 const WORD_NO_CLIMB := "No climb"
@@ -144,7 +144,7 @@ static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds
 	y += HEAD
 	var lines := description(spell, right - x, DESC_LINES if place == Place.BATTLE else 0)
 	if lines.is_empty():
-		_say(out, "desc", pane, Vector2i(x, y), WORD_TBC, DIM, right - x, seconds)
+		_say(out, "desc", pane, Vector2i(x, y), WORD_TBD, DIM, right - x, seconds)
 	for line in lines:
 		_say(out, "desc", pane, Vector2i(x, y), line, SOFT, right - x, seconds)
 		y += LINE

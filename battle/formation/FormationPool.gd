@@ -21,7 +21,7 @@ const PATH := "res://data/formation_pool.json"
 const TEAM := 0
 const LABEL_PREFIX := "A"
 ## Shown for a catalog value that is missing or not decided yet.
-const TBC := "TBC"
+const TBD := "TBD"
 
 ## Where the team stands, in the order chosen: strikers and defenders fill the
 ## front row, leaders and controllers the back row.
@@ -243,7 +243,7 @@ static func _frame(entry: Dictionary) -> Rect2i:
 
 static func _known(value: Variant) -> String:
 	var word := "" if value == null else str(value)
-	return TBC if word == "" or word == "none" else word
+	return TBD if word == "" or word == "none" else word
 
 
 static func _spell_info(spell_name: String) -> Dictionary:

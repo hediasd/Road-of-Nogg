@@ -611,7 +611,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 4,
-		"DESC": "Lashes a single foe with a barbed vine.",
 		"ELEMENT": "wood",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Thornlash",
@@ -626,7 +625,6 @@
 		"CAN_TARGET_EMPTY": true,
 		"COOLDOWN": 4,
 		"DAMAGE": 5,
-		"DESC": "Erupts a ring of thorned briar that poisons everything it encircles.",
 		"ELEMENT": "wood",
 		"INFLICTS_STATUS": "poison",
 		"MAX_HEIGHT_DELTA": 1,
@@ -645,7 +643,6 @@
 		"CAN_TARGET_EMPTY": true,
 		"COOLDOWN": 8,
 		"DAMAGE": 7,
-		"DESC": "The last bloom of the season opens in full glory and withers all it touches.",
 		"ELEMENT": "wood",
 		"INFLICTS_STATUS": "poison",
 		"MAX_HEIGHT_DELTA": 1,
@@ -795,7 +792,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 3,
-		"DESC": "A sharp, quick beak attack infused with wind.",
 		"ELEMENT": "wind",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Peck",
@@ -813,7 +809,6 @@
 				"element": "wind"
 			}
 		],
-		"DESC": "Unleashes a flurry of metallic feathers, striking with both steel and wind.",
 		"ELEMENTS": ["steel", "wind"],
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Feather Time",
@@ -826,7 +821,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 5,
-		"DESC": "Conjures a violent, localized windstorm to batter enemies.",
 		"ELEMENT": "wind",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Sudden Storm",
@@ -838,7 +832,6 @@
 		"CAN_TARGET_EMPTY": false,
 		"AOE_TARGETS": "allies",
 		"DAMAGE": 0,
-		"DESC": "Coats nearby allies in a resilient layer of gel, increasing their defense.",
 		"EFFECTS": [
 			{
 				"DEF_BONUS": 2,
@@ -859,7 +852,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 3,
-		"DESC": "Lobs a chunk of dark, toxic slime that poisons enemies in a small area.",
 		"ELEMENT": "darkness",
 		"INFLICTS_STATUS": "poison",
 		"MAX_HEIGHT_DELTA": 1,
@@ -875,7 +867,6 @@
 	{
 		"CAN_TARGET_EMPTY": false,
 		"DAMAGE": 0,
-		"DESC": "A potent single-target ally buff/heal. Heals target for 4 HP and grants +1 ATK for 3 turns.",
 		"EFFECTS": [
 			{
 				"ATK_BONUS": 1,
@@ -894,7 +885,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 2,
-		"DESC": "Inspired by the curse of Erysichthon. Single target ranged attack that inflicts poison.",
 		"ELEMENT": "wood",
 		"INFLICTS_STATUS": "poison",
 		"MAX_HEIGHT_DELTA": 1,
@@ -988,7 +978,6 @@
 				"element": "fire"
 			}
 		],
-		"DESC": "Boils seawater against open flame, scalding the target with both water and fire.",
 		"ELEMENTS": ["water", "fire"],
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Magenta Reduction",
@@ -1003,7 +992,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 4,
-		"DESC": "Draws a shimmering veil across the target's sight until it can no longer tell the field from the light.",
 		"ELEMENT": "darkness",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Aurora Veil",
@@ -1019,7 +1007,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 7,
-		"DESC": "Tears a hole in the daylight and lets what stands behind it throw its fire across the field.",
 		"ELEMENT": "fire",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Solar Storm",
@@ -1033,7 +1020,6 @@
 	{
 		"CAN_TARGET_EMPTY": true,
 		"DAMAGE": 4,
-		"DESC": "Hurls a heavy stone at a single foe.",
 		"ELEMENT": "earth",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Stone Throwing",
@@ -1045,7 +1031,6 @@
 		"CAN_TARGET_EMPTY": true,
 		"COOLDOWN": 4,
 		"DAMAGE": 5,
-		"DESC": "Brings the ceiling down on everything in the area.",
 		"ELEMENT": "earth",
 		"MAX_HEIGHT_DELTA": 1,
 		"NAME": "Falling Ceiling",

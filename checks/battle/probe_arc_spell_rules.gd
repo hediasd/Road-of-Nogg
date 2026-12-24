@@ -23,6 +23,7 @@ extends SceneTree
 
 const RulesScript = preload("res://battle/arc_prototype/ArcBattleRules.gd")
 const MonsterReferencesScript = preload("res://content/MonsterReferences.gd")
+const SpellReferencesScript = preload("res://content/SpellReferences.gd")
 
 const MARKER_OK := "ARC_SPELL_RULES_OK"
 const MARKER_FAIL := "ARC_SPELL_RULES_FAILURE"
@@ -139,7 +140,12 @@ func _check_build() -> void:
 		and str(wood[0]["bar"]) == "wood", "Gather at charge 0 should climb wood 0 -> 1: %s" % [wood[0]])
 	_require(int(wood[1]["charge_after"]) == 0 and int(wood[1]["power"]) == 4 and not bool(wood[1]["heals"]),
 		"Thornlash at charge 0 should not climb and hit ATK+4: %s" % [wood[1]])
-	_require(str(wood[1]["desc"]) != "", "Thornlash lost its catalog description")
+	# Whatever the catalog says, which is nothing for a spell still to be described.
+	for spell_set: Dictionary in sets:
+		for row: Dictionary in spell_set["spells"]:
+			var entry: Dictionary = SpellReferencesScript.getReference(row["name"])
+			_require(str(row["desc"]) == str(entry.get("DESC", "")), "%s: '%s' is not its catalog description" % [
+				row["name"], row["desc"]])
 	var resists: Array = []
 	for m: Dictionary in wood[1]["matchups"]:
 		resists.append("%s x%s" % [m["label"], m["mult"]])
