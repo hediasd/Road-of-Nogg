@@ -43,8 +43,8 @@ const DESC_LINES := 3
 ## From the pane's edge to a text inside it.
 const INSET := BORDER + PAD
 ## The name stands right of its cube, the power right of its target ball.
-const NAME_X := 11
-const POWER_X := 11
+const NAME_X := 12
+const POWER_X := 12
 const LEVEL_GAP := 4
 
 ## The area pane at the right: its padding, and the picture's distance to its words.
@@ -284,6 +284,5 @@ static func _status(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -
 	var status := str(spell.get("status", ""))
 	if status == "":
 		return
-	var item := Painter.status_item(pane, at, status, bool(spell.get("negative", false)), {"fact": "status"})
-	item["rect"] = Rect2i(at + Vector2i(0, AREA_GAP), Vector2i.ONE * Painter.STATUS)
-	out.append(item)
+	out.append(Painter.status_item(pane, at + Vector2i(0, AREA_GAP), Painter.STATUS, status,
+		bool(spell.get("negative", false)), {"fact": "status"}))

@@ -62,6 +62,7 @@ func _init() -> void:
 func _run() -> void:
 	_check_told()
 	_check_balls()
+	_check_cubes()
 	_check_tip()
 	_check_marquee()
 	_check_scripts()
@@ -161,6 +162,17 @@ func _check_balls() -> void:
 	_require(seen.size() == 3, "the targets have %d colours of ball" % seen.size())
 
 
+## The sheet's cubes are read whole: nothing painted around them is left out.
+func _check_cubes() -> void:
+	var sheet: Image = Painter.Sheet.ICONS.get_image()
+	for row: int in [Painter.Sheet.ROW_CUBE, Painter.Sheet.ROW_HOLLOW]:
+		for col in Painter.Sheet.CUBE_TILES.find("none") + 1:
+			var at := Vector2i(col, row) * Painter.Sheet.ICON_CELL - Vector2i(0, Painter.CUBE_ABOVE)
+			_require(not sheet.get_region(Rect2i(at, Painter.CUBE)).is_invisible(), "no cube at %s" % at)
+			_require(sheet.get_region(Rect2i(at + Vector2i(0, Painter.CUBE.y), Vector2i(Painter.CUBE.x, 1))).is_invisible(),
+				"the cube at %s goes on below" % at)
+
+
 ## The mouse over a status icon names it, beside the icon and inside the screen;
 ## nowhere else does the name stand.
 func _check_tip() -> void:
@@ -170,7 +182,7 @@ func _check_tip() -> void:
 	for status: String in NAMED:
 		_require(Tip.word(status) == NAMED[status], "'%s' is called '%s'" % [status, Tip.word(status)])
 		for at: Vector2i in [Vector2i(200, 150), Vector2i(8, 8), Vector2i(405, 214)]:
-			var icon := Painter.status_item(Rect2i(), at, status, true)
+			var icon := Painter.status_item(Rect2i(), at, Painter.STATUS, status, true)
 			var rect: Rect2i = icon["rect"]
 			tip.look([icon], rect.position - Vector2i.ONE, bounds, 0.1)
 			_require(tip.status == "" and not tip.window_rect().has_area(), "'%s' is named with the mouse beside it" % status)

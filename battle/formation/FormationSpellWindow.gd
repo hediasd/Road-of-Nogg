@@ -19,12 +19,15 @@ const NAME_ROOM_MAX := 93
 const CHIP_DIM := Color(0.55, 0.55, 0.55)
 
 ## How much wider than the base's a row's status icon is.
-const CHIP_EXTRA := Painter.STATUS - CHIP
+const CHIP_EXTRA := Painter.STATUS_ROW - CHIP
+## How much further from its ball than in the base a row's name starts.
+const NAME_EXTRA := 1
 
 ## Where the mouse is on the canvas, for the name of the status under it.
 var mouse_at := StatusTip.NOWHERE
-## The spell whose row is being drawn.
+## The spell whose row is being drawn, and the row's box.
 var _row := {}
+var _row_box := Rect2i()
 var _tip := StatusTip.new()
 ## How far the base's cubes are being raised to sit centred on their text.
 var _cube_lift := 0
@@ -41,7 +44,7 @@ func _init() -> void:
 func text(pos: Vector2i, value: String, color: Color, shadow: Color = Color.BLACK,
 		font: Font = TERMINAL, size: int = TERMINAL_SIZE) -> void:
 	if font == HERALD:
-		_painter.marquee.write(pos, value, name_room(), color, shadow, Fonts.name_font(), Fonts.NAME_FONT_SIZE,
+		_painter.marquee.write(pos + Vector2i(NAME_EXTRA, 0), value, name_room(), color, shadow, Fonts.name_font(), Fonts.NAME_FONT_SIZE,
 			_scroll_t)
 	else:
 		super(pos, value, color, shadow, font, size)
@@ -70,25 +73,30 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var top := 99
 	var bottom := 0
 	for at: Vector2i in layout:
-		top = mini(top, at.y)
+		top = mini(top, at.y - Painter.CUBE_ABOVE)
 		bottom = maxi(bottom, at.y + CUBE_SIZE)
 	_cube_lift = 1 + top - Fonts.centred(2, bottom - top)
 	_row = spell
+	_row_box = cell
 	super(cell, spell, charge, bright)
 	_cube_lift = 0
 
 
-## The status icon, which the base puts 3 px below the row's top, larger and centred
-## on the row's text; darkened on a spell that cannot be cast.
+## The status icon, larger than the base's and in the middle of the row; darkened on
+## a spell that cannot be cast.
 func _draw_chip(at: Vector2i, _key: String, bright: bool) -> void:
-	_painter.paint(Painter.status_item(Rect2i(), Vector2i(at.x - CHIP_EXTRA, at.y - 3 + 2), str(_row["status"]),
-		bool(_row.get("negative", false)), {"tint": Color.WHITE if bright else CHIP_DIM}), 1.0)
+	_painter.paint(Painter.status_item(Rect2i(),
+		Vector2i(at.x - CHIP_EXTRA, _row_box.position.y + (_row_box.size.y - Painter.STATUS_ROW) / 2),
+		Painter.STATUS_ROW, str(_row["status"]), bool(_row.get("negative", false)), {"tint": Color.WHITE if bright else CHIP_DIM}), 1.0)
 
 
 ## Where the base puts its icon of whom a spell reaches, on 5 px below the row's top,
 ## goes the target's ball, centred on the row's text and darkened as the status
-## icon is.
+## icon is. The cubes are shown whole.
 func _tile(at: Vector2i, col: int, row: int, size_px: int, tint: Color = Color.WHITE) -> void:
+	if row in [ROW_CUBE, ROW_HOLLOW]:
+		_painter.cube(at - Vector2i(0, Painter.CUBE_ABOVE), col, row, tint)
+		return
 	if row != ROW_TARGET:
 		super(at, col, row, size_px, tint)
 		return
@@ -139,7 +147,7 @@ func _row_fixed_width() -> int:
 	for set: Dictionary in _sets:
 		for spell: Dictionary in set.get("spells", []):
 			stats = stats or _has_stats(spell)
-	return 1 + NAME_X + NAME_GAP + (STAT_W + CHIP_EXTRA + CUBE_GAP if stats else 0) + CLUSTER_W + RIGHT_INSET
+	return 1 + NAME_X + NAME_EXTRA + NAME_GAP + (STAT_W + CHIP_EXTRA + CUBE_GAP if stats else 0) + CLUSTER_W + RIGHT_INSET
 
 
 ## As the base, but a long name never takes more than NAME_ROOM_MAX from the

@@ -32,9 +32,14 @@ const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 const TARGET_BALLS := {"foe": 0, "foes": 0, "ally": 1, "allies": 1, "self": 2}
 const BALL := 8
 
-## The room a status icon takes, shown as much larger than painted as the picture of
-## an area.
-const STATUS := ceili(Sheet.CHIP * AreaTiles.SCALE)
+## The room a status icon takes: twice as large as painted beside the area, and in a
+## row of the battle's list, where a pixel stays free above and below it.
+const STATUS := 18
+const STATUS_ROW := 12
+## An element cube on the sheet. It is a pixel taller than the arc prototype reads,
+## and starts that much above the prototype's place for it.
+const CUBE := Vector2i(8, 9)
+const CUBE_ABOVE := CUBE.y - Sheet.CUBE_SIZE
 
 const ARROW := ["00100", "01110", "11111"]
 
@@ -96,9 +101,9 @@ static func cost_row(level: int) -> int:
 
 static func _placed_cubes(window: Rect2i, at: Vector2i, elements: Array, places: Array, row: int,
 		options: Dictionary) -> Dictionary:
-	var rect := Rect2i(at + places[0], Vector2i.ONE * Sheet.CUBE_SIZE)
+	var rect := Rect2i(at + places[0], CUBE)
 	for place: Vector2i in places:
-		rect = rect.merge(Rect2i(at + place, Vector2i.ONE * Sheet.CUBE_SIZE))
+		rect = rect.merge(Rect2i(at + place, CUBE))
 	var shift := Vector2i(0, Fonts.centred(at.y, rect.size.y) - rect.position.y)
 	rect.position += shift
 	var cubes: Array = []
@@ -125,13 +130,13 @@ static func ball_item(window: Rect2i, at: Vector2i, target: String, options: Dic
 	return item
 
 
-## A status's icon, centred on the text line whose top is `at`. One without a
-## picture of its own shows the arrow for better or worse.
-static func status_item(window: Rect2i, at: Vector2i, status: String, negative: bool,
+## A status's icon in a box `px` wide whose top left is `at`. One without a picture
+## of its own shows the arrow for better or worse.
+static func status_item(window: Rect2i, at: Vector2i, px: int, status: String, negative: bool,
 		options: Dictionary = {}) -> Dictionary:
 	var key := status if Sheet.STATUS_TILES.has(status) else ("down" if negative else "up")
 	var item := {"window": window, "status": status, "icon": Sheet.STATUS_TILES[key], "tint": Color.WHITE,
-		"rect": Rect2i(at.x, Fonts.centred(at.y, STATUS), STATUS, STATUS)}
+		"rect": Rect2i(at, Vector2i(px, px))}
 	item.merge(options, true)
 	return item
 
@@ -217,16 +222,16 @@ func paint(item: Dictionary, alpha: float) -> void:
 		var cubes: Array = item["cubes"]
 		for k in cubes.size():
 			var col := Sheet.CUBE_TILES.find(cubes[k]["element"])
-			_icon(cubes[k]["at"], Vector2i(col if col != -1 else Sheet.CUBE_TILES.find("none"), int(item["row"])),
-				Sheet.CUBE_SIZE, Color(Color.WHITE, alpha))
+			cube(cubes[k]["at"], col if col != -1 else Sheet.CUBE_TILES.find("none"), int(item["row"]),
+				Color(Color.WHITE, alpha))
 			if k in item.get("ringed", []):
-				_ring(Rect2i(cubes[k]["at"], Vector2i.ONE * Sheet.CUBE_SIZE).grow(1), Color(Sheet.RING, alpha))
+				_ring(Rect2i(cubes[k]["at"], CUBE).grow(1), Color(Sheet.RING, alpha))
 	elif item.has("tile"):
 		var tint: Color = item["tint"]
 		_icon(at, item["tile"], int(item["px"]), Color(tint, tint.a * alpha), int(item["cell"]))
 	elif item.has("status"):
 		var tint: Color = item["tint"]
-		_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, Vector2.ONE * Sheet.CHIP * AreaTiles.SCALE),
+		_canvas.draw_texture_rect_region(Sheet.ICONS, _even(item["rect"], Sheet.CHIP),
 			Rect2(Vector2(int(item["icon"]), Sheet.ROW_CHIP) * Sheet.ICON_CELL, Vector2.ONE * Sheet.CHIP),
 			Color(tint, tint.a * alpha))
 		statuses.append(item)
@@ -237,6 +242,21 @@ func paint(item: Dictionary, alpha: float) -> void:
 	elif item.has("chevron"):
 		for k in 3:
 			_canvas.draw_rect(Rect2(at.x + k, at.y + k, 1, 7 - 2 * k), Color(item["tint"], alpha))
+
+
+## The largest square centred in `box` that shows `art` painted pixels each as the
+## same whole number of screen pixels.
+func _even(box: Rect2i, art: int) -> Rect2:
+	var pixel := (_canvas.get_viewport().get_final_transform() * _canvas.get_global_transform_with_canvas()).x.x
+	var side := art * maxf(1.0, floorf(box.size.x * pixel / art)) / pixel
+	return Rect2(Vector2(box.position) + Vector2.ONE * floorf((box.size.x - side) / 2.0 * pixel) / pixel,
+		Vector2.ONE * side)
+
+
+## An element cube, `col` along the sheet's `row`, whole.
+func cube(at: Vector2i, col: int, row: int, tint: Color) -> void:
+	_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, CUBE),
+		Rect2(Vector2(col, row) * Sheet.ICON_CELL - Vector2(0, CUBE_ABOVE), CUBE), tint)
 
 
 func _icon(at: Vector2i, tile: Vector2i, px: int, tint: Color, cell: int = Sheet.ICON_CELL) -> void:

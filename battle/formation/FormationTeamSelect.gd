@@ -557,8 +557,8 @@ func _plate_items(out: Array, monster: Dictionary) -> void:
 	for element in monster["elements"]:
 		_cube_item(out, window, Vector2i(x, y), [str(element)], 0)
 		var code := SpellWindow.ElementCode.code(str(element))
-		_text_item(out, window, Vector2i(x + 11, y), code, SOFT, TERMINAL, TERMINAL_SIZE)
-		x += 11 + text_width(code) + 9
+		_text_item(out, window, Vector2i(x + Details.NAME_X, y), code, SOFT, TERMINAL, TERMINAL_SIZE)
+		x += Details.NAME_X + text_width(code) + 9
 	x = window.position.x + FRAME_BORDER + TEXT_PAD
 	_text_item(out, window, Vector2i(x, y + 18), "HP", SOFT, TERMINAL, TERMINAL_SIZE)
 	_text_item(out, window, Vector2i(x + 24, y + 18), str(monster["hp"]), INK, TERMINAL, TERMINAL_SIZE)
@@ -608,8 +608,8 @@ func _spell_items(out: Array) -> void:
 			"set":
 				var element := str(line["element"])
 				_cube_item(out, window, Vector2i(x, y), [element], 0)
-				_text_item(out, window, Vector2i(x + 11, y), element.capitalize(), DIM, name_font, name_font_size,
-					{"room": right - x - 11})
+				_text_item(out, window, Vector2i(x + Details.NAME_X, y), element.capitalize(), DIM, name_font, name_font_size,
+					{"room": right - x - Details.NAME_X})
 			"spell":
 				var spell: Dictionary = line["spell"]
 				var cubes_x := right - SpellWindow.CLUSTER_W
