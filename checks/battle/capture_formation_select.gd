@@ -30,6 +30,7 @@ extends SceneTree
 
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
+const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const OUT_DIR := "res://battle_output/formation_select"
 const FONT_DIR := "res://assets/Fonts/"
@@ -96,7 +97,7 @@ func _run() -> void:
 
 	_screen.open(_monsters, _team_size, [])
 	await _save("walker")
-	_screen._scroll_t = SelectScript.SCROLL_HOLD + 1.0
+	_screen._scroll_t = Marquee.HOLD + 1.0
 	await _save("walker_scroll", 0.0)
 	_screen.open(_monsters, _team_size, [])
 	_click_spell(_last_spell())

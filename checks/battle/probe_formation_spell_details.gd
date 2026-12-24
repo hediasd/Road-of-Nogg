@@ -1,0 +1,211 @@
+## What the game says of a spell, in the battle's spell window and on the team
+## selection screen, and the one way both show a text too long for its room.
+##
+## 1. SOURCE. The selection screen has every property the battle's row has, with
+##    the same value, but for those that depend on the battle.
+## 2. TOLD. Changing any property changes both views, or only the ones listed in
+##    TOLD with the reason. A property this list does not know fails: say where
+##    a new one is told.
+## 3. SAME. For every spell the owned monsters know, both views have the same name,
+##    description, power, Level, area words and picture, word for word.
+## 4. FIT. Every text and icon is inside its pane, clear of the others, with cubes
+##    and texts on one middle, at rest and scrolling, at both screen sizes.
+## 5. MARQUEE. The timing of a long text, and that no other script cuts or
+##    scrolls one by itself.
+##
+## Pure data. Prints FORMATION_SPELL_DETAILS_OK; failures print
+## FORMATION_SPELL_DETAILS_FAILURE and exit 1.
+##
+##   ./Godot_v4.4-stable_win64.exe --headless --disable-crash-handler --path . --script res://checks/battle/probe_formation_spell_details.gd --rendering-method gl_compatibility --audio-driver Dummy
+
+extends SceneTree
+
+const Battle = preload("res://battle/formation/FormationBattle.gd")
+const Pool = preload("res://battle/formation/FormationPool.gd")
+const Rules = preload("res://battle/formation/FormationRules.gd")
+const Details = preload("res://battle/formation/FormationSpellDetails.gd")
+const Marquee = preload("res://battle/formation/FormationMarquee.gd")
+const Fonts = preload("res://battle/formation/FormationFonts.gd")
+const Select = preload("res://battle/formation/FormationTeamSelect.gd")
+const SpellWindow = preload("res://battle/formation/FormationSpellWindow.gd")
+const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+
+const VIEWS := [Vector2i(1280, 720), Vector2i(1920, 1080)]
+const FOLDER := "res://battle/formation"
+## Properties the selection screen cannot know before a battle.
+const OF_THE_BATTLE := ["cooldown", "castable", "bar", "charge_before", "charge_after", "matchups"]
+## A property, another value for it, and where its change shows: B in the battle's
+## panes, S on the selection screen, R in the row of the battle's list.
+const TOLD := {
+	"name": ["Another", "BS"], "elements": [["fire"], "BS"], "level": [3, "BS"], "desc": ["Other words.", "BS"],
+	"power": [9, "BS"], "power_lines": [4, "BS"], "power_flat": [true, "BS"], "heals": [true, "BS"],
+	"target": ["ally", "BS"], "tiles": [[Vector2i(1, 2)], "BS"], "reach": ["Row", "BS"],
+	"rest": [7, "SR"], "status": ["burn", "SR"], "negative": [false, "SR"],
+	"cooldown": [2, "R"], "castable": [false, "R"],
+	"bar": ["ice", "B"], "charge_before": [0, "B"], "charge_after": [1, "B"],
+	"matchups": [[{"label": "B9", "mult": 2.0}], "B"],
+}
+const SAME := ["name", "power", "level", "tiles", "element"]
+
+var failures: Array[String] = []
+var _spells := 0
+
+
+func _init() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _run() -> void:
+	_check_told()
+	_check_marquee()
+	_check_scripts()
+	var pool := Pool.new()
+	_require(pool.load_file(), "the pool does not load")
+	for view: Vector2i in VIEWS:
+		var window := SpellWindow.new()
+		window.pitch = Battle.MENU_PITCH
+		window.cell_width = Battle.MENU_CELL_WIDTH
+		window.column_gap = Battle.MENU_COLUMN_GAP
+		window.pad = Battle.MENU_PAD
+		var host := PixelDraw.build_host(window, view)
+		root.add_child(host)
+		await process_frame
+		for slot in pool.size():
+			_check_monster(pool, slot, window, view)
+		host.queue_free()
+	_finish()
+
+
+func _check_monster(pool, slot: int, window, view: Vector2i) -> void:
+	var rules := Rules.new()
+	rules.setup(pool.roster([slot]) + Battle.ENEMIES, 1)
+	var sets: Array = [rules.basic_set(0)]
+	sets.append_array(rules.spell_sets(0))
+	window.open_sets(sets, 0, 0)
+	var chosen := {}
+	for spell_set: Dictionary in pool.info(slot)["sets"]:
+		for spell: Dictionary in spell_set["spells"]:
+			chosen[spell["name"]] = spell
+	for spell_set: Dictionary in sets:
+		for row: Dictionary in spell_set["spells"]:
+			_spells += 1
+			var at := "%s at %s" % [row["name"], view]
+			var panes := Details.select_panes(row, Vector2i(254, 8), Select.CARD_W)
+			_require(panes[0].merge(panes[1]).size.y <= 224, "%s: the window is taller than the screen" % at)
+			if chosen.has(row["name"]):
+				_check_source(row, chosen[row["name"]], at)
+			for seconds in [0.0, Marquee.HOLD + 0.3, 30.0]:
+				window._scroll_t = seconds
+				_check_fit(window.details(row), "%s, battle, %.1fs" % [at, seconds])
+				_check_fit(Details.items(row, panes, Details.Place.SELECT, seconds), "%s, selection, %.1fs" % [at, seconds])
+			window._scroll_t = 0.0
+			var battle: Array = window.details(row)
+			var select := Details.items(row, panes, Details.Place.SELECT, 0.0)
+			for fact: String in SAME:
+				_require(_shown(battle, fact) == _shown(select, fact), "%s: the views differ on its %s: %s, %s" % [
+					at, fact, _shown(battle, fact), _shown(select, fact)])
+			for fact in ["desc", "reach"]:
+				_require(" ".join(_shown(battle, fact)) == " ".join(_shown(select, fact)),
+					"%s: the views word its %s differently" % [at, fact])
+
+
+func _check_source(row: Dictionary, chosen: Dictionary, at: String) -> void:
+	for key: String in row:
+		if not OF_THE_BATTLE.has(key):
+			_require(chosen.has(key) and str(chosen[key]).to_lower() == str(row[key]).to_lower(),
+				"%s: the selection screen has '%s' as %s, the battle as %s" % [at, key, chosen.get(key), row[key]])
+		_require(TOLD.has(key), "%s: '%s' is new: say in TOLD where it is told" % [at, key])
+
+
+## What the items of a fact say, whatever their place.
+static func _shown(items: Array, fact: String) -> Array:
+	return items.filter(func(item: Dictionary) -> bool: return item["fact"] == fact).map(
+		func(item: Dictionary) -> Variant:
+			if item.has("cubes"):
+				return (item["cubes"] as Array).map(func(cube: Dictionary) -> String: return cube["element"])
+			return item.get("full", item.get("grid", item.get("tile"))))
+
+
+func _check_told() -> void:
+	var spell := {"name": "Some spell", "elements": ["wood"], "level": 2, "desc": "Some words.", "power": 3,
+		"power_lines": 2, "power_flat": false, "heals": false, "target": "foes", "tiles": [Vector2i(0, 2), Vector2i(1, 2)],
+		"reach": "Lane", "rest": 3, "status": "something", "negative": true, "cooldown": 0, "castable": true,
+		"bar": "wood", "charge_before": 2, "charge_after": 3, "matchups": [{"label": "B1", "mult": 0.5}]}
+	_require(spell.size() == TOLD.size(), "the sample spell misses a property")
+	for key: String in TOLD:
+		var other := spell.duplicate(true)
+		other[key] = TOLD[key][0]
+		for place: Array in [["B", Details.Place.BATTLE], ["S", Details.Place.SELECT]]:
+			var panes: Array[Rect2i] = [Rect2i(0, 0, 171, 91), Rect2i(167, 0, Details.AREA_WIDTH, 91)]
+			var told := str(Details.items(spell, panes, place[1], 0.0)) != str(Details.items(other, panes, place[1], 0.0))
+			_require(told == str(TOLD[key][1]).contains(place[0]), "'%s' is %s in view %s" % [
+				key, "told" if told else "not told", place[0]])
+
+
+## Inside its pane, clear of the others, and the cubes on the middle of the texts
+## beside them.
+func _check_fit(items: Array, at: String) -> void:
+	for index in items.size():
+		var item: Dictionary = items[index]
+		var rect: Rect2i = item["rect"]
+		var label := "%s '%s'" % [item["fact"], item.get("text", "")]
+		var inside := (item["window"] as Rect2i).grow(-PixelDraw.FRAME_BORDER)
+		_require(inside.encloses(rect), "%s: %s at %s leaves its pane %s" % [at, label, rect, inside])
+		if item.has("text"):
+			var width := Marquee.width(item["text"], item["font"], item["size"])
+			_require(rect.size.x > 0 and (int(item["scroll"]) >= 0 or width <= rect.size.x), "%s: %s does not fit" % [at, label])
+			_require(item["font"] in [Fonts.name_font(), PixelDraw.TERMINAL], "%s: %s is in another font" % [at, label])
+		for other: Dictionary in items.slice(0, index):
+			# Text lines may touch by their empty top and bottom rows.
+			var theirs := (other["rect"] as Rect2i).grow_individual(0, -1, 0, -1)
+			_require(not rect.grow_individual(0, -1, 0, -1).intersects(theirs),
+				"%s: %s overlaps %s '%s'" % [at, label, other["fact"], other.get("text", "")])
+			var cubes: Dictionary = item if item.has("cubes") else other
+			var line: Dictionary = other if item.has("cubes") else item
+			if cubes.has("cubes") and line.has("line_top"):
+				var middle: int = cubes["rect"].position.y * 2 + cubes["rect"].size.y - (int(line["line_top"]) + 5) * 2
+				_require(absi(middle) > 12 or absi(middle) <= 1, "%s: cubes beside '%s' are off its middle" % [at, line["text"]])
+
+
+func _check_marquee() -> void:
+	var font := Fonts.name_font()
+	var name := "Roses at Summers End"
+	var room := 98
+	var over := Marquee.width(name, font, Fonts.NAME_FONT_SIZE) - room
+	var end := Marquee.HOLD + over / Marquee.SPEED
+	for pair: Array in [[0.0, -1], [Marquee.HOLD - 0.05, -1], [Marquee.HOLD + 0.56, 11], [end + 0.5, over],
+			[end + Marquee.HOLD - 0.05, over], [end + Marquee.HOLD + 0.05, -1]]:
+		var fitted := Marquee.fit(name, room, font, Fonts.NAME_FONT_SIZE, pair[0])
+		_require(fitted["scroll"] == pair[1] and fitted["cut"] == (pair[1] == -1) and fitted["width"] == room,
+			"at %.2fs a long name is %s" % [pair[0], fitted])
+		if fitted["cut"]:
+			_require(str(fitted["text"]).ends_with("...") and Marquee.width(fitted["text"], font, Fonts.NAME_FONT_SIZE) <= room,
+				"a long name is cut to '%s'" % fitted["text"])
+	var short := Marquee.fit("Stroll", room, font, Fonts.NAME_FONT_SIZE, 9.0)
+	_require(short["text"] == "Stroll" and not short["cut"] and short["scroll"] == -1, "a short name moves: %s" % short)
+
+
+## Clipping and "..." belong to the marquee alone.
+func _check_scripts() -> void:
+	for file in DirAccess.get_files_at(FOLDER):
+		if file.get_extension() != "gd" or file == "FormationMarquee.gd":
+			continue
+		var code := ""
+		for line in FileAccess.get_file_as_string(FOLDER.path_join(file)).split("\n"):
+			if not line.strip_edges().begins_with("#"):
+				code += line + "\n"
+		for sign: String in ["canvas_item_set_clip", "\"...\"", "clip_text", "text_overrun"]:
+			_require(not code.contains(sign), "%s cuts or scrolls a text by itself (%s)" % [file, sign])
+
+
+func _require(condition: bool, message: String) -> void:
+	if not condition and failures.size() < 40:
+		failures.append(message)
+
+
+func _finish() -> void:
+	if failures.is_empty():
+		print("FORMATION_SPELL_DETAILS_OK: %d spells and views" % _spells)
+	for failure in failures:
+		print("FORMATION_SPELL_DETAILS_FAILURE: ", failure)
+	quit(0 if failures.is_empty() else 1)

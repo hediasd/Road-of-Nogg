@@ -469,30 +469,33 @@ func _check_windows() -> void:
 					var line: String = _scene.action_line(spell["name"],
 						{"team": 1, "targets": [4, 5, 6, 7, 4, 5] if spell["reach"] in Rules.SHAPE_WORDS.values() else [4]}, "AS1: ")
 					_require(_scene._prompt.fits(line), "the prompt is too long at %s: %s" % [view, line])
-					_check_ledger(spell, longest)
+					_check_name(spell, longest)
 		_scene._spell_window.close()
-	print("FORMATION_BATTLE texts of the spell window that scroll: %s" % [longest.keys()])
+		await _check_long_prompt(view)
+	print("FORMATION_BATTLE names of the spell list that scroll: %s" % [longest.keys()])
 	root.size = VIEWS[0]
 
 
-## The window belongs to an earlier piece of work, so an overlap is printed, not failed.
-func _check_ledger(spell: Dictionary, found: Dictionary) -> void:
+## What the panes at the right say is checked by probe_formation_spell_details.gd.
+func _check_name(spell: Dictionary, found: Dictionary) -> void:
 	var window = _scene._spell_window
-	var desc: Dictionary = window.ledger_text(spell)
-	for pair: Array in [[spell["name"], window.name_room()], [spell["name"], window.title_room()],
-			[window.ledger_reach(spell), window.reach_room(spell)]]:
-		_require(int(pair[1]) >= 56, "%s: '%s' has only %d px" % [spell["name"], pair[0], pair[1]])
-		if window.name_width(str(pair[0])) > int(pair[1]):
-			found["%s (%s)" % [spell["name"], pair[0]]] = true
-	_require(not (spell["tiles"] as Array).is_empty() and not window.area_words(spell).is_empty(),
-		"%s: no picture of its area, or no words for it" % spell["name"])
-	for word: String in window.area_words(spell):
-		_require(window.name_width(word) <= window.area_words_room(), "%s: '%s' is too wide for the area pane" % [
-			spell["name"], word])
-	if desc["cut"]:
-		found["%s (description)" % spell["name"]] = true
-	_require(" ".join(desc["lines"]) == " ".join(str(spell["desc"]).split(" ", false)),
-		"%s: words are missing from the description" % spell["name"])
+	_require(window.name_room() >= 56, "%s: its name has only %d px" % [spell["name"], window.name_room()])
+	if window.name_width(str(spell["name"])) > window.name_room():
+		found[spell["name"]] = true
+
+
+## A line longer than the screen is cut and scrolls in the widest plate.
+func _check_long_prompt(view: Vector2i) -> void:
+	var prompt = _scene._prompt
+	var before: String = prompt.line
+	prompt.set_line("A1: " + "Roses at Summers End ".repeat(8))
+	_require(not prompt.fits(prompt.line), "the long line fits at %s" % view)
+	prompt.queue_redraw()
+	await _frames(2)
+	_require(prompt._marquee.scrolling, "a prompt too long for %s does not scroll" % view)
+	prompt.set_line(before)
+	await _frames(2)
+	_require(not prompt._marquee.scrolling, "a short prompt scrolls at %s" % view)
 
 
 func _inside(canvas: Rect2i, box: Rect2i, what: String, view: Vector2i) -> void:

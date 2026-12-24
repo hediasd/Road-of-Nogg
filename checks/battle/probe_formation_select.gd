@@ -24,6 +24,7 @@ extends SceneTree
 
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
+const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const HP_SCALE := preload("res://battle/arc_prototype/ArcBattleRules.gd").HP_SCALE
 
@@ -166,7 +167,7 @@ func _check_text() -> void:
 			_screen._refuse_t = SelectScript.REFUSE_TIME
 			for spell in _screen._spell_list().size():
 				_screen._open_card(spell)
-				for seconds in [0.0, SelectScript.SCROLL_HOLD + 0.3, SelectScript.SCROLL_HOLD + 2.0, 30.0]:
+				for seconds in [0.0, Marquee.HOLD + 0.3, Marquee.HOLD + 2.0, 30.0]:
 					_screen._scroll_t = seconds
 					_screen._card_t = seconds
 					_check_windows("%s, slot %d, spell %d at %.1fs" % [view, slot, spell, seconds])
@@ -229,7 +230,7 @@ func _check_fit(at: String, item: Dictionary) -> void:
 	var width: int = _screen.text_width(shown, item["font"], item["size"])
 	var full: int = _screen.text_width(str(item["full"]), item["font"], item["size"])
 	if bool(item["cut"]):
-		_require(shown.ends_with(SelectScript.ELLIPSIS) and width <= rect.size.x and full > rect.size.x,
+		_require(shown.ends_with(Marquee.ELLIPSIS) and width <= rect.size.x and full > rect.size.x,
 			"%s: '%s' is cut wrongly to '%s'" % [at, item["full"], shown])
 	elif int(item["scroll"]) >= 0:
 		_require(shown == item["full"] and int(item["scroll"]) <= full - rect.size.x,
@@ -256,7 +257,7 @@ func _check_marks(at: String) -> void:
 				"%s: '%s' is written over monster %d" % [at, item["text"], slot])
 
 
-## Walker's last spell: cut at first, then a pixel every 1/SCROLL_SPEED s up to
+## Walker's last spell: cut at first, then a pixel every 1/SPEED s up to
 ## its end, held there, and cut again once the cycle is over.
 func _check_scroll() -> void:
 	_screen = SelectScript.new()
@@ -270,10 +271,10 @@ func _check_scroll() -> void:
 		"'%s' does not rest cut with '...': %s" % [spell, item])
 	if failures.is_empty():
 		var over: int = _screen.text_width(spell, item["font"], item["size"]) - (item["rect"] as Rect2i).size.x
-		var cycle: float = SelectScript.SCROLL_HOLD * 2.0 + over / SelectScript.SCROLL_SPEED
-		var expected := [[SelectScript.SCROLL_HOLD - 0.05, -1], [SelectScript.SCROLL_HOLD + 0.01, 0],
-			[SelectScript.SCROLL_HOLD + 0.56, 11], [SelectScript.SCROLL_HOLD + over / SelectScript.SCROLL_SPEED + 0.5, over],
-			[cycle - 0.05, over], [cycle + 0.05, -1], [cycle + SelectScript.SCROLL_HOLD + 0.56, 11]]
+		var cycle: float = Marquee.HOLD * 2.0 + over / Marquee.SPEED
+		var expected := [[Marquee.HOLD - 0.05, -1], [Marquee.HOLD + 0.01, 0],
+			[Marquee.HOLD + 0.56, 11], [Marquee.HOLD + over / Marquee.SPEED + 0.5, over],
+			[cycle - 0.05, over], [cycle + 0.05, -1], [cycle + Marquee.HOLD + 0.56, 11]]
 		for pair: Array in expected:
 			_screen._scroll_t = pair[0]
 			item = _item_for(spell)

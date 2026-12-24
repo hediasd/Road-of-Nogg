@@ -1565,6 +1565,12 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    The formation battle sets names, spell names and descriptions in basis33
    instead of Herald (`battle/formation/FormationFonts.gd`), and centres element
    cubes on the capitals of the text beside them.
+   A text there that is too long for its room, a name above all, is always cut
+   with "..." and scrolls after a moment, and only `FormationMarquee.gd` does
+   that. What the game says of a spell is laid out once, in
+   `FormationSpellDetails.gd`, for the battle's spell window and the team
+   selection screen; `checks/battle/capture_formation_spell_sheet.gd` pictures
+   every spell in both.
    A CanvasLayer that is not under the HUD root needs
    `NoggTheme.build_game_theme()` on its own root, or everything in it falls
    back to Godot's default sans. Only the Debug drawer uses the dev face.

@@ -1,6 +1,7 @@
 {
 	"probes": [
 		{"script": "res://checks/battle/probe_formation_grid.gd", "marker": "FORMATION_GRID_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/battle/probe_formation_spell_details.gd", "marker": "FORMATION_SPELL_DETAILS_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/battle/probe_formation_rules.gd", "marker": "FORMATION_RULES_OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/battle/probe_formation_ai.gd", "marker": "FORMATION_AI_OK", "timeout": 240, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/battle/probe_formation_battle.gd", "marker": "FORMATION_BATTLE_OK", "timeout": 240, "expect": "pass", "gate": true, "renderer": false, "note": ""}

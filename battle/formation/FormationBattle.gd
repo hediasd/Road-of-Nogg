@@ -1563,12 +1563,41 @@ class Boards:
 		return best
 
 
-## The arc prototype's prompt, which also says whether a line fits on the screen.
+## The arc prototype's prompt, which also says whether a line fits on the screen. One
+## that does not, say for a long name, is cut and scrolls in the widest plate there is.
 class Prompt:
 	extends "res://battle/arc_prototype/hud/ArcPromptPlate.gd"
 
+	const Marquee = preload("res://battle/formation/FormationMarquee.gd")
+
+	var _marquee := Marquee.new(self)
+	var _seconds := 0.0
+
+	func room() -> int:
+		return int(size.x) - (SCREEN_MARGIN + FRAME_BORDER + PAD) * 2
+
 	func fits(value: String) -> bool:
-		return text_width(value) + (FRAME_BORDER + PAD) * 2 <= int(size.x) - SCREEN_MARGIN * 2
+		return text_width(value) <= room()
+
+	func set_line(value: String) -> void:
+		if value != line:
+			_seconds = 0.0
+		super(value)
+
+	func _process(delta: float) -> void:
+		_seconds += delta
+		if visible and _marquee.scrolling:
+			queue_redraw()
+
+	func _draw() -> void:
+		_marquee.begin()
+		if fits(line):
+			super()
+			return
+		var rect := Rect2i(SCREEN_MARGIN, SCREEN_MARGIN, int(size.x) - SCREEN_MARGIN * 2, FRAME_BORDER * 2 + 17)
+		frame(rect)
+		_marquee.write(rect.position + Vector2i(FRAME_BORDER + PAD, FRAME_BORDER + 3), line, room(), INK, SHADOW,
+			TERMINAL, TERMINAL_SIZE, _seconds)
 
 
 ## A small plate in the menu's place while the team is on Auto: what is on, and the

@@ -13,12 +13,6 @@ const BASELINE := 9
 ## The capitals of basis33, Nogg Terminal and Nogg Herald are this tall.
 const CAPITAL := 8
 
-## A text too long for its room rests cut with "..." for SCROLL_HOLD seconds,
-## scrolls to its end at SCROLL_SPEED art pixels a second, holds, and starts over.
-const ELLIPSIS := "..."
-const SCROLL_HOLD := 1.5
-const SCROLL_SPEED := 20.0
-
 static var _name_font: Font
 
 
@@ -34,23 +28,9 @@ static func centred(line_top: int, height: int) -> int:
 	return line_top + BASELINE - CAPITAL - floori((height - CAPITAL) / 2.0)
 
 
-## How far a text `overflow` pixels too long has scrolled `seconds` into its
-## cycle, in whole pixels; -1 while it rests cut at its start.
-static func scroll_phase(overflow: int, seconds: float) -> int:
-	var cycle := SCROLL_HOLD * 2.0 + overflow / SCROLL_SPEED
-	var t := fmod(seconds, cycle)
-	if t < SCROLL_HOLD:
-		return -1
-	return mini(overflow, floori((t - SCROLL_HOLD) * SCROLL_SPEED))
-
-
-## The longest start of `value` that fits `room` with "..." after it.
-static func cut(value: String, room: int, font: Font, font_size: int) -> String:
-	var shown := value
-	while shown != "" and font.get_string_size(shown.strip_edges() + ELLIPSIS, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			font_size).x > room:
-		shown = shown.substr(0, shown.length() - 1)
-	return shown.strip_edges() + ELLIPSIS
+## The top of the text line whose capitals sit in the middle of a box.
+static func line_top(box_top: int, box_height: int) -> int:
+	return box_top + (box_height - CAPITAL) / 2 - (BASELINE - CAPITAL)
 
 
 ## An outline font set to keep its pixel grid: no smoothing, hinting or
