@@ -657,7 +657,7 @@ func _cube_item(out: Array, window: Rect2i, at: Vector2i, elements: Array, level
 
 
 func _draw() -> void:
-	_painter.marquee.begin()
+	_painter.begin()
 	# The frame's outermost two pixels are round corners: what is there stays.
 	var under := card_rect().grow(-2) if _card != -1 else Rect2i()
 	_hole.set_shader_parameter("hole", Vector4(under.position.x, under.position.y, under.size.x, under.size.y))
@@ -688,7 +688,7 @@ func _draw() -> void:
 
 ## The spell's window, on its own layer above the screen's hole.
 func _draw_card() -> void:
-	_card_painter.marquee.begin()
+	_card_painter.begin()
 	if _card == -1 or _monsters.is_empty():
 		return
 	for pane in card_panes():

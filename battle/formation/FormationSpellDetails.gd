@@ -259,7 +259,7 @@ static func _area(out: Array, pane: Rect2i, spell: Dictionary, place: Place, sec
 	var tiles: Array = spell.get("tiles", [])
 	if place == Place.SELECT:
 		var at := Vector2i(pane.end.x - INSET - AreaTiles.SIZE.x, pane.position.y + BORDER + STRIP_PAD)
-		out.append(Painter.grid_item(pane, at, tiles, {"fact": "tiles"}))
+		out.append(Painter.grid_item(pane, at, tiles, seconds, {"fact": "tiles"}))
 		var x := pane.position.x + INSET
 		_say(out, "reach", pane, Vector2i(x, Fonts.line_top(pane.position.y, pane.size.y)), area_words(spell), SOFT,
 			at.x - LEVEL_GAP - x, seconds)
@@ -267,7 +267,7 @@ static func _area(out: Array, pane: Rect2i, spell: Dictionary, place: Place, sec
 	var lines := area_lines(spell)
 	var y := pane.position.y + (pane.size.y - AreaTiles.SIZE.y - AREA_GAP - lines.size() * LINE) / 2
 	out.append(Painter.grid_item(pane, Vector2i(pane.position.x + (pane.size.x - AreaTiles.SIZE.x) / 2, y), tiles,
-		{"fact": "tiles"}))
+		seconds, {"fact": "tiles"}))
 	y += AreaTiles.SIZE.y + AREA_GAP
 	var most := pane.size.x - (BORDER + 1) * 2
 	for line in lines:

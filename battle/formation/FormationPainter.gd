@@ -9,7 +9,8 @@
 ## - `cubes`: element cubes, `{"element", "at"}` each, from the sheet's `row`;
 ##   `ringed` holds the numbers of those with a white ring;
 ## - `tile`: an icon of the spell sheet, (column, row), `px` wide, tinted `tint`;
-## - `grid`: the squares of a spell's area;
+## - `grid`: the squares of a spell's area, with the `light` crossing it (see
+##   `FormationAreaTiles.light_at`);
 ## - `arrow`: a small triangle, true for up, tinted `tint`;
 ## - `chevron`: the "becomes" sign between two bars, tinted `tint`.
 ## Whatever is in `options` is added to the item.
@@ -29,12 +30,14 @@ static var _inks := {}
 static var _window_box: StyleBoxTexture
 
 var marquee: Marquee
+var _area: AreaTiles
 var _canvas: CanvasItem
 
 
 func _init(canvas: CanvasItem) -> void:
 	_canvas = canvas
 	marquee = Marquee.new(canvas)
+	_area = AreaTiles.new(canvas)
 
 
 # --- Items --------------------------------------------------------------------
@@ -99,8 +102,9 @@ static func tile_item(window: Rect2i, at: Vector2i, tile: Vector2i, px: int, tin
 	return item
 
 
-static func grid_item(window: Rect2i, at: Vector2i, tiles: Array, options: Dictionary = {}) -> Dictionary:
-	var item := {"window": window, "grid": tiles, "rect": Rect2i(at, AreaTiles.SIZE)}
+## The picture of an area, `seconds` after it appeared.
+static func grid_item(window: Rect2i, at: Vector2i, tiles: Array, seconds: float, options: Dictionary = {}) -> Dictionary:
+	var item := {"window": window, "grid": tiles, "light": AreaTiles.light_at(seconds), "rect": Rect2i(at, AreaTiles.SIZE)}
 	item.merge(options)
 	return item
 
@@ -145,6 +149,12 @@ static func ink_rows(font: Font, font_size: int) -> Vector2i:
 # --- Drawing ------------------------------------------------------------------
 
 
+## Clears what the last draw left on canvas items of their own. Call it first.
+func begin() -> void:
+	marquee.begin()
+	_area.begin()
+
+
 ## The game's window frame.
 func frame(rect: Rect2i, tint: Color = Color.WHITE) -> void:
 	if _window_box == null:
@@ -179,7 +189,7 @@ func paint(item: Dictionary, alpha: float) -> void:
 	elif item.has("tile"):
 		_icon(at, item["tile"], int(item["px"]), Color(item["tint"], alpha))
 	elif item.has("grid"):
-		AreaTiles.draw(_canvas, at, item["grid"], alpha)
+		_area.draw(at, item["grid"], int(item["light"]), alpha)
 	elif item.has("arrow"):
 		_arrow(at, bool(item["arrow"]), Color(item["tint"], alpha))
 	elif item.has("chevron"):

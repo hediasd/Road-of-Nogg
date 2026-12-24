@@ -36,7 +36,7 @@ class Card:
 	var _painter := Painter.new(self)
 
 	func _draw() -> void:
-		_painter.marquee.begin()
+		_painter.begin()
 		var panes := Details.select_panes(spell, Vector2i.ZERO, Select.CARD_W)
 		for pane in panes:
 			_painter.frame(pane)

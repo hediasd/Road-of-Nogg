@@ -12,6 +12,11 @@
 ##
 ## Right of them, past an empty column: the aimed tile, and two lines below it a
 ## square the spell does not hit.
+##
+## Every so often a light crosses the picture. The whole set stands a second time
+## at LIT, as it looks fully lit, and the light itself is painted at LIGHT: its
+## shape is where the lit tiles show, half of them where it is half see-through.
+## `area_light.gdshader` puts the three together; `light_at` moves the light.
 extends RefCounted
 
 const Grid = preload("res://battle/formation/FormationGrid.gd")
@@ -19,7 +24,17 @@ const SHEET := preload("res://assets/ui/arc_spell_icons.png")
 ## The set's top left in the sheet, and the side of one tile, in pixels.
 const ORIGIN := Vector2i(0, 64)
 const CELL := 8
+## The set again, fully lit, and the light that crosses the picture.
+const LIT := Vector2i(64, 64)
+const LIGHT := Rect2i(64, 104, 32, 24)
 const SIZE := Vector2i(Grid.LANES * CELL, Grid.DEPTH * CELL)
+
+const LIGHT_SHADER := preload("res://battle/formation/area_light.gdshader")
+## The light comes FIRST seconds after a picture appears, then every EVERY seconds,
+## and moves at SPEED art pixels a second, in whole pixels.
+const FIRST := 0.6
+const EVERY := 4.0
+const SPEED := 64.0
 
 const UP := 1
 const RIGHT := 2
@@ -57,8 +72,48 @@ static func parts(tiles: Array) -> Array[Dictionary]:
 	return out
 
 
-## Draws the grid with its top left at `at`, the squares of `tiles` (depth, lane) lit.
-static func draw(canvas: CanvasItem, at: Vector2i, tiles: Array, alpha: float) -> void:
+## How far right of the picture's left edge the light's own left edge is, `seconds`
+## after the picture appeared. Before and after it crosses, it is outside.
+static func light_at(seconds: float) -> int:
+	var t := fmod(seconds, EVERY) - FIRST
+	return clampi(floori(t * SPEED) - LIGHT.size.x, -LIGHT.size.x, SIZE.x)
+
+
+# --- One canvas's picture -----------------------------------------------------
+
+## The picture is drawn on a canvas item of its own, which has the light's shader.
+## One canvas shows one picture at a time.
+var _canvas: CanvasItem
+var _item := RID()
+var _material := ShaderMaterial.new()
+
+
+func _init(canvas: CanvasItem) -> void:
+	_canvas = canvas
+	_material.shader = LIGHT_SHADER
+	_material.set_shader_parameter("twin", LIT - ORIGIN)
+	_material.set_shader_parameter("light", Vector4i(LIGHT.position.x, LIGHT.position.y, LIGHT.size.x, LIGHT.size.y))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _item.is_valid():
+		RenderingServer.free_rid(_item)
+
+
+## Clears the last draw's picture.
+func begin() -> void:
+	if _item.is_valid():
+		RenderingServer.canvas_item_clear(_item)
+
+
+## Draws the grid with its top left at `at`, the squares of `tiles` (depth, lane)
+## lit, and the light `light` pixels from its left edge (see `light_at`).
+func draw(at: Vector2i, tiles: Array, light: int, alpha: float) -> void:
+	if not _item.is_valid():
+		_item = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(_item, _canvas.get_canvas_item())
+		RenderingServer.canvas_item_set_material(_item, _material.get_rid())
+	_material.set_shader_parameter("light_at", at + Vector2i(light, 0))
 	for part in parts(tiles):
-		canvas.draw_texture_rect_region(SHEET, Rect2(at + part["at"], Vector2(CELL, CELL)),
-			Rect2(ORIGIN + part["tile"] * CELL, Vector2(CELL, CELL)), Color(1, 1, 1, alpha))
+		RenderingServer.canvas_item_add_texture_rect_region(_item, Rect2(at + part["at"], Vector2(CELL, CELL)),
+			SHEET.get_rid(), Rect2(ORIGIN + part["tile"] * CELL, Vector2(CELL, CELL)), Color(1, 1, 1, alpha))

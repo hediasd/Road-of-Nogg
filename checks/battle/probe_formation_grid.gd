@@ -80,6 +80,21 @@ func _check_picture() -> void:
 		var region := Rect2i(AreaTiles.ORIGIN + place * AreaTiles.CELL, Vector2i.ONE * AreaTiles.CELL)
 		_require(places.count(place) == 1 and Rect2i(Vector2i.ZERO, sheet.get_size()).encloses(region)
 			and not sheet.get_region(region).is_invisible(), "the set has no tile of its own at %s" % place)
+		var lit := Rect2i(region.position - AreaTiles.ORIGIN + AreaTiles.LIT, region.size)
+		_require(sheet.get_region(lit).get_used_rect() == sheet.get_region(region).get_used_rect(),
+			"the lit twin of %s has another outline" % place)
+	# The light comes in from the left, crosses to the far edge without going back,
+	# and is gone in time to rest.
+	var light := sheet.get_region(AreaTiles.LIGHT)
+	_require(not light.is_invisible(), "the sheet has no light")
+	var before := -AreaTiles.LIGHT.size.x
+	for step in int(AreaTiles.EVERY * 60.0):
+		var x := AreaTiles.light_at(step / 60.0)
+		_require(x >= before and x - before <= 2, "the light jumps from %d to %d" % [before, x])
+		_require(x == -AreaTiles.LIGHT.size.x or step / 60.0 >= AreaTiles.FIRST, "the light comes too early")
+		before = x
+	_require(before == AreaTiles.SIZE.x and AreaTiles.light_at(AreaTiles.EVERY) == -AreaTiles.LIGHT.size.x,
+		"the light does not leave, or does not start over")
 	_require(AreaTiles.JOINED.size() == 16, "the set has %d of 16 joined tiles" % AreaTiles.JOINED.size())
 	_require(AreaTiles.CENTRE == Rules.SAMPLE_AIM, "the picture's centre is not where the rules aim")
 	for shape: String in Grid.SHAPES + [""]:

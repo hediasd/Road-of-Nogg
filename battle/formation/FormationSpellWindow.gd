@@ -9,6 +9,7 @@ extends "res://battle/arc_prototype/hud/ArcSpellWindow.gd"
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Details = preload("res://battle/formation/FormationSpellDetails.gd")
 const Painter = preload("res://battle/formation/FormationPainter.gd")
+const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 
 ## The most a row's name may take; a longer one is cut and scrolls, so the
 ## details keep the room they need. Fourteen letters.
@@ -128,17 +129,19 @@ func open_sets(sets: Array, set_index: int, row_index: int) -> void:
 	_scroll_t = 0.0
 
 
-## The scrolling texts start over with every row the player moves to.
+## The scrolling texts and the light on the area start over with every row the
+## player moves to.
 func _process(delta: float) -> void:
 	var key := _ledger_key
+	var light := AreaTiles.light_at(_scroll_t)
 	super(delta)
 	_scroll_t = _scroll_t + delta if key == _ledger_key else 0.0
-	if visible and _painter.marquee.scrolling:
+	if visible and (_painter.marquee.scrolling or AreaTiles.light_at(_scroll_t) != light):
 		queue_redraw()
 
 
 func _draw() -> void:
-	_painter.marquee.begin()
+	_painter.begin()
 	super()
 
 
