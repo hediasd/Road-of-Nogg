@@ -1,10 +1,11 @@
 ## The formation battle's spell window: the arc prototype's window, with names
 ## and descriptions in the formation battle's name font, every element cube
-## centred on the text beside it, and one addition in the ledger. A spell that
-## carries `"tiles"` (an Array of Vector2i, depth then lane) gets the picture of
-## its area under its Level, drawn by `FormationAreaTiles.gd`. A spell may
-## also carry `"reach"`, a short phrase that replaces the target word in the
-## reach line ("Lane", "Cross", "3 x 3"). Everything else is the base window's.
+## centred on the text beside it, and one addition: a third pane at the right
+## with the picture of the spell's area (its `"tiles"`, an Array of Vector2i,
+## depth then lane, drawn by `FormationAreaTiles.gd`) over the words for it (its
+## `"reach"`: "Lane", "Cross", "3 x 3"; the base's target word when it is "").
+## The ledger's reach line keeps the power, with the spell's Level at its right,
+## so that a long name has the whole title line.
 
 extends "res://battle/arc_prototype/hud/ArcSpellWindow.gd"
 
@@ -15,13 +16,12 @@ const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 ## ledger keeps the room it needs. Fourteen letters.
 const NAME_ROOM_MAX := 98
 
-## Where the area's picture starts, from the top of the first description line:
-## on the middle of the first two.
-const MINI_TOP := -1
+## Between the area pane's border and the picture, and between the picture and
+## its words.
+const AREA_PAD := 4
+const AREA_WORDS_GAP := 4
 ## How dark a status icon is on a spell that cannot be cast.
 const CHIP_DIM := Color(0.55, 0.55, 0.55)
-## Clear space kept between description text and the picture.
-const MINI_CLEAR := 4
 
 ## How far the base's cubes are being raised to sit centred on their text.
 var _cube_lift := 0
@@ -116,38 +116,62 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	return x
 
 
-## The rectangle of the area's picture, in art pixels.
-func mini_grid_rect() -> Rect2i:
-	var rect := ledger_rect()
-	return Rect2i(Vector2i(rect.end.x - FRAME_BORDER - LEDGER_PAD - AreaTiles.SIZE.x,
-		rect.position.y + FRAME_BORDER + 3 + LEDGER_HEAD + MINI_TOP), AreaTiles.SIZE)
+## As the base, less the area pane.
+func _ledger_width(list_w: int) -> int:
+	var room := int(size.x) - SCREEN_MARGIN * 2 - list_w - _area_width() + FRAME_BORDER * 2
+	return clampi(room, LEDGER_MIN_W, LEDGER_MAX_W)
 
 
+func _area_width() -> int:
+	return AreaTiles.SIZE.x + (FRAME_BORDER + AREA_PAD) * 2
+
+
+## The three panes are centred together.
+func window_rect() -> Rect2i:
+	var rect := super()
+	rect.position.x -= (_area_width() - FRAME_BORDER) / 2
+	return rect
+
+
+## The area pane: from the ledger's right border (shared) to its own.
+func area_rect() -> Rect2i:
+	var ledger := ledger_rect()
+	return Rect2i(ledger.end.x - FRAME_BORDER, ledger.position.y, _area_width(), ledger.size.y)
+
+
+func covered_rect() -> Rect2i:
+	return super().merge(area_rect())
+
+
+## The words under the picture, one to a line; a size stays whole.
+func area_words(spell: Dictionary) -> PackedStringArray:
+	var words := str(spell.get("reach", ""))
+	if words == "":
+		words = str(TARGET_WORDS.get(str(spell.get("target", "")), ""))
+	return PackedStringArray([words]) if words.contains(" x ") else words.split(" ", false)
+
+
+## The room of each of those words.
+func area_words_room() -> int:
+	return _area_width() - FRAME_BORDER * 2
+
+
+## The spell's power alone: whom it reaches is told in the area pane.
 func ledger_reach(spell: Dictionary) -> String:
-	var phrase := str(spell.get("reach", ""))
-	if phrase == "":
-		return super(spell)
+	if int(spell.get("power", -1)) < 0:
+		return ""
 	var plain := spell.duplicate()
 	plain["target"] = ""
-	var rest := super(plain)
-	return phrase if rest == "" else "%s   %s" % [phrase, rest.strip_edges()]
+	return super(plain).strip_edges()
 
 
 ## The description wrapped to the ledger. What the first lines leave over stays
 ## whole on the last one, which is cut and scrolled like any text too long for
-## its room; "rooms" holds each line's, less beside the area's picture.
+## its room; "rooms" holds each line's.
 func ledger_text(spell: Dictionary) -> Dictionary:
-	var ledger := ledger_rect()
-	var x := ledger.position.x + FRAME_BORDER + LEDGER_PAD
-	var y := ledger.position.y + FRAME_BORDER + 3 + LEDGER_HEAD
-	var grid := mini_grid_rect()
-	var has_grid := not (spell.get("tiles", []) as Array).is_empty()
 	var rooms: Array[int] = []
 	for i in LEDGER_DESC_LINES:
-		var right := ledger.end.x - FRAME_BORDER - LEDGER_PAD
-		if has_grid and y + LEDGER_LINE * i < grid.end.y:
-			right = grid.position.x - MINI_CLEAR
-		rooms.append(right - x)
+		rooms.append(ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2)
 	var lines: Array[String] = []
 	for word in str(spell.get("desc", "")).split(" ", false):
 		if lines.is_empty():
@@ -162,16 +186,21 @@ func ledger_text(spell: Dictionary) -> Dictionary:
 		"cut": not lines.is_empty() and name_width(lines[-1]) > rooms[lines.size() - 1]}
 
 
-## The room of the ledger's name, left of its Level.
-func title_room(spell: Dictionary) -> int:
-	var room := ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2 - 11
+## The room of the ledger's name, right of its cube.
+func title_room() -> int:
+	return ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2 - 11
+
+
+## The room of the power line, between its glyph and the spell's Level.
+func reach_room(spell: Dictionary) -> int:
+	var room := ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2 - 10
+	var level := _level_word(spell)
+	return room - (name_width(level) + LEDGER_LEVEL_GAP if level != "" else 0)
+
+
+func _level_word(spell: Dictionary) -> String:
 	var level := int(spell.get("level", 0))
-	return room - (name_width(LEVEL_WORDS[clampi(level, 0, 4)]) + LEDGER_LEVEL_GAP if level > 0 else 0)
-
-
-## The room of the reach line, right of its glyph.
-func reach_room() -> int:
-	return ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2 - 10
+	return LEVEL_WORDS[clampi(level, 0, 4)] if level > 0 else ""
 
 
 ## The room every row's name gets.
@@ -255,13 +284,37 @@ func _write_in(room: int, base: Vector2i, value: String, color: Color, shadow: C
 func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	# The base draws the title's cube 3 px below the top of its line.
 	_cube_lift = 3 - Fonts.centred(0, CUBE_SIZE)
-	_rooms = {str(spell["name"]): title_room(spell), ledger_reach(spell): reach_room()}
+	_rooms = {str(spell["name"]): title_room(), ledger_reach(spell): reach_room(spell)}
 	var desc := ledger_text(spell)
 	for i in (desc["lines"] as Array).size():
 		_rooms[desc["lines"][i]] = desc["rooms"][i]
-	super(spell, tint)
+	# The base writes the Level beside the name, and a glyph on the power line.
+	var plain := spell.duplicate()
+	plain["level"] = 0
+	if ledger_reach(spell) == "":
+		plain["target"] = ""
+	super(plain, tint)
 	_rooms = {}
 	_cube_lift = 0
-	var tiles: Array = spell.get("tiles", [])
-	if not tiles.is_empty():
-		AreaTiles.draw(self, mini_grid_rect().position, tiles, clampf(_ledger_t / LEDGER_FADE, 0.0, 1.0))
+	var fade := clampf(_ledger_t / LEDGER_FADE, 0.0, 1.0)
+	var level := _level_word(spell)
+	if level != "":
+		var ledger := ledger_rect()
+		text(Vector2i(ledger.end.x - FRAME_BORDER - LEDGER_PAD - name_width(level),
+			ledger.end.y - FRAME_BORDER - 2 - 13 - 13), level, Color(SOFT, fade), Color(SHADOW, fade), HERALD, HERALD_SIZE)
+	_draw_area(spell, tint, fade)
+
+
+## The area pane: the picture and its words, together in the pane's middle.
+func _draw_area(spell: Dictionary, tint: Color, fade: float) -> void:
+	var area := area_rect()
+	frame(area, tint)
+	var words := area_words(spell)
+	var y := area.position.y + (area.size.y - AreaTiles.SIZE.y - AREA_WORDS_GAP - words.size() * LEDGER_LINE) / 2
+	AreaTiles.draw(self, Vector2i(area.position.x + (area.size.x - AreaTiles.SIZE.x) / 2, y), spell.get("tiles", []), fade)
+	y += AreaTiles.SIZE.y + AREA_WORDS_GAP
+	for word in words:
+		# The last column of a letter's cell is empty.
+		text(Vector2i(area.position.x + (area.size.x - name_width(word) + 1) / 2, y), word, Color(SOFT, fade),
+			Color(SHADOW, fade), HERALD, HERALD_SIZE)
+		y += LEDGER_LINE

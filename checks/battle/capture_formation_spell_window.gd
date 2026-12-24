@@ -63,8 +63,8 @@ func _run() -> void:
 		_window.open_sets([{"element": "wood", "code": "WO", "charge": 2, "spells": [rows[i]]}], 0, 0)
 		await create_timer(0.3).timeout
 		_save(await _grab(), names[i])
-		var grid: Rect2i = _window.mini_grid_rect()
-		print("%s grid %s ledger %s reach '%s' desc %s" % [names[i], grid, _window.ledger_rect(),
+		var area: Rect2i = _window.area_rect()
+		print("%s area %s ledger %s power '%s' desc %s" % [names[i], area, _window.ledger_rect(),
 			_window.ledger_reach(rows[i]), _window.ledger_text(rows[i])])
 	print("CAPTURED to %s" % ProjectSettings.globalize_path(OUT_DIR))
 	quit(0)

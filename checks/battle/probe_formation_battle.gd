@@ -479,13 +479,16 @@ func _check_windows() -> void:
 func _check_ledger(spell: Dictionary, found: Dictionary) -> void:
 	var window = _scene._spell_window
 	var desc: Dictionary = window.ledger_text(spell)
-	for pair: Array in [[spell["name"], window.name_room()], [spell["name"], window.title_room(spell)],
-			[window.ledger_reach(spell), window.reach_room()]]:
+	for pair: Array in [[spell["name"], window.name_room()], [spell["name"], window.title_room()],
+			[window.ledger_reach(spell), window.reach_room(spell)]]:
 		_require(int(pair[1]) >= 56, "%s: '%s' has only %d px" % [spell["name"], pair[0], pair[1]])
 		if window.name_width(str(pair[0])) > int(pair[1]):
 			found["%s (%s)" % [spell["name"], pair[0]]] = true
-	_require(window.ledger_rect().encloses(window.mini_grid_rect()) and not (spell["tiles"] as Array).is_empty(),
-		"%s: no picture of its area" % spell["name"])
+	_require(not (spell["tiles"] as Array).is_empty() and not window.area_words(spell).is_empty(),
+		"%s: no picture of its area, or no words for it" % spell["name"])
+	for word: String in window.area_words(spell):
+		_require(window.name_width(word) <= window.area_words_room(), "%s: '%s' is too wide for the area pane" % [
+			spell["name"], word])
 	if desc["cut"]:
 		found["%s (description)" % spell["name"]] = true
 	_require(" ".join(desc["lines"]) == " ".join(str(spell["desc"]).split(" ", false)),
