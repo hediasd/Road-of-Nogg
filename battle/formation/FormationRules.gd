@@ -186,6 +186,8 @@ var rng := RandomNumberGenerator.new()
 var round_number := 0
 ## Whose turn it is, or -1.
 var current_id := -1
+## every command this battle has taken, in order. Read only.
+var history: Array[Dictionary] = []
 ## The spread of every rolled number. A probe may set it to 0 to read exact
 ## figures.
 var variance := VARIANCE
@@ -204,6 +206,8 @@ var _plans: Dictionary = {}
 var _stepped_from := HERE
 var _acted := false
 var _summoned := [0, 0]
+## What `setup` was last given: `{roster, seed, table}`, for `moment`.
+var _start := {}
 
 
 ## Starts a battle. Roster entries carry `label`, `team`, `monster` (a catalog
@@ -231,6 +235,8 @@ func setup(roster: Array, seed_value: int, spell_table: Dictionary = {}) -> bool
 	current_id = -1
 	_stepped_from = HERE
 	_acted = false
+	history.clear()
+	_start = {"roster": roster.duplicate(true), "seed": seed_value, "table": spell_table.duplicate(true)}
 	rng.seed = seed_value
 	_table = Grid.load_spells().duplicate()
 	_table.merge(spell_table, true)
@@ -444,6 +450,7 @@ func begin_turn() -> int:
 		var next: int = _queue.pop_front()
 		if is_alive(next):
 			_open_turn(next)
+			history.append({"do": "turn"})
 			return next
 	return -1
 
@@ -499,6 +506,7 @@ func move(id: int, tile: Vector2i) -> Array[Dictionary]:
 	if not legal_moves(id).has(tile):
 		push_error("FormationRules: unit %d cannot step to %s" % [id, tile])
 		return events
+	history.append({"do": "move", "id": id, "tile": tile})
 	_stepped_from = fighters[id]["tile"]
 	fighters[id]["tile"] = tile
 	events.append(_move_event(EVENT_MOVE, id, id, _stepped_from, tile))
@@ -515,11 +523,81 @@ func undo_move(id: int) -> Array[Dictionary]:
 	if not can_undo_move(id):
 		push_error("FormationRules: unit %d has no step to take back" % id)
 		return events
+	history.append({"do": "undo", "id": id})
 	var left: Vector2i = fighters[id]["tile"]
 	fighters[id]["tile"] = _stepped_from
 	events.append(_move_event(EVENT_MOVE, id, id, left, _stepped_from))
 	_stepped_from = HERE
 	return events
+
+
+# --- Saving and replaying ---
+
+
+## The battle so far as text: what it was set up with and every command since.
+func moment() -> String:
+	return var_to_str({"roster": _start.get("roster", []), "seed": _start.get("seed", 0),
+		"table": _start.get("table", {}), "history": history})
+
+
+## Sets the battle up as `moment` told it and runs the first `count` commands,
+## or all of them for -1. Each goes through the public function, so it is
+## checked again. Returns false, with an error, when `text` is no moment or a
+## command is refused.
+func replay(text: String, count: int = -1) -> bool:
+	var data: Variant = str_to_var(text)
+	if not (data is Dictionary and data.get("roster") is Array and data.get("seed") is int
+			and data.get("table") is Dictionary and data.get("history") is Array):
+		push_error("FormationRules: replay was given no moment")
+		return false
+	if not setup(data["roster"], data["seed"], data["table"]):
+		push_error("FormationRules: replay could not set the battle up")
+		return false
+	var commands: Array = data["history"]
+	var total := commands.size() if count < 0 else mini(count, commands.size())
+	for index in total:
+		if not _replay_command(commands[index]):
+			push_error("FormationRules: replay refused command %d: %s" % [index, commands[index]])
+			return false
+	return true
+
+
+## Whether the command was taken: an accepted one is the only kind `history`
+## grows by.
+func _replay_command(command: Variant) -> bool:
+	if not command is Dictionary:
+		return false
+	var taken := history.size()
+	var id: Variant = command.get("id")
+	match command.get("do"):
+		"turn":
+			begin_turn()
+		"move":
+			if id is int and command.get("tile") is Vector2i:
+				move(id, command["tile"])
+		"undo":
+			if id is int:
+				undo_move(id)
+		"act":
+			if id is int and command.get("action") is String and command.has("aim"):
+				act(id, command["action"], command["aim"])
+	return history.size() > taken
+
+
+## Opens the unit's turn with everything it knows castable. For checks and the
+## Lab; not part of `history`.
+func stand_ready(id: int) -> void:
+	_open_turn(id)
+	var monster = _monsters[id]
+	monster.spell_cooldowns.clear()
+	_basic_cooldowns[id].clear()
+	for spell_set in monster.spellSets:
+		for spell in spell_set:
+			for element in spell.getElements():
+				if not monster.elements.has(element):
+					monster.elements.append(element)
+			for element in spell.getResonanceElements():
+				monster.resonance_bars[element] = 3
 
 
 # --- What an action does ---
@@ -786,6 +864,7 @@ func act(actor_id: int, action: String, aim: Variant = null) -> Array[Dictionary
 	if problem != "":
 		push_error("FormationRules: unit %d, '%s': %s" % [actor_id, action, problem])
 		return events
+	history.append({"do": "act", "id": actor_id, "action": action, "aim": aim})
 	_acted = true
 	var monster = _monsters[actor_id]
 	if action == ACTION_DEFEND:

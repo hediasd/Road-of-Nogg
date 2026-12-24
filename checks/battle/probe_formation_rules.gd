@@ -17,12 +17,15 @@
 ## 10. FORECAST. It rolls nothing, changes nothing and matches what happens.
 ## 11. VIEW. The rows carry what the action window draws.
 ## 12. BATTLES. Seeded random battles hold the invariants, end and replay.
+## 13. REPLAY. A moment replays to the same battle; a unit stood ready can cast
+##    everything it knows.
 
 extends SceneTree
 
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const Pool = preload("res://battle/formation/FormationPool.gd")
+const AI = preload("res://battle/formation/FormationAI.gd")
 
 const MARKER_OK := "FORMATION_RULES_OK"
 const MARKER_FAIL := "FORMATION_RULES_FAILURE"
@@ -66,6 +69,7 @@ func _init() -> void:
 	_check_forecast()
 	_check_view()
 	_check_battles()
+	_check_replay()
 	_finish()
 
 
@@ -692,6 +696,57 @@ func _check_battles() -> void:
 			# holds the length of sensible battles.
 			_require(rounds[SEEDS / 2] <= 18 and rounds[SEEDS * 19 / 20] <= 35, "random battles drag on")
 		_require(var_to_str(_play(11, with_summons)["log"]) == var_to_str(_play(11, with_summons)["log"]), "seed 11 did not replay")
+
+
+# --- Replaying ---
+
+
+func _check_replay() -> void:
+	var rules := Rules.new()
+	rules.setup(_battle_roster(true), 5, TABLE)
+	var undone := false
+	for turn in 30:
+		var id := rules.begin_turn()
+		if id == -1:
+			break
+		var moves := rules.legal_moves(id)
+		if not undone and not moves.is_empty():
+			rules.move(id, moves[0])
+			rules.undo_move(id)
+			undone = true
+		var choice := AI.choose(rules, id)
+		if choice["move"] != Rules.HERE:
+			rules.move(id, choice["move"])
+		rules.act(id, choice["action"], choice["aim"])
+	var dos := rules.history.map(func(command: Dictionary) -> String: return command["do"])
+	_require(undone and dos.has("move") and dos.has("undo") and dos.count("turn") == 30,
+		"the history to replay holds %s" % [dos])
+	var again := Rules.new()
+	_require(again.replay(rules.moment()), "the moment did not replay")
+	_require(var_to_str(again.fighters) == var_to_str(rules.fighters) and again.current_id == rules.current_id
+		and again.round_number == rules.round_number and again.rng.state == rules.rng.state
+		and var_to_str(again.history) == var_to_str(rules.history), "the replayed battle differs")
+	var id := rules.begin_turn()
+	_require(id != -1 and again.begin_turn() == id, "the replayed battle hands the turn elsewhere")
+	if id != -1:
+		var choice := AI.choose(rules, id)
+		var first := rules.act(id, choice["action"], choice["aim"])
+		var second := again.act(id, choice["action"], choice["aim"])
+		_require(not first.is_empty() and var_to_str(first) == var_to_str(second),
+			"the next action differs: %s and %s" % [first, second])
+	_require(not Rules.new().replay("{}"), "replay took an empty moment")
+
+	# A Level IV of wood: the Cat is given the element with it, not the full bar.
+	var spell := "Roses at Summers End"
+	var cat := _fresh([_unit(0, CAT, 0, 0, {"extra_spells": [spell]}), _unit(1, SNOW, 0, 0)])
+	_require(not cat.fighter(0)["elements"].has("wood"), "the Cat is made of wood after all")
+	cat._open_turn(0)
+	_require(not cat.can_use(0, spell), "a Level IV could be used on an empty bar")
+	cat.stand_ready(0)
+	for spell_set: Dictionary in cat.spell_sets(0):
+		for row: Dictionary in spell_set["spells"]:
+			_require(cat.can_use(0, row["name"]), "stood ready, the Cat cannot use %s" % row["name"])
+	_require(cat.history.is_empty(), "standing ready entered the history")
 
 
 func _require(condition: bool, message: String) -> void:
