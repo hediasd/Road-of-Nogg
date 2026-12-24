@@ -1571,6 +1571,9 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    `FormationSpellDetails.gd`, for the battle's spell window and the team
    selection screen; `checks/battle/capture_formation_spell_sheet.gd` pictures
    every spell in both.
+   Their icons and area tiles come only from `assets/ui/arc_spell_icons.png`,
+   which the user paints: never draw or generate over it. A formation battle run
+   from the project shows a saved change at once (`FormationSheetReload.gd`).
    A CanvasLayer that is not under the HUD root needs
    `NoggTheme.build_game_theme()` on its own root, or everything in it falls
    back to Godot's default sans. Only the Debug drawer uses the dev face.

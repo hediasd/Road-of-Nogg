@@ -23,10 +23,10 @@ The mask is the user's hand-painted tile (2026-12-17, repainted the same day
 to close the outline's diagonal gaps), kept here so a rerun keeps it. It is painted at its cell's top-left but subtracted from a cube
 MASK_OFFSET to the right, which centres it and leaves an even outline.
 
-DO NOT RERUN AS IT IS: the user repainted the sheet by hand on 2026-12-24 and
-the PNG is ahead of the rules here. A run would paint over the new chips in row
-2, the sixth one beside them, and the 32x32 autotile set of a spell's area at
-(80, 0), 8x8 per tile, that battle/formation/FormationAreaTiles.gd picks from.
+RETIRED on 2026-12-24: the PNG is the source now, painted by the user, and this
+script refuses to write over it. It stays as the record of how rows 0 to 5 came
+to be. The sheet has since gained the user's status chips in row 2 and, from
+(0, 64), the area tiles that battle/formation/FormationAreaTiles.gd describes.
 
 White glyphs are drawn tinted by the window (soft, dim or amber), so white x
 tint gives the tint exactly. Deterministic: two runs write identical bytes.
@@ -191,6 +191,8 @@ def build():
 
 
 def main():
+    if OUT.exists():
+        sys.exit("%s is painted by hand and is the source: not writing over it" % OUT.name)
     build().save(OUT, format="PNG", optimize=False)
     print("wrote %s" % OUT)
     return 0

@@ -74,6 +74,13 @@ func _check_data() -> void:
 
 ## A spell's picture has the big diamond on the tile it is aimed at and on no other.
 func _check_picture() -> void:
+	var places: Array = AreaTiles.JOINED.values() + [AreaTiles.AIMED, AreaTiles.EMPTY]
+	var sheet: Image = AreaTiles.SHEET.get_image()
+	for place: Vector2i in places:
+		var region := Rect2i(AreaTiles.ORIGIN + place * AreaTiles.CELL, Vector2i.ONE * AreaTiles.CELL)
+		_require(places.count(place) == 1 and Rect2i(Vector2i.ZERO, sheet.get_size()).encloses(region)
+			and not sheet.get_region(region).is_invisible(), "the set has no tile of its own at %s" % place)
+	_require(AreaTiles.JOINED.size() == 16, "the set has %d of 16 joined tiles" % AreaTiles.JOINED.size())
 	_require(AreaTiles.CENTRE == Rules.SAMPLE_AIM, "the picture's centre is not where the rules aim")
 	for shape: String in Grid.SHAPES + [""]:
 		var tiles: Array = [AreaTiles.CENTRE] if shape == "" else Grid.tiles(shape, AreaTiles.CENTRE)

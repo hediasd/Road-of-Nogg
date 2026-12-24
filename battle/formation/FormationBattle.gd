@@ -36,6 +36,7 @@ const AIScript = preload("res://battle/formation/FormationAI.gd")
 const StageScript = preload("res://battle/formation/FormationStage.gd")
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
+const SheetReload = preload("res://battle/formation/FormationSheetReload.gd")
 const SpellWindowScript = preload("res://battle/formation/FormationSpellWindow.gd")
 const OptionsScript = preload("res://battle/formation/FormationOptionsWindow.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
@@ -190,6 +191,7 @@ var _landing := {}
 
 
 func _ready() -> void:
+	add_child(SheetReload.new())
 	NoggThemeScript.configure_for_window_height(get_window().size.y)
 	if not pool.load_file():
 		return
