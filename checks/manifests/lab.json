@@ -1,0 +1,5 @@
+{
+	"probes": [
+		{"script": "res://checks/battle/probe_lab.gd", "marker": "LAB_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}

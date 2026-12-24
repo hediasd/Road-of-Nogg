@@ -1,0 +1,10 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a summon appears",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "summon"
+	},
+	"shots": [0.0, 0.12, 0.3, 0.6]
+}

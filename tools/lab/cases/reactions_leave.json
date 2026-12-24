@@ -1,0 +1,11 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a summon leaves with its summoner",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "leave",
+		"targets": ["B2"]
+	},
+	"shots": [0.0, 0.2, 0.6]
+}

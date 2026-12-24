@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: an area spell on four",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 6,
+		"action": "Falling Ceiling",
+		"aim": "1,2"
+	},
+	"shots": [0.0, 0.17, 0.35, 0.5, 0.7, 1.2]
+}

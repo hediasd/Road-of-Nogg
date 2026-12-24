@@ -1,0 +1,11 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a push to the row behind",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "push",
+		"targets": ["B1"]
+	},
+	"shots": [0.0, 0.2, 0.25, 0.5]
+}

@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a hit",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "hit",
+		"targets": ["B1"],
+		"amount": 150
+	},
+	"shots": [0.0, 0.05, 0.13, 0.4]
+}

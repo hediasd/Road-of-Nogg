@@ -1,0 +1,15 @@
+{
+	"station": "reactions",
+	"title": "Reactions: three strikes, the second misses",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"fighter": 2,
+		"event": "hit",
+		"targets": ["B1"],
+		"amount": 120,
+		"strikes": 3,
+		"missed": 2
+	},
+	"shots": [0.0, 0.13, 0.43, 0.55, 0.73, 1.0]
+}

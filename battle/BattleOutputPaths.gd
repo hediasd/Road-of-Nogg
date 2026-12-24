@@ -11,6 +11,7 @@
 ##     battle_output/championships/  many seeds (`run_championship.gd`): corpus + summary
 ##     battle_output/demo/           the fixed console demo (`demo_battle.gd`)
 ##     battle_output/played/         anything the playable scene writes about a battle
+##     battle_output/lab/            the Lab's pictures and the setup it was last used with
 ##
 ## THE FOLDER IS GITIGNORED AND GODOT-IGNORED. `.gitignore` keeps its contents out of version
 ## control, and a committed `battle_output/.gdignore` stops the editor scanning and importing
@@ -29,6 +30,7 @@ const CHAMPIONSHIPS := "championships"
 const TOURNAMENTS := "tournaments"
 const DEMO := "demo"
 const PLAYED := "played"
+const LAB := "lab"
 
 
 static func root() -> String:

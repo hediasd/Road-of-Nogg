@@ -1,0 +1,10 @@
+{
+	"station": "reactions",
+	"title": "Reactions: Defend",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "defend"
+	},
+	"shots": [0.0, 0.25]
+}

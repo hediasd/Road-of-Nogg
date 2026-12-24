@@ -1,0 +1,11 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a step to the next tile",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "move",
+		"targets": ["A1"]
+	},
+	"shots": [0.0, 0.1, 0.3]
+}

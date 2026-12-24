@@ -1,0 +1,10 @@
+{
+	"station": "reactions",
+	"title": "Reactions: Wait",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "wait"
+	},
+	"shots": [0.0, 0.25]
+}

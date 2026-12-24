@@ -1,0 +1,11 @@
+{
+	"station": "reactions",
+	"title": "Reactions: a spell that catches nobody",
+	"view": [1280, 720],
+	"setup": {
+		"way": "hand",
+		"event": "empty",
+		"action": "Ice Plow"
+	},
+	"shots": [0.0, 0.17, 0.5]
+}

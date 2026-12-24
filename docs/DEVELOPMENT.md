@@ -361,11 +361,63 @@ writes about a battle in future. The folder is gitignored and carries a tracked
 | `battle_output/championships/` | `run_championship.gd`: one corpus and one summary per run |
 | `battle_output/demo/` | `demo_battle.gd` |
 | `battle_output/played/` | reserved for the playable scene |
+| `battle_output/lab/` | the Lab: one folder of pictures per case, and `last.json`, the last setup used |
 
 A new writer asks `battle/BattleOutputPaths.gd` for its path instead
 of choosing one. An exported build cannot write to `res://`, so there the same
 layout lives under `user://battle_output/`. Probe fixtures are not battle
 output: they stay in memory or under `user://`.
+
+## The Lab: looking at one thing of the formation battle
+
+The Lab shows one reaction, spell or window without playing up to it. It runs
+the battle's own scene, so what it shows is what the battle shows.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -Case reactions_hit
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -Case "reactions_*" -Shots
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -List
+```
+
+The first opens it on the last setup used, the second on a case. `-Shots` renders
+a case's pictures into `battle_output/lab/<case>/`, with all of them on
+`sheet.png`, and quits; the same case gives the same files every time. `-List`
+prints every case. Start it with the script and not from the editor: only then is
+every frame 1/60 s of battle time.
+
+| Key | Does |
+|---|---|
+| Space | play, pause |
+| P | play again from the start |
+| . | one frame forward, then paused |
+| 1, 2, 3 | speed 0.1, 0.25, 1 |
+| L | loop |
+| Backspace | back to the start, paused |
+| Page Up, Page Down | the case before, the next case |
+
+Every other key and the mouse go to the battle. Saving `data/spells.json`,
+`data/formation_spells.json` or `data/formation_pool.json` opens the case again
+with the change. A file with a mistake is named on the panel until it is mended.
+
+**To add a case,** put a file in `tools/lab/cases/`, named after its station. What
+`setup` leaves out takes the field's default. The panel writes its present setup
+to `battle_output/lab/last.json`, which can be copied and given a title.
+
+```json
+{"station": "reactions", "title": "Reactions: a hit", "view": [1280, 720],
+ "setup": {"way": "hand", "event": "hit", "targets": ["B1"], "amount": 150},
+ "shots": [0.0, 0.05, 0.13, 0.4]}
+```
+
+`shots` are seconds of battle time after the play began, 0.0 the state before it.
+
+**To add a station,** put a script in `tools/lab/stations/` that extends
+`tools/lab/LabStation.gd`, which says what each function owes the Lab.
+`ReactionsStation.gd` is one to copy from. The Lab finds both by itself.
+
+`checks/battle/probe_lab.gd` plays every case there is, so a new one is checked
+without being registered.
 
 ## Exporting a map's battle products without the editor
 
