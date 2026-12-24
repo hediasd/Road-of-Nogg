@@ -53,8 +53,12 @@ func text_width(value: String, font: Font = TERMINAL, size: int = TERMINAL_SIZE)
 	return super(value, font, size)
 
 
-func _draw_cube(at: Vector2i, element: String, lit: bool) -> void:
-	super(at - Vector2i(0, _cube_lift), element, lit)
+func _draw_cube(at: Vector2i, element: String, lit: bool, frame: int = 0) -> void:
+	super(at - Vector2i(0, _cube_lift), element, lit, frame)
+
+
+func _draw_cube_edge(at: Vector2i, element: String, frame: int) -> void:
+	super(at - Vector2i(0, _cube_lift), element, frame)
 
 
 func _draw_hollow(at: Vector2i, element: String) -> void:
@@ -70,7 +74,7 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var top := 99
 	var bottom := 0
 	for at: Vector2i in layout:
-		top = mini(top, at.y - CUBE_ABOVE)
+		top = mini(top, at.y)
 		bottom = maxi(bottom, at.y + CUBE_SIZE)
 	_cube_lift = 1 + top - Fonts.centred(2, bottom - top)
 	_row = spell
@@ -119,7 +123,7 @@ func covered_rect() -> Rect2i:
 ## What the two panes show of `spell`. The drawing and the probe both read this.
 func details(spell: Dictionary) -> Array:
 	var panes: Array[Rect2i] = [ledger_rect(), area_rect()]
-	return Details.items(spell, panes, Details.Place.BATTLE, _scroll_t)
+	return Details.items(spell, panes, Details.Place.BATTLE, _scroll_t, _turn_t if _turning.has(str(spell.get("bar", "")).to_lower()) else -1.0)
 
 
 ## The room every row's name gets.

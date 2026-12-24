@@ -11,7 +11,7 @@
 ## `ui/SpellIconSheet.gd` says where each one is. A
 ## cube the set's charge has reached is drawn in its element's palette; one it
 ## has not is the grey cube of the same shape, so an empty slot reads on any
-## backdrop.
+## backdrop. While a set's charge is full, its element's cubes turn.
 ##
 ## Cooldown: grey is the turns a spell rests after it is cast; amber is the
 ## turns left while it rests.
@@ -39,28 +39,29 @@ const ElementCode = preload("res://content/ElementReferences.gd")
 const TAB_GAP := 2
 ## Space from a tab's code to its cubes, and the cubes' spacing in a tab.
 const TAB_CUBE_GAP := 5
-const TAB_CUBE_STEP := 9
+const TAB_CUBE_STEP := 13
 
-## The height a cube takes in the layout. The painted one is CUBE_ABOVE taller and
-## reaches that much above its place.
-const CUBE_SIZE := 8
-const CUBE_ABOVE := Icons.CUBE.y - CUBE_SIZE
-## Where each cube sits in the 16x13 cluster box, by count: one alone, two side
-## by side, three as a pyramid with the top one drawn last, resting on the pair.
-const CLUSTER_W := 16
+const CUBE_SIZE := Icons.CUBE.y
+## Where each cube sits in the cluster box, by count: a line that ends at the box's
+## right edge, each cube over the one before it, with a dark edge between them.
+const CLUSTER_W := 26
 const CLUSTER_LAYOUT := {
-	1: [Vector2i(4, 3)],
-	2: [Vector2i(0, 3), Vector2i(8, 3)],
-	3: [Vector2i(0, 5), Vector2i(8, 5), Vector2i(4, 0)],
+	1: [Vector2i(14, 1)],
+	2: [Vector2i(7, 1), Vector2i(14, 1)],
+	3: [Vector2i(0, 1), Vector2i(7, 1), Vector2i(14, 1)],
 }
+## The charge at which a set's bar is full.
+const FULL := 3
+## What parts two cubes that overlap: the next one's own shape, one pixel to its left.
+const EDGE_TINT := Color.BLACK
 
 ## Row columns, in art pixels. The name starts NAME_X from the cell; the status
 ## chip and cooldown share a STAT_W column CUBE_GAP left of the cubes.
 const NAME_X := 12
-const NAME_GAP := 8
+const NAME_GAP := 6
 const STAT_W := 28
-const CUBE_GAP := 5
-const RIGHT_INSET := 4
+const CUBE_GAP := 3
+const RIGHT_INSET := 2
 const CHIP := 9
 ## How dark the target ball and the status icon are on a spell that cannot be cast.
 const CHIP_DIM := Color(0.55, 0.55, 0.55)
@@ -71,9 +72,11 @@ const RESTING := Color8(240, 200, 90)
 ## Ledger: width range, padding, description lines, and the fade on a new row.
 const LEDGER_MIN_W := 150
 const LEDGER_MAX_W := 220
-const LEDGER_PAD := 5
+const LEDGER_PAD := 3
+## The name stands right of its cube.
+const LEDGER_NAME_X := CUBE_SIZE + 2
 ## Least space between the name and its right-aligned Level.
-const LEDGER_LEVEL_GAP := 3
+const LEDGER_LEVEL_GAP := 2
 const LEDGER_DESC_LINES := 3
 const LEDGER_LINE := 12
 const LEDGER_HEAD := 14
@@ -90,6 +93,10 @@ var _set := 0
 ## Seconds since the ledger's row last changed.
 var _ledger_t := LEDGER_FADE
 var _ledger_key := ""
+## Seconds the cubes of the full sets have been turning, and which sets were full when
+## they began: a set that fills up starts them all from rest again.
+var _turn_t := 0.0
+var _turning: Array = []
 
 
 ## `sets`: one Dictionary per tab with "element", "code", "charge" (0-3) and
@@ -269,6 +276,12 @@ func _draw() -> void:
 
 
 func _process(delta: float) -> void:
+	var full := _full_elements()
+	var frame := Icons.turn_frame(_turn_t)
+	_turn_t = _turn_t + delta if full == _turning else 0.0
+	if not full.is_empty() and (full != _turning or Icons.turn_frame(_turn_t) != frame):
+		queue_redraw()
+	_turning = full
 	var key := "%d/%d" % [_set, _index]
 	if key != _ledger_key:
 		_ledger_key = key
@@ -330,8 +343,8 @@ func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	var y := rect.position.y + FRAME_BORDER + 3
 	var elements: Array = spell.get("elements", [])
 	var element := str(elements[0]) if not elements.is_empty() else "none"
-	_draw_cube(Vector2i(x, y + 3), element, true)
-	text(Vector2i(x + 11, y), str(spell["name"]), ink, shade, HERALD, HERALD_SIZE)
+	_draw_cube(Vector2i(x, y + 1), element, true, _turn(element, 0))
+	text(Vector2i(x + LEDGER_NAME_X, y), str(spell["name"]), ink, shade, HERALD, HERALD_SIZE)
 	var level := int(spell.get("level", 0))
 	if level > 0:
 		var lv: String = LEVEL_WORDS[clampi(level, 0, 4)]
@@ -379,7 +392,7 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	text(Vector2i(x, at.y), code, color, Color(SHADOW, color.a))
 	x += text_width(code) + 5
 	for c in 3:
-		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3), bar, c < before)
+		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 1), bar, c < before, _turn(bar, c))
 	x += 3 * TAB_CUBE_STEP + 3
 	if after == before:
 		x += 2
@@ -389,10 +402,23 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 		fill(Rect2i(x + k, at.y + 4 + k, 1, 7 - 2 * k), color)
 	x += 7
 	for c in 3:
-		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3), bar, c < after)
+		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 1), bar, c < after)
 		if c < after and c >= before:
-			_ring(Rect2i(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3 - CUBE_ABOVE), Icons.CUBE).grow(1), Color(RING, color.a))
+			_ring(Rect2i(Vector2i(x + c * TAB_CUBE_STEP, at.y + 1), Icons.CUBE).grow(1), Color(RING, color.a))
 	return x + 3 * TAB_CUBE_STEP
+
+
+## The elements whose charge is full.
+func _full_elements() -> Array:
+	return _sets.filter(func(set: Dictionary) -> bool:
+		return bool(set.get("charged", true)) and int(set.get("charge", 0)) >= FULL).map(
+		func(set: Dictionary) -> String: return str(set["element"]).to_lower())
+
+
+## The frame shown by the cube of `element` at `place` in its group: 0, at rest, unless
+## the element's charge is full.
+func _turn(element: String, place: int) -> int:
+	return Icons.turn_frame(_turn_t, place) if _turning.has(element.to_lower()) else 0
 
 
 func _ring(r: Rect2i, color: Color) -> void:
@@ -433,6 +459,8 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 		var element := str(elements[0]) if not elements.is_empty() else "none"
 		var hollow: Array = CLUSTER_LAYOUT[clampi(int(spell.get("level", 1)), 1, 3)]
 		for at: Vector2i in hollow:
+			if hollow.size() > 1:
+				_draw_cube_edge(Vector2i(cubes_x, top + 1) + at, element, 0)
 			_draw_hollow(Vector2i(cubes_x, top + 1) + at, element)
 	elif count > 0:
 		_draw_cluster(Vector2i(cubes_x, top + 1), spell.get("elements", []), count, charge)
@@ -476,7 +504,8 @@ func _draw_set_tab(i: int, tint: Color) -> void:
 	x += text_width(code) + TAB_CUBE_GAP
 	var y := tab.position.y + (tab.size.y - CUBE_SIZE) / 2
 	for c in 3:
-		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, y), str(set["element"]), c < int(set.get("charge", 0)))
+		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, y), str(set["element"]), c < int(set.get("charge", 0)),
+			_turn(str(set["element"]), c))
 
 
 ## Draws `count` cubes in the cluster box at `origin`. Cube k takes the spell's
@@ -485,14 +514,20 @@ func _draw_cluster(origin: Vector2i, elements: Array, count: int, charge: int) -
 	var layout: Array = CLUSTER_LAYOUT[count]
 	for k in count:
 		var element := str(elements[k % elements.size()]) if not elements.is_empty() else "none"
-		_draw_cube(origin + layout[k], element, k < charge)
+		if count > 1:
+			_draw_cube_edge(origin + layout[k], element, _turn(element, k) if k < charge else 0)
+		_draw_cube(origin + layout[k], element, k < charge, _turn(element, k))
+
+
+func _draw_cube_edge(at: Vector2i, element: String, frame: int) -> void:
+	_draw_icon(at - Vector2i(1, 0), Icons.cube(element, Icons.SOLID, frame), EDGE_TINT)
 
 
 ## A spell that needs no charge (Level I or no Level) shows its element as a
 ## hollow cube: the cube's coloured outline only.
 func _draw_hollow(at: Vector2i, element: String) -> void:
-	_draw_icon(at - Vector2i(0, CUBE_ABOVE), Icons.cube(element, Icons.HOLLOW))
+	_draw_icon(at, Icons.cube(element, Icons.HOLLOW))
 
 
-func _draw_cube(at: Vector2i, element: String, lit: bool) -> void:
-	_draw_icon(at - Vector2i(0, CUBE_ABOVE), Icons.cube(element if lit else "ghost"))
+func _draw_cube(at: Vector2i, element: String, lit: bool, frame: int = 0) -> void:
+	_draw_icon(at, Icons.cube(element, Icons.SOLID, frame) if lit else Icons.cube("ghost"))

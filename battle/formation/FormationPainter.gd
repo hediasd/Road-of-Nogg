@@ -7,7 +7,8 @@
 ## - `text`, as shown now: with `full`, `cut`, `scroll` and `width` (see
 ##   `FormationMarquee.fit`), `color`, `font`, `size` and `line_top`;
 ## - `cubes`: element cubes, `{"element", "at"}` each, from the sheet's `row`, solid or hollow;
-##   `ringed` holds the numbers of those with a white ring;
+##   `ringed` holds the numbers of those with a white ring, `turning` the seconds they
+##   have been turning, and with `edged` a dark edge parts each from the one before it;
 ## - `icon`: an icon of the spell sheet, as its place there (`ui/SpellIconSheet.gd`),
 ##   tinted `tint`;
 ## - `status`: the name of a status, shown as the icon at `chip` on the sheet, tinted
@@ -80,7 +81,7 @@ static func cubes_item(window: Rect2i, at: Vector2i, elements: Array, step: int 
 static func cluster_item(window: Rect2i, at: Vector2i, elements: Array, level: int,
 		options: Dictionary = {}) -> Dictionary:
 	return _placed_cubes(window, at, cost_elements(elements, level), Sheet.CLUSTER_LAYOUT[maxi(1, Sheet.pip_count(level))],
-		cost_row(level), options)
+		cost_row(level), options.merged({"edged": Sheet.pip_count(level) > 1}))
 
 
 ## The element of each cube a spell costs; its own element once when it costs none.
@@ -212,7 +213,10 @@ func paint(item: Dictionary, alpha: float) -> void:
 	elif item.has("cubes"):
 		var cubes: Array = item["cubes"]
 		for k in cubes.size():
-			_icon(cubes[k]["at"], Icons.cube(cubes[k]["element"], item["row"]), Color(Color.WHITE, alpha))
+			var frame := Icons.turn_frame(item["turning"], k) if item.has("turning") else 0
+			if item.get("edged", false):
+				_icon(cubes[k]["at"] - Vector2i(1, 0), Icons.cube(cubes[k]["element"], Icons.SOLID, frame), Color(Sheet.EDGE_TINT, alpha))
+			_icon(cubes[k]["at"], Icons.cube(cubes[k]["element"], item["row"], frame), Color(Color.WHITE, alpha))
 			if k in item.get("ringed", []):
 				_ring(Rect2i(cubes[k]["at"], CUBE).grow(1), Color(Sheet.RING, alpha))
 	elif item.has("icon"):

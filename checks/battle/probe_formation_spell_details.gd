@@ -182,6 +182,11 @@ func _check_cubes() -> void:
 			var place := Painter.Icons.cube(Painter.Icons.ELEMENTS[col], row)
 			var at := place.position
 			_require(sheet.get_region(place).get_used_rect().size == Painter.CUBE, "no whole cube at %s" % at)
+			if row == Painter.Icons.SOLID and Painter.Icons.ELEMENTS[col] != "none":
+				for frame in range(1, Painter.Icons.TURN_FRAMES):
+					var turned := sheet.get_region(Painter.Icons.cube(Painter.Icons.ELEMENTS[col], row, frame))
+					_require(turned.get_used_rect().size.y >= Painter.CUBE.y - 2, "%s has no frame %d" % [
+						Painter.Icons.ELEMENTS[col], frame])
 			_require(sheet.get_region(Rect2i(at + Vector2i(0, Painter.CUBE.y), Vector2i(Painter.CUBE.x, 1))).is_invisible(),
 				"the cube at %s goes on below" % at)
 

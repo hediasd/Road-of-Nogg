@@ -1574,6 +1574,8 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    Their icons and area tiles come only from `assets/ui/arc_spell_icons.png`,
    which the user paints: never draw or generate over it. `ui/SpellIconSheet.gd`
    says where each icon is on it, and is the one place to change when one moves.
+   While an element's charge is full, its solid cubes turn in the spell window,
+   through the frames painted at the right of the sheet.
    A formation battle run
    from the project shows a saved change at once (`FormationSheetReload.gd`).
    A CanvasLayer that is not under the HUD root needs

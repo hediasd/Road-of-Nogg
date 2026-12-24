@@ -504,7 +504,7 @@ func _check_ledger(scene: Node, window, screen: Rect2i) -> void:
 		for set: Dictionary in kit:
 			for row: Dictionary in set["spells"]:
 				var level := int(row["level"])
-				var head: int = 11 + window.name_width(str(row["name"])) + window.LEDGER_LEVEL_GAP \
+				var head: int = window.LEDGER_NAME_X + window.name_width(str(row["name"])) + window.LEDGER_LEVEL_GAP \
 					+ (window.name_width(window.LEVEL_WORDS[level]) if level > 0 else 0)
 				_require(head <= inner, "%s's name line overflows the ledger (%d > %d)" % [row["name"], head, inner])
 				var reach: int = 10 + window.name_width(window.ledger_reach(row))

@@ -613,8 +613,9 @@ func _spell_items(out: Array) -> void:
 			"spell":
 				var spell: Dictionary = line["spell"]
 				var cubes_x := right - SpellWindow.CLUSTER_W
+				var cubes: Array = SpellWindow.CLUSTER_LAYOUT[maxi(1, SpellWindow.pip_count(int(spell["level"])))]
 				_text_item(out, window, Vector2i(x, y), str(spell["name"]), INK, name_font, name_font_size,
-					{"room": cubes_x - NAME_GAP - x})
+					{"room": cubes_x + cubes[0].x - NAME_GAP - x})
 				_cube_item(out, window, Vector2i(cubes_x, y), spell["elements"], int(spell["level"]), true)
 			"passives":
 				_text_item(out, window, Vector2i(x, y), WORD_PASSIVES, DIM, name_font, name_font_size,

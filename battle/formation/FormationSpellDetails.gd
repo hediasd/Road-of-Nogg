@@ -43,7 +43,7 @@ const DESC_LINES := 3
 ## From the pane's edge to a text inside it.
 const INSET := BORDER + PAD
 ## The name stands right of its cube, the power right of its target ball.
-const NAME_X := 12
+const NAME_X := 16
 const POWER_X := 12
 const LEVEL_GAP := 4
 
@@ -130,8 +130,9 @@ static func select_panes(spell: Dictionary, at: Vector2i, pane_width: int) -> Ar
 	return [pane, Rect2i(at.x, pane.end.y - BORDER, pane_width, STRIP_HEIGHT)]
 
 
-## Everything said of `spell` in the two panes, `seconds` after it appeared there.
-static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds: float) -> Array:
+## Everything said of `spell` in the two panes, `seconds` after it appeared there. The
+## cubes of its bar have been turning for `turning` seconds, or stand still when negative.
+static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds: float, turning: float = -1.0) -> Array:
 	var out: Array = []
 	var pane := panes[0]
 	var x := pane.position.x + INSET
@@ -140,7 +141,7 @@ static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds
 	var level := int(spell.get("level", 0))
 	var elements: Array = spell.get("elements", [])
 	out.append(Painter.cubes_item(pane, Vector2i(x, y), Painter.cost_elements(elements, 0),
-		Sheet.TAB_CUBE_STEP, Painter.Icons.SOLID, {"fact": "element"}))
+		Sheet.TAB_CUBE_STEP, Painter.Icons.SOLID, _turn({"fact": "element"}, turning if elements.has(str(spell.get("bar", ""))) else -1.0)))
 	_say(out, "name", pane, Vector2i(x + NAME_X, y), str(spell["name"]), INK, right - x - NAME_X, seconds)
 	y += HEAD
 	var lines := description(spell, right - x, _most_lines(spell) if place == Place.BATTLE else 0)
@@ -162,7 +163,7 @@ static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds
 		_say(out, "power", pane, Vector2i(x + POWER_X, y), power, SOFT, level_x - x - POWER_X, seconds)
 	y += FLOOR_LINE
 	if place == Place.BATTLE:
-		_battle_line(out, pane, Vector2i(x, y), right, spell, seconds)
+		_battle_line(out, pane, Vector2i(x, y), right, spell, seconds, turning)
 	else:
 		_select_line(out, pane, Vector2i(x, y), spell, seconds, power == "")
 	_area(out, panes[1], spell, place, seconds)
@@ -213,7 +214,7 @@ static func _select_line(out: Array, pane: Rect2i, at: Vector2i, spell: Dictiona
 ## cast now leaves the bar as it is; at the right, two lines higher, the foes weak to
 ## the spell (up) and resisting it (down), as many as fit.
 static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spell: Dictionary,
-		seconds: float) -> void:
+		seconds: float, turning: float) -> void:
 	var x := at.x
 	var bar := str(spell.get("bar", ""))
 	if bar != "":
@@ -224,7 +225,7 @@ static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spe
 		out.append(code)
 		x = (code["rect"] as Rect2i).end.x + 5
 		out.append(Painter.cubes_item(pane, Vector2i(x, at.y), _bar_cubes(bar, before), Sheet.TAB_CUBE_STEP,
-			Painter.Icons.SOLID, {"fact": "bar"}))
+			Painter.Icons.SOLID, _turn({"fact": "bar"}, turning)))
 		x += 3 * Sheet.TAB_CUBE_STEP + 3
 		if after == before:
 			x += 2
@@ -247,6 +248,10 @@ static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spe
 		out.append(Painter.arrow_item(pane, Vector2i(right - room - 8, line + 6), weak,
 			Sheet.WEAK if weak else Sheet.RESIST, {"fact": "matchups"}))
 		right -= room + 14
+
+
+static func _turn(options: Dictionary, turning: float) -> Dictionary:
+	return options if turning < 0.0 else options.merged({"turning": turning})
 
 
 static func _bar_cubes(bar: String, lit: int) -> Array:
