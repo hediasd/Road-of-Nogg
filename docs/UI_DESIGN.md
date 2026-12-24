@@ -1572,7 +1572,9 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    selection screen; `checks/battle/capture_formation_spell_sheet.gd` pictures
    every spell in both.
    Their icons and area tiles come only from `assets/ui/arc_spell_icons.png`,
-   which the user paints: never draw or generate over it. A formation battle run
+   which the user paints: never draw or generate over it. `ui/SpellIconSheet.gd`
+   says where each icon is on it, and is the one place to change when one moves.
+   A formation battle run
    from the project shows a saved change at once (`FormationSheetReload.gd`).
    A CanvasLayer that is not under the HUD root needs
    `NoggTheme.build_game_theme()` on its own root, or everything in it falls

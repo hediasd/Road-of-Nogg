@@ -140,7 +140,7 @@ static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds
 	var level := int(spell.get("level", 0))
 	var elements: Array = spell.get("elements", [])
 	out.append(Painter.cubes_item(pane, Vector2i(x, y), Painter.cost_elements(elements, 0),
-		Sheet.TAB_CUBE_STEP, Sheet.ROW_CUBE, {"fact": "element"}))
+		Sheet.TAB_CUBE_STEP, Painter.Icons.SOLID, {"fact": "element"}))
 	_say(out, "name", pane, Vector2i(x + NAME_X, y), str(spell["name"]), INK, right - x - NAME_X, seconds)
 	y += HEAD
 	var lines := description(spell, right - x, _most_lines(spell) if place == Place.BATTLE else 0)
@@ -183,7 +183,7 @@ static func _most_lines(spell: Dictionary) -> int:
 ## The ball of whom the spell reaches: foes, allies, itself. False for none.
 static func _target(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -> bool:
 	var target := str(spell.get("target", ""))
-	if not Painter.TARGET_BALLS.has(target):
+	if not Painter.Icons.TARGETS.has(target):
 		return false
 	out.append(Painter.ball_item(pane, at, target, {"fact": "target"}))
 	return true
@@ -202,7 +202,7 @@ static func _select_line(out: Array, pane: Rect2i, at: Vector2i, spell: Dictiona
 	at.x += cost.size() * Sheet.TAB_CUBE_STEP + 6
 	var rest := int(spell.get("rest", 0))
 	if rest > 0:
-		out.append(Painter.tile_item(pane, at + Vector2i(0, 3), Vector2i(0, Sheet.ROW_HOURGLASS), 5, SOFT,
+		out.append(Painter.icon_item(pane, at + Vector2i(0, 3), Painter.Icons.HOURGLASS, SOFT,
 			{"fact": "rest"}))
 		var turns := Painter.text_item(pane, at + Vector2i(7, 0), str(rest), SOFT, PixelDraw.TERMINAL,
 			PixelDraw.TERMINAL_SIZE, seconds, {"fact": "rest"})
@@ -224,7 +224,7 @@ static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spe
 		out.append(code)
 		x = (code["rect"] as Rect2i).end.x + 5
 		out.append(Painter.cubes_item(pane, Vector2i(x, at.y), _bar_cubes(bar, before), Sheet.TAB_CUBE_STEP,
-			Sheet.ROW_CUBE, {"fact": "bar"}))
+			Painter.Icons.SOLID, {"fact": "bar"}))
 		x += 3 * Sheet.TAB_CUBE_STEP + 3
 		if after == before:
 			x += 2
@@ -234,7 +234,7 @@ static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spe
 			out.append(Painter.chevron_item(pane, Vector2i(x, at.y), SOFT, {"fact": "bar"}))
 			x += 7
 			out.append(Painter.cubes_item(pane, Vector2i(x, at.y), _bar_cubes(bar, after), Sheet.TAB_CUBE_STEP,
-				Sheet.ROW_CUBE, {"fact": "bar", "ringed": range(before, after)}))
+				Painter.Icons.SOLID, {"fact": "bar", "ringed": range(before, after)}))
 	var line := at.y - FLOOR_LINE - LINE
 	var matchups: Array = spell.get("matchups", [])
 	for i in range(matchups.size() - 1, -1, -1):

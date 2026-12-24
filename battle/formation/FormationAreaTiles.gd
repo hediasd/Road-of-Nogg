@@ -1,7 +1,8 @@
 ## The small picture of a spell's area: the 3 x 5 grid of one side as three
 ## lines of five, as a team sees the side across from it: the front row is the
 ## bottom line, lane 0 the left column. The look is the user's, painted in
-## `assets/ui/arc_spell_icons.png`; this file only picks a tile for each square
+## `assets/ui/arc_spell_icons.png`; `ui/SpellIconSheet.gd` says where on it the set
+## is, and this file only picks a tile for each square
 ## by which of its neighbours the spell also hits.
 ##
 ## The set starts at ORIGIN, 8 x 8 a tile, and is shown SCALE times as large. Its first four columns and rows are
@@ -20,13 +21,14 @@
 extends RefCounted
 
 const Grid = preload("res://battle/formation/FormationGrid.gd")
-const SHEET := preload("res://assets/ui/arc_spell_icons.png")
+const Icons = preload("res://ui/SpellIconSheet.gd")
+const SHEET := Icons.TEXTURE
 ## The set's top left in the sheet, and the side of one tile, in pixels.
-const ORIGIN := Vector2i(0, 64)
+const ORIGIN := Icons.AREA
 const CELL := 8
 ## The set again, fully lit, and the light that crosses the picture.
-const LIT := Vector2i(64, 64)
-const LIGHT := Rect2i(64, 104, 32, 24)
+const LIT := Icons.AREA_LIT
+const LIGHT := Icons.AREA_LIGHT
 ## The whole picture as painted; how much larger it is shown, the art itself
 ## untouched; and the room it takes.
 const ART := Vector2i(Grid.LANES * CELL, Grid.DEPTH * CELL)

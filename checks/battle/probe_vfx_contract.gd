@@ -359,7 +359,7 @@ func _checkCubePlaceholderIntegration() -> void:
 	for cellsAway: int in [2, 4, 6]:
 		var far: Vector3 = layout.cellCenter(Vector2i(10, 10 - cellsAway))
 		var charge := BridgeScript.createPlayback(
-			"cube_charge_release", _root, impact, Color(0.9, 0.2, 0.2), null,
+			"cube_charge_release", _root, impact, Color("cf1a26"), null,
 			VfxCastContext.create(1, far, impact, oneTarget, atImpact, oneBody))
 		charge.play(1, VfxPlayback.MODE_BATTLE)
 		var impactT: float = charge.get_composition().impactTime()
@@ -431,7 +431,7 @@ func _checkCubePlaceholderProfiles() -> void:
 	]:
 		var effect := BridgeScript.createPlayback(
 			profileID, _root, context.impact_world_position,
-			Color(0.55, 0.9, 0.78), null, context)
+			Color("c4ff5c"), null, context)
 		_require(effect != null, "cube profile '%s' did not build" % profileID)
 		if effect == null:
 			continue
@@ -544,7 +544,7 @@ func _checkCubePixelCarrier(effect: VfxPlayback, profileID: String) -> void:
 		"cube profile '%s' atlas dimensions do not match 12 32x32 frames" % profileID
 	)
 
-	var palette: Array[Color] = CubeRitualProfileScript.paletteFor(Color(0.55, 0.9, 0.78))
+	var palette: Array[Color] = CubeRitualProfileScript.paletteFor(Color("c4ff5c"))
 	var roleCounts := [0, 0, 0]
 	for y in range(CubeRitualProfileScript.SPRITE_FRAME_SIZE_PX):
 		for x in range(CubeRitualProfileScript.SPRITE_FRAME_SIZE_PX):

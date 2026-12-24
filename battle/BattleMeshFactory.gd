@@ -50,10 +50,10 @@ static func configureRetro(
 
 static func elementColor(element: String) -> Color:
 	match element.to_lower():
-		"fire": return Color(0.9, 0.2, 0.2)
+		"fire": return Color("cf1a26")
 		"water": return Color(0.1, 0.4, 0.9)
 		"ice": return Color(0.6, 0.9, 0.9)
-		"wind": return Color(0.55, 0.9, 0.78)
+		"wind": return Color("c4ff5c")
 		"earth": return Color(0.6, 0.4, 0.2)
 		"wood": return Color(0.2, 0.7, 0.2)
 		"thunder": return Color(0.9, 0.9, 0.1)

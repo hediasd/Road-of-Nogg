@@ -103,10 +103,10 @@ const SPIRAL_BASE_HEIGHT_U := 0.04
 ## shadow. Reference colours mirror BattleMeshFactory.elementColor() and let
 ## the factory's existing Color-only effect boundary stay unchanged.
 const ELEMENT_REFERENCE_COLORS := {
-	"fire": Color(0.9, 0.2, 0.2),
+	"fire": Color("cf1a26"),
 	"water": Color(0.1, 0.4, 0.9),
 	"ice": Color(0.6, 0.9, 0.9),
-	"wind": Color(0.55, 0.9, 0.78),
+	"wind": Color("c4ff5c"),
 	"earth": Color(0.6, 0.4, 0.2),
 	"wood": Color(0.2, 0.7, 0.2),
 	"thunder": Color(0.9, 0.9, 0.1),
@@ -115,8 +115,8 @@ const ELEMENT_REFERENCE_COLORS := {
 	"steel": Color(0.6, 0.6, 0.75),
 }
 const ELEMENT_PALETTES := {
-	"wind": [Color("99e550"), Color("6abe30"), Color("37946e")],
-	"fire": [Color("d95763"), Color("ac3232"), Color("76428a")],
+	"wind": [Color("c4ff5c"), Color("3fbf24"), Color("14586e")],
+	"fire": [Color("ff8070"), Color("cf1a26"), Color("43206e")],
 	"ice": [Color("ffffff"), Color("cbdbfc"), Color("5fcde4")],
 	"water": [Color("5fcde4"), Color("639bff"), Color("3f3f74")],
 	"wood": [Color("d9a066"), Color("8f563b"), Color("4b692f")],

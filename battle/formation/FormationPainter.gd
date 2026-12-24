@@ -6,11 +6,11 @@
 ## one of:
 ## - `text`, as shown now: with `full`, `cut`, `scroll` and `width` (see
 ##   `FormationMarquee.fit`), `color`, `font`, `size` and `line_top`;
-## - `cubes`: element cubes, `{"element", "at"}` each, from the sheet's `row`;
+## - `cubes`: element cubes, `{"element", "at"}` each, from the sheet's `row`, solid or hollow;
 ##   `ringed` holds the numbers of those with a white ring;
-## - `tile`: an icon of the spell sheet, (column, row) counted in cells of `cell`
-##   pixels, `px` wide, tinted `tint`;
-## - `status`: the name of a status, shown as its icon, the sheet's `icon`th, tinted
+## - `icon`: an icon of the spell sheet, as its place there (`ui/SpellIconSheet.gd`),
+##   tinted `tint`;
+## - `status`: the name of a status, shown as the icon at `chip` on the sheet, tinted
 ##   `tint`; nothing says the name but `FormationStatusTip.gd`, under the mouse;
 ## - `grid`: the squares of a spell's area, with the `light` crossing it (see
 ##   `FormationAreaTiles.light_at`);
@@ -22,24 +22,18 @@ extends RefCounted
 
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const Sheet = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
+const Icons = preload("res://ui/SpellIconSheet.gd")
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 
 const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789()'.,+-/"
-## Whom a spell reaches, one ball each on the sheet's top row, 8 pixels apart: red for
-## foes, green for allies, yellow for the caster alone.
-const TARGET_BALLS := {"foe": 0, "foes": 0, "ally": 1, "allies": 1, "self": 2}
-const BALL := 8
 
 ## The room a status icon takes: twice as large as painted beside the area, and in a
 ## row of the battle's list, where a pixel stays free above and below it.
 const STATUS := 18
 const STATUS_ROW := 12
-## An element cube on the sheet. It is a pixel taller than the arc prototype reads,
-## and starts that much above the prototype's place for it.
-const CUBE := Vector2i(8, 9)
-const CUBE_ABOVE := CUBE.y - Sheet.CUBE_SIZE
+const CUBE := Icons.CUBE
 
 const ARROW := ["00100", "01110", "11111"]
 
@@ -76,7 +70,7 @@ static func text_item(window: Rect2i, at: Vector2i, value: String, color: Color,
 
 ## Cubes in a row, `step` apart, centred on the text line whose top is `at`.
 static func cubes_item(window: Rect2i, at: Vector2i, elements: Array, step: int = Sheet.TAB_CUBE_STEP,
-		row: int = Sheet.ROW_CUBE, options: Dictionary = {}) -> Dictionary:
+		row: Vector2i = Icons.SOLID, options: Dictionary = {}) -> Dictionary:
 	var places: Array = range(elements.size()).map(func(k: int) -> Vector2i: return Vector2i(k * step, 0))
 	return _placed_cubes(window, at, elements, places, row, options)
 
@@ -95,11 +89,11 @@ static func cost_elements(elements: Array, level: int) -> Array:
 		return "none" if elements.is_empty() else str(elements[k % elements.size()]))
 
 
-static func cost_row(level: int) -> int:
-	return Sheet.ROW_CUBE if Sheet.pip_count(level) > 0 else Sheet.ROW_HOLLOW
+static func cost_row(level: int) -> Vector2i:
+	return Icons.SOLID if Sheet.pip_count(level) > 0 else Icons.HOLLOW
 
 
-static func _placed_cubes(window: Rect2i, at: Vector2i, elements: Array, places: Array, row: int,
+static func _placed_cubes(window: Rect2i, at: Vector2i, elements: Array, places: Array, row: Vector2i,
 		options: Dictionary) -> Dictionary:
 	var rect := Rect2i(at + places[0], CUBE)
 	for place: Vector2i in places:
@@ -114,28 +108,25 @@ static func _placed_cubes(window: Rect2i, at: Vector2i, elements: Array, places:
 	return item
 
 
-static func tile_item(window: Rect2i, at: Vector2i, tile: Vector2i, px: int, tint: Color,
+static func icon_item(window: Rect2i, at: Vector2i, icon: Rect2i, tint: Color,
 		options: Dictionary = {}) -> Dictionary:
-	var item := {"window": window, "tile": tile, "cell": Sheet.ICON_CELL, "px": px, "tint": tint,
-		"rect": Rect2i(at, Vector2i(px, px))}
+	var item := {"window": window, "icon": icon, "tint": tint, "rect": Rect2i(at, icon.size)}
 	item.merge(options, true)
 	return item
 
 
-## The ball of a target in TARGET_BALLS, centred on the text line whose top is `at`.
+## The ball of a target in `Icons.TARGETS`, centred on the text line whose top is `at`.
 static func ball_item(window: Rect2i, at: Vector2i, target: String, options: Dictionary = {}) -> Dictionary:
-	var item := tile_item(window, Vector2i(at.x, Fonts.centred(at.y, BALL)), Vector2i(TARGET_BALLS[target], 0), BALL,
-		Color.WHITE, {"cell": BALL})
-	item.merge(options, true)
-	return item
+	var ball: Rect2i = Icons.TARGETS[target]
+	return icon_item(window, Vector2i(at.x, Fonts.centred(at.y, ball.size.y)), ball, Color.WHITE, options)
 
 
 ## A status's icon in a box `px` wide whose top left is `at`. One without a picture
 ## of its own shows the arrow for better or worse.
 static func status_item(window: Rect2i, at: Vector2i, px: int, status: String, negative: bool,
 		options: Dictionary = {}) -> Dictionary:
-	var key := status if Sheet.STATUS_TILES.has(status) else ("down" if negative else "up")
-	var item := {"window": window, "status": status, "icon": Sheet.STATUS_TILES[key], "tint": Color.WHITE,
+	var chip: Rect2i = Icons.STATUSES[Icons.status_key(status, negative)]
+	var item := {"window": window, "status": status, "chip": chip, "tint": Color.WHITE,
 		"rect": Rect2i(at, Vector2i(px, px))}
 	item.merge(options, true)
 	return item
@@ -221,18 +212,16 @@ func paint(item: Dictionary, alpha: float) -> void:
 	elif item.has("cubes"):
 		var cubes: Array = item["cubes"]
 		for k in cubes.size():
-			var col := Sheet.CUBE_TILES.find(cubes[k]["element"])
-			cube(cubes[k]["at"], col if col != -1 else Sheet.CUBE_TILES.find("none"), int(item["row"]),
-				Color(Color.WHITE, alpha))
+			_icon(cubes[k]["at"], Icons.cube(cubes[k]["element"], item["row"]), Color(Color.WHITE, alpha))
 			if k in item.get("ringed", []):
 				_ring(Rect2i(cubes[k]["at"], CUBE).grow(1), Color(Sheet.RING, alpha))
-	elif item.has("tile"):
+	elif item.has("icon"):
 		var tint: Color = item["tint"]
-		_icon(at, item["tile"], int(item["px"]), Color(tint, tint.a * alpha), int(item["cell"]))
+		_icon(at, item["icon"], Color(tint, tint.a * alpha))
 	elif item.has("status"):
 		var tint: Color = item["tint"]
-		_canvas.draw_texture_rect_region(Sheet.ICONS, _even(item["rect"], Sheet.CHIP),
-			Rect2(Vector2(int(item["icon"]), Sheet.ROW_CHIP) * Sheet.ICON_CELL, Vector2.ONE * Sheet.CHIP),
+		var chip: Rect2i = item["chip"]
+		_canvas.draw_texture_rect_region(Icons.TEXTURE, _even(item["rect"], chip.size.x), chip,
 			Color(tint, tint.a * alpha))
 		statuses.append(item)
 	elif item.has("grid"):
@@ -253,15 +242,9 @@ func _even(box: Rect2i, art: int) -> Rect2:
 		Vector2.ONE * side)
 
 
-## An element cube, `col` along the sheet's `row`, whole.
-func cube(at: Vector2i, col: int, row: int, tint: Color) -> void:
-	_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, CUBE),
-		Rect2(Vector2(col, row) * Sheet.ICON_CELL - Vector2(0, CUBE_ABOVE), CUBE), tint)
-
-
-func _icon(at: Vector2i, tile: Vector2i, px: int, tint: Color, cell: int = Sheet.ICON_CELL) -> void:
-	_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, Vector2(px, px)),
-		Rect2(Vector2(tile * cell), Vector2(px, px)), tint)
+## The icon at `region` of the sheet, one to one.
+func _icon(at: Vector2i, region: Rect2i, tint: Color) -> void:
+	_canvas.draw_texture_rect_region(Icons.TEXTURE, Rect2(at, region.size), region, tint)
 
 
 func _ring(rect: Rect2i, color: Color) -> void:

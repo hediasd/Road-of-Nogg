@@ -27,6 +27,9 @@ RETIRED on 2026-12-24: the PNG is the source now, painted by the user, and this
 script refuses to write over it. It stays as the record of how rows 0 to 5 came
 to be. The sheet has since gained the user's status chips in row 2 and, from
 (0, 64), the area tiles that battle/formation/FormationAreaTiles.gd describes.
+Later that day the sheet was put in another order and Wind and Fire got new
+colours, so the grid and the palettes below are the old ones:
+ui/SpellIconSheet.gd says where the icons are now.
 
 White glyphs are drawn tinted by the window (soft, dim or amber), so white x
 tint gives the tint exactly. Deterministic: two runs write identical bytes.

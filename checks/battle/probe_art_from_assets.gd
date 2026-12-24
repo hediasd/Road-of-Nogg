@@ -78,7 +78,8 @@ func _init() -> void:
 	if _files < 100:
 		failures.append("only %d files were read" % _files)
 	if failures.is_empty():
-		print("ART_FROM_ASSETS_OK: %d files, %d still on the list" % [_files, KNOWN.size()])
+		print("%d files, %d still on the list" % [_files, KNOWN.size()])
+		print("ART_FROM_ASSETS_OK")
 	for failure in failures:
 		print("ART_FROM_ASSETS_FAILURE: ", failure)
 	quit(0 if failures.is_empty() else 1)

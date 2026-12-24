@@ -7,9 +7,8 @@
 ## has no bar: its tab shows the code alone, and each row shows as many hollow
 ## cubes as its Level, since none of it needs charge.
 ##
-## Every icon is a tile of `assets/ui/arc_spell_icons.png`, baked by
-## `arc_spell_icons_generate_tiles.py` beside it; this file only picks tiles.
-## The cubes are the element cube sheet's silhouette and palettes at 8 px. A
+## Every icon comes from `assets/ui/arc_spell_icons.png`, which the user paints;
+## `ui/SpellIconSheet.gd` says where each one is. A
 ## cube the set's charge has reached is drawn in its element's palette; one it
 ## has not is the grey cube of the same shape, so an empty slot reads on any
 ## backdrop.
@@ -33,21 +32,8 @@
 
 extends "res://battle/arc_prototype/hud/ArcActionMenu.gd"
 
-const ICONS := preload("res://assets/ui/arc_spell_icons.png")
+const Icons = preload("res://ui/SpellIconSheet.gd")
 const ElementCode = preload("res://content/ElementReferences.gd")
-## The sheet's grid (see its generator): tile (col, row) starts at col*ICON_CELL.
-const ICON_CELL := 10
-const TARGET_TILES := {"foe": 0, "foes": 1, "ally": 2, "allies": 3, "self": 4}
-const STATUS_TILES := {"poison": 0, "burn": 1, "petrify": 2, "up": 3, "down": 4}
-const CUBE_TILES := ["wind", "fire", "ice", "water", "wood", "earth", "steel", "darkness", "light",
-	"thunder", "none", "ghost"]
-const ROW_TARGET := 0
-const ROW_HOURGLASS := 1
-const ROW_CHIP := 2
-const ROW_CHIP_DIM := 3
-const ROW_CUBE := 4
-## Hollow cubes: the element cube minus the mask, for spells that need no charge.
-const ROW_HOLLOW := 5
 
 ## Gap between neighbouring tabs, and between the title tab and the first.
 const TAB_GAP := 2
@@ -55,7 +41,10 @@ const TAB_GAP := 2
 const TAB_CUBE_GAP := 5
 const TAB_CUBE_STEP := 9
 
+## The height a cube takes in the layout. The painted one is CUBE_ABOVE taller and
+## reaches that much above its place.
 const CUBE_SIZE := 8
+const CUBE_ABOVE := Icons.CUBE.y - CUBE_SIZE
 ## Where each cube sits in the 16x13 cluster box, by count: one alone, two side
 ## by side, three as a pyramid with the top one drawn last, resting on the pair.
 const CLUSTER_W := 16
@@ -73,6 +62,8 @@ const STAT_W := 28
 const CUBE_GAP := 5
 const RIGHT_INSET := 4
 const CHIP := 9
+## How dark the target ball and the status icon are on a spell that cannot be cast.
+const CHIP_DIM := Color(0.55, 0.55, 0.55)
 
 const SOFT := Color8(176, 184, 186)
 const RESTING := Color8(240, 200, 90)
@@ -355,8 +346,8 @@ func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	# The two bottom lines sit on the frame's floor, whatever the text above.
 	y = rect.end.y - FRAME_BORDER - 2 - 13 - 13
 	var target := str(spell.get("target", ""))
-	if TARGET_TILES.has(target):
-		_tile(Vector2i(x, y + 4), TARGET_TILES[target], ROW_TARGET, 7, soft)
+	if Icons.TARGETS.has(target):
+		_draw_target(Vector2i(x, y + 3), target, Color(Color.WHITE, fade))
 	text(Vector2i(x + 10, y), ledger_reach(spell), soft, shade, HERALD, HERALD_SIZE)
 	y += 13
 	var mx := right
@@ -400,7 +391,7 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	for c in 3:
 		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3), bar, c < after)
 		if c < after and c >= before:
-			_ring(Rect2i(x + c * TAB_CUBE_STEP - 1, at.y + 2, CUBE_SIZE + 2, CUBE_SIZE + 2), Color(RING, color.a))
+			_ring(Rect2i(Vector2i(x + c * TAB_CUBE_STEP, at.y + 3 - CUBE_ABOVE), Icons.CUBE).grow(1), Color(RING, color.a))
 	return x + 3 * TAB_CUBE_STEP
 
 
@@ -432,8 +423,8 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var x := cell.position.x + 1
 	var detail := SOFT if bright else DIM
 	var target := str(spell.get("target", ""))
-	if TARGET_TILES.has(target):
-		_tile(Vector2i(x, top + 5), TARGET_TILES[target], ROW_TARGET, 7, detail)
+	if Icons.TARGETS.has(target):
+		_draw_target(Vector2i(x, top + 4), target, Color.WHITE if bright else CHIP_DIM)
 	text(Vector2i(x + NAME_X, top + 2), str(spell["name"]), INK if bright else DIM, SHADOW, HERALD, HERALD_SIZE)
 	var cubes_x := cell.end.x - RIGHT_INSET - CLUSTER_W
 	var count := pip_count(int(spell.get("level", 0)))
@@ -451,29 +442,26 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var sx := cubes_x - CUBE_GAP - STAT_W
 	var status := str(spell.get("status", ""))
 	if status != "":
-		_draw_chip(Vector2i(sx, top + 3), _status_key(status, bool(spell.get("negative", false))), bright)
+		_draw_chip(Vector2i(sx, top + 3), Icons.status_key(status, bool(spell.get("negative", false))), bright)
 	var left := int(spell.get("cooldown", 0))
 	var rest := int(spell.get("rest", 0))
 	if left > 0 or rest > 0:
 		var color := RESTING if left > 0 else detail
-		_tile(Vector2i(sx + 11, top + 5), 0, ROW_HOURGLASS, 5, color)
+		_draw_icon(Vector2i(sx + 11, top + 5), Icons.HOURGLASS, color)
 		text(Vector2i(sx + 18, top + 2), str(left if left > 0 else rest), color, SHADOW)
 
 
-func _status_key(status: String, negative: bool) -> String:
-	if STATUS_TILES.has(status):
-		return status
-	return "down" if negative else "up"
+func _draw_target(at: Vector2i, target: String, tint: Color) -> void:
+	_draw_icon(at, Icons.TARGETS[target], tint)
 
 
 func _draw_chip(at: Vector2i, key: String, bright: bool) -> void:
-	_tile(at, STATUS_TILES[key], ROW_CHIP if bright else ROW_CHIP_DIM, CHIP)
+	_draw_icon(at, Icons.STATUSES[key], Color.WHITE if bright else CHIP_DIM)
 
 
-## Draws the size-square tile at (col, row) of the icon sheet, tinted.
-func _tile(at: Vector2i, col: int, row: int, size_px: int, tint: Color = Color.WHITE) -> void:
-	draw_texture_rect_region(ICONS, Rect2(at, Vector2(size_px, size_px)),
-		Rect2(col * ICON_CELL, row * ICON_CELL, size_px, size_px), tint)
+## Draws the icon at `region` of the sheet, one to one, tinted.
+func _draw_icon(at: Vector2i, region: Rect2i, tint: Color = Color.WHITE) -> void:
+	draw_texture_rect_region(Icons.TEXTURE, Rect2(at, region.size), region, tint)
 
 
 func _draw_set_tab(i: int, tint: Color) -> void:
@@ -503,15 +491,8 @@ func _draw_cluster(origin: Vector2i, elements: Array, count: int, charge: int) -
 ## A spell that needs no charge (Level I or no Level) shows its element as a
 ## hollow cube: the cube's coloured outline only.
 func _draw_hollow(at: Vector2i, element: String) -> void:
-	var col := CUBE_TILES.find(element.to_lower())
-	if col < 0 or col > CUBE_TILES.find("none"):
-		col = CUBE_TILES.find("none")
-	_tile(at, col, ROW_HOLLOW, CUBE_SIZE)
+	_draw_icon(at - Vector2i(0, CUBE_ABOVE), Icons.cube(element, Icons.HOLLOW))
 
 
 func _draw_cube(at: Vector2i, element: String, lit: bool) -> void:
-	var key := element.to_lower() if lit else "ghost"
-	var col := CUBE_TILES.find(key)
-	if col < 0:
-		col = CUBE_TILES.find("none")
-	_tile(at, col, ROW_CUBE, CUBE_SIZE)
+	_draw_icon(at - Vector2i(0, CUBE_ABOVE), Icons.cube(element if lit else "ghost"))

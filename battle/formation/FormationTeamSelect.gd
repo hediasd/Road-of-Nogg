@@ -657,7 +657,7 @@ func _cube_item(out: Array, window: Rect2i, at: Vector2i, elements: Array, level
 		is_spell: bool = false) -> void:
 	var options := {"fades": true, "card": false}
 	out.append(Painter.cluster_item(window, at, elements, level, options) if is_spell
-		else Painter.cubes_item(window, at, elements, SpellWindow.TAB_CUBE_STEP, SpellWindow.ROW_CUBE, options))
+		else Painter.cubes_item(window, at, elements, SpellWindow.TAB_CUBE_STEP, Painter.Icons.SOLID, options))
 
 
 # --- Drawing ------------------------------------------------------------------

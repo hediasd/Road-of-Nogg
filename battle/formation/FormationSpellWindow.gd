@@ -15,9 +15,6 @@ const StatusTip = preload("res://battle/formation/FormationStatusTip.gd")
 ## The most a row's name may take; a longer one is cut and scrolls, so the
 ## details keep the room they need. Thirteen letters.
 const NAME_ROOM_MAX := 93
-## How dark a status icon is on a spell that cannot be cast.
-const CHIP_DIM := Color(0.55, 0.55, 0.55)
-
 ## How much wider than the base's a row's status icon is.
 const CHIP_EXTRA := Painter.STATUS_ROW - CHIP
 ## How much further from its ball than in the base a row's name starts.
@@ -73,7 +70,7 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 	var top := 99
 	var bottom := 0
 	for at: Vector2i in layout:
-		top = mini(top, at.y - Painter.CUBE_ABOVE)
+		top = mini(top, at.y - CUBE_ABOVE)
 		bottom = maxi(bottom, at.y + CUBE_SIZE)
 	_cube_lift = 1 + top - Fonts.centred(2, bottom - top)
 	_row = spell
@@ -90,21 +87,10 @@ func _draw_chip(at: Vector2i, _key: String, bright: bool) -> void:
 		Painter.STATUS_ROW, str(_row["status"]), bool(_row.get("negative", false)), {"tint": Color.WHITE if bright else CHIP_DIM}), 1.0)
 
 
-## Where the base puts its icon of whom a spell reaches, on 5 px below the row's top,
-## goes the target's ball, centred on the row's text and darkened as the status
-## icon is. The cubes are shown whole.
-func _tile(at: Vector2i, col: int, row: int, size_px: int, tint: Color = Color.WHITE) -> void:
-	if row in [ROW_CUBE, ROW_HOLLOW]:
-		_painter.cube(at - Vector2i(0, Painter.CUBE_ABOVE), col, row, tint)
-		return
-	if row != ROW_TARGET:
-		super(at, col, row, size_px, tint)
-		return
-	# Two pixels in, clear of the selection bar's edge.
-	var place := Vector2i(at.x + 2, at.y - 5 + 2)
-	var item := Painter.ball_item(Rect2i(), place, TARGET_TILES.find_key(col),
-		{"tint": Color.WHITE if tint != DIM else CHIP_DIM})
-	_painter.paint(item, 1.0)
+## The base puts the target's ball 4 px below the row's top; here it is centred on the
+## row's text, and two pixels in, clear of the selection bar's edge.
+func _draw_target(at: Vector2i, target: String, tint: Color) -> void:
+	_painter.paint(Painter.ball_item(Rect2i(), at + Vector2i(2, -4 + 2), target, {"tint": tint}), 1.0)
 
 
 ## As the base, less the area pane.

@@ -62,6 +62,7 @@ func _init() -> void:
 func _run() -> void:
 	_check_told()
 	_check_balls()
+	_check_icons()
 	_check_cubes()
 	_check_tip()
 	_check_marquee()
@@ -130,7 +131,7 @@ static func _shown(items: Array, fact: String) -> Array:
 		func(item: Dictionary) -> Variant:
 			if item.has("cubes"):
 				return (item["cubes"] as Array).map(func(cube: Dictionary) -> String: return cube["element"])
-			return item.get("full", item.get("grid", item.get("status", item.get("tile")))))
+			return item.get("full", item.get("grid", item.get("status", item.get("icon")))))
 
 
 func _check_told() -> void:
@@ -151,24 +152,36 @@ func _check_told() -> void:
 
 ## Each target has its ball, whole and unlike the others, on the sheet as painted.
 func _check_balls() -> void:
-	var sheet: Image = Painter.Sheet.ICONS.get_image()
+	var sheet: Image = Painter.Icons.TEXTURE.get_image()
 	var seen := {}
-	for target: String in Painter.Sheet.TARGET_TILES:
-		_require(Painter.TARGET_BALLS.has(target), "'%s' has no ball" % target)
+	for target: String in Painter.Sheet.TARGET_WORDS:
+		_require(Painter.Icons.TARGETS.has(target), "'%s' has no ball" % target)
 		var item := Painter.ball_item(Rect2i(), Vector2i.ZERO, target)
-		var ball := sheet.get_region(Rect2i(item["tile"] * Painter.BALL, Vector2i.ONE * Painter.BALL))
-		_require(ball.get_used_rect().size.x == Painter.BALL, "the ball of '%s' is not %d wide" % [target, Painter.BALL])
+		var ball := sheet.get_region(item["icon"])
+		_require(ball.get_used_rect().size.x == ball.get_width(), "the ball of '%s' is not %d wide" % [target, ball.get_width()])
 		seen[ball.get_pixel(4, 3).to_html()] = true
 	_require(seen.size() == 3, "the targets have %d colours of ball" % seen.size())
 
 
+## Every status icon and the hourglass fill their places on the sheet, so an icon moved
+## there but not in `SpellIconSheet.gd` is noticed.
+func _check_icons() -> void:
+	var sheet: Image = Painter.Icons.TEXTURE.get_image()
+	var places: Dictionary = Painter.Icons.STATUSES.duplicate()
+	places["hourglass"] = Painter.Icons.HOURGLASS
+	for key: String in places:
+		var place: Rect2i = places[key]
+		_require(sheet.get_region(place).get_used_rect().size == place.size, "'%s' does not fill %s" % [key, place])
+
+
 ## The sheet's cubes are read whole: nothing painted around them is left out.
 func _check_cubes() -> void:
-	var sheet: Image = Painter.Sheet.ICONS.get_image()
-	for row: int in [Painter.Sheet.ROW_CUBE, Painter.Sheet.ROW_HOLLOW]:
-		for col in Painter.Sheet.CUBE_TILES.find("none") + 1:
-			var at := Vector2i(col, row) * Painter.Sheet.ICON_CELL - Vector2i(0, Painter.CUBE_ABOVE)
-			_require(not sheet.get_region(Rect2i(at, Painter.CUBE)).is_invisible(), "no cube at %s" % at)
+	var sheet: Image = Painter.Icons.TEXTURE.get_image()
+	for row: Vector2i in [Painter.Icons.SOLID, Painter.Icons.HOLLOW]:
+		for col in Painter.Icons.ELEMENTS.find("none") + 1:
+			var place := Painter.Icons.cube(Painter.Icons.ELEMENTS[col], row)
+			var at := place.position
+			_require(sheet.get_region(place).get_used_rect().size == Painter.CUBE, "no whole cube at %s" % at)
 			_require(sheet.get_region(Rect2i(at + Vector2i(0, Painter.CUBE.y), Vector2i(Painter.CUBE.x, 1))).is_invisible(),
 				"the cube at %s goes on below" % at)
 
@@ -258,7 +271,8 @@ func _require(condition: bool, message: String) -> void:
 
 func _finish() -> void:
 	if failures.is_empty():
-		print("FORMATION_SPELL_DETAILS_OK: %d spells and views" % _spells)
+		print("%d spells and views" % _spells)
+		print("FORMATION_SPELL_DETAILS_OK")
 	for failure in failures:
 		print("FORMATION_SPELL_DETAILS_FAILURE: ", failure)
 	quit(0 if failures.is_empty() else 1)

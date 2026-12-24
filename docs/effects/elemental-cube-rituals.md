@@ -45,8 +45,8 @@ the supplied artwork's identity at battle scale.
 
 | element | direct | middle | shadow |
 | --- | --- | --- | --- |
-| Wind | `#99E550` | `#6ABE30` | `#37946E` |
-| Fire | `#D95763` | `#AC3232` | `#76428A` |
+| Wind | `#C4FF5C` | `#3FBF24` | `#14586E` |
+| Fire | `#FF8070` | `#CF1A26` | `#43206E` |
 | Ice | `#FFFFFF` | `#CBDBFC` | `#5FCDE4` |
 | Water | `#5FCDE4` | `#639BFF` | `#3F3F74` |
 | Wood | `#D9A066` | `#8F563B` | `#4B692F` |
