@@ -25,8 +25,8 @@ MASK_OFFSET to the right, which centres it and leaves an even outline.
 
 DO NOT RERUN AS IT IS: the user repainted the sheet by hand on 2026-12-24 and
 the PNG is ahead of the rules here. A run would paint over the new chips in row
-2, the sixth one beside them, and the 24x24 autotile set of a spell's area at
-(80, 8), 6x6 per tile, that battle/formation/FormationAreaTiles.gd picks from.
+2, the sixth one beside them, and the 32x32 autotile set of a spell's area at
+(80, 0), 8x8 per tile, that battle/formation/FormationAreaTiles.gd picks from.
 
 White glyphs are drawn tinted by the window (soft, dim or amber), so white x
 tint gives the tint exactly. Deterministic: two runs write identical bytes.

@@ -15,9 +15,9 @@ const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 ## ledger keeps the room it needs. Fourteen letters.
 const NAME_ROOM_MAX := 98
 
-## The area's picture starts this far below the top of the first description
-## line, which puts it on the middle of the first two.
-const MINI_TOP := 2
+## Where the area's picture starts, from the top of the first description line:
+## on the middle of the first two.
+const MINI_TOP := -1
 ## How dark a status icon is on a spell that cannot be cast.
 const CHIP_DIM := Color(0.55, 0.55, 0.55)
 ## Clear space kept between description text and the picture.

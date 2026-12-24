@@ -8,8 +8,8 @@ extends RefCounted
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const SHEET := preload("res://assets/ui/arc_spell_icons.png")
 ## The set's top left in the sheet, and the side of one tile, in pixels.
-const ORIGIN := Vector2i(80, 8)
-const CELL := 6
+const ORIGIN := Vector2i(80, 0)
+const CELL := 8
 const SIZE := Vector2i(Grid.LANES * CELL, Grid.DEPTH * CELL)
 
 const UP := 1

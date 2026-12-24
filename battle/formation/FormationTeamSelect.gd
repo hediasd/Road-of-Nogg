@@ -102,15 +102,20 @@ const SCROLL_HOLD := Fonts.SCROLL_HOLD
 const SCROLL_SPEED := Fonts.SCROLL_SPEED
 
 ## The spell's window.
-const CARD_W := 150
+## Its right edge lands on the Team window's.
+const CARD_W := 165
 const CARD_PAD := 5
 const CARD_HEAD := 14
 const CARD_LINE := 13
 const CARD_DESC_LINE := 12
+## The window always keeps room for its three rows: the area's picture stands
+## beside the last two, CARD_AREA_TOP from the top of the second.
+const CARD_ROWS := 3
+const CARD_AREA_TOP := -1
 const CARD_FADE := 0.12
-## Laid under the window's own see-through body, so the pool does not show
-## through it.
-const CARD_FILL := Color8(16, 19, 21)
+## Everything under the spell's window is left out, so it is as see-through as
+## the others and no darker.
+const HOLE_SHADER := preload("res://battle/formation/window_hole.gdshader")
 
 const FADE := 0.12
 const REFUSE_TIME := 1.1
@@ -177,11 +182,24 @@ var _scroll_t := 0.0
 ## The spell whose window is open, as an index into `_spell_list`, or -1.
 var _card := -1
 var _card_t := CARD_FADE
-## Clipped canvas items for the scrolling texts, reused frame to frame.
-var _clips: Array[RID] = []
-var _clips_used := 0
+## What is being drawn on: this screen, or `_card_layer` for the spell's window.
+var _pen: CanvasItem = self
+var _card_layer := Node2D.new()
+var _hole := ShaderMaterial.new()
+## Clipped canvas items for the scrolling texts of each of the two, reused
+## frame to frame.
+var _clips := {}
+var _clips_used := {}
 
 static var _outline_box: StyleBoxTexture
+static var _window_box: StyleBoxTexture
+
+
+func _init() -> void:
+	_hole.shader = HOLE_SHADER
+	material = _hole
+	_card_layer.draw.connect(_draw_card)
+	add_child(_card_layer)
 
 
 ## Shows the screen. `monsters` holds one `FormationPool.info` per slot, `limit`
@@ -401,12 +419,14 @@ func _process(delta: float) -> void:
 	_fade_t = minf(FADE, _fade_t + delta)
 	_refuse_t = minf(REFUSE_TIME, _refuse_t + delta)
 	queue_redraw()
+	_card_layer.queue_redraw()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		for clip in _clips:
-			RenderingServer.free_rid(clip)
+		for pen in _clips:
+			for clip: RID in _clips[pen]:
+				RenderingServer.free_rid(clip)
 		_clips.clear()
 
 
@@ -556,7 +576,7 @@ func _card_rows(spell: Dictionary) -> Array[String]:
 
 func _card_height(spell: Dictionary) -> int:
 	var lines := maxi(1, _card_description(spell).size())
-	return FRAME_BORDER * 2 + 3 + CARD_HEAD + _card_rows(spell).size() * CARD_LINE + 6 \
+	return FRAME_BORDER * 2 + 3 + CARD_HEAD + CARD_ROWS * CARD_LINE + 6 \
 		+ lines * CARD_DESC_LINE + 4
 
 
@@ -691,8 +711,8 @@ func _pool_items(out: Array) -> void:
 
 
 ## The spell's window: its name; its cubes and Level, cooldown and status; who
-## it reaches; its power; a rule; its description. The shape's tiles sit at the
-## right of the rows under the name.
+## it reaches; its power; a rule; its description. The picture of its area
+## stands at the right of the reach and power rows.
 func _card_items(out: Array, spell: Dictionary) -> void:
 	var window := card_rect()
 	var card := {"card": true}
@@ -705,7 +725,7 @@ func _card_items(out: Array, spell: Dictionary) -> void:
 	var tiles: Array = spell.get("tiles", [])
 	var row_right := right
 	if not tiles.is_empty():
-		var grid := Rect2i(Vector2i(right - AreaTiles.SIZE.x, y + 3), AreaTiles.SIZE)
+		var grid := Rect2i(Vector2i(right - AreaTiles.SIZE.x, y + CARD_LINE + CARD_AREA_TOP), AreaTiles.SIZE)
 		out.append({"window": window, "grid": tiles, "rect": grid, "fades": true, "card": true})
 		row_right = grid.position.x - 4
 	for row in _card_rows(spell):
@@ -747,7 +767,7 @@ func _card_items(out: Array, spell: Dictionary) -> void:
 				_text_item(out, window, Vector2i(x, y), _power_words(spell), SOFT, name_font, name_font_size,
 					{"card": true, "room": row_right - x})
 		y += CARD_LINE
-	y += 6
+	y = window.position.y + FRAME_BORDER + 3 + CARD_HEAD + CARD_ROWS * CARD_LINE + 6
 	var lines := _card_description(spell)
 	if lines.is_empty():
 		_text_item(out, window, Vector2i(x, y), WORD_TBC, DIM, name_font, name_font_size, card)
@@ -843,16 +863,45 @@ func _wrap(value: String, width: int) -> Array[String]:
 # --- Drawing ------------------------------------------------------------------
 
 
-func _draw() -> void:
-	for clip in _clips:
+## Both windows' drawing goes through `_pen`.
+func fill(rect: Rect2i, color: Color) -> void:
+	_pen.draw_rect(Rect2(rect), color)
+
+
+func frame(rect: Rect2i, tint: Color = Color.WHITE) -> void:
+	if _window_box == null:
+		_window_box = _frame_style(true)
+	_window_box.modulate_color = tint
+	_pen.draw_style_box(_window_box, Rect2(rect))
+
+
+static func _frame_style(body: bool) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = FRAME_TEXTURE
+	box.set_texture_margin_all(FRAME_SLICE)
+	box.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	box.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	box.draw_center = body
+	return box
+
+
+func _take_pen(pen: CanvasItem) -> void:
+	_pen = pen
+	for clip: RID in _clips.get(pen, []):
 		RenderingServer.canvas_item_clear(clip)
-	_clips_used = 0
+	_clips_used[pen] = 0
+
+
+func _draw() -> void:
+	_take_pen(self)
+	# The frame's outermost two pixels are round corners: what is there stays.
+	var under := card_rect().grow(-2) if _card != -1 else Rect2i()
+	_hole.set_shader_parameter("hole", Vector4(under.position.x, under.position.y, under.size.x, under.size.y))
 	if _monsters.is_empty():
 		return
 	for window: Rect2i in [stats_rect(), spells_rect(), plate_rect(), pool_rect()]:
 		frame(window)
 	var fade := _fade_t / FADE
-	var card_fade := clampf(_card_t / CARD_FADE, 0.0, 1.0)
 	_draw_portrait(fade)
 	var plate := plate_rect()
 	fill(Rect2i(plate.position.x + FRAME_BORDER + TEXT_PAD, plate.position.y + 41,
@@ -868,21 +917,25 @@ func _draw() -> void:
 		_outline(mark["rect"], mark["tint"])
 	if _on_start:
 		_highlight(start_rect())
-	var all := items()
-	for item: Dictionary in all:
+	for item: Dictionary in items():
 		if not bool(item["card"]):
 			_draw_item(item, fade if bool(item["fades"]) else 1.0)
-	if _card == -1:
-		return
-	var card := card_rect()
-	fill(card.grow(-2), CARD_FILL)
-	frame(card)
-	var x := card.position.x + FRAME_BORDER + CARD_PAD
-	var rule_y := card.position.y + FRAME_BORDER + 3 + CARD_HEAD + _card_rows(card_spell()).size() * CARD_LINE + 2
-	fill(Rect2i(x, rule_y, card.size.x - (FRAME_BORDER + CARD_PAD) * 2, 1), Color(RULE, card_fade))
-	for item: Dictionary in all:
-		if bool(item["card"]):
-			_draw_item(item, card_fade)
+
+
+## The spell's window, on its own layer above the screen's hole.
+func _draw_card() -> void:
+	_take_pen(_card_layer)
+	if _card != -1 and not _monsters.is_empty():
+		var card_fade := clampf(_card_t / CARD_FADE, 0.0, 1.0)
+		var card := card_rect()
+		frame(card)
+		var x := card.position.x + FRAME_BORDER + CARD_PAD
+		var rule_y := card.position.y + FRAME_BORDER + 3 + CARD_HEAD + CARD_ROWS * CARD_LINE + 2
+		fill(Rect2i(x, rule_y, card.size.x - (FRAME_BORDER + CARD_PAD) * 2, 1), Color(RULE, card_fade))
+		for item: Dictionary in items():
+			if bool(item["card"]):
+				_draw_item(item, card_fade)
+	_pen = self
 
 
 func _draw_item(item: Dictionary, alpha: float) -> void:
@@ -900,30 +953,32 @@ func _draw_item(item: Dictionary, alpha: float) -> void:
 	elif item.has("tile"):
 		var px := int(item["px"])
 		var tile: Vector2i = item["tile"]
-		draw_texture_rect_region(SpellWindow.ICONS, Rect2((item["rect"] as Rect2i).position, Vector2(px, px)),
+		_pen.draw_texture_rect_region(SpellWindow.ICONS, Rect2((item["rect"] as Rect2i).position, Vector2(px, px)),
 			Rect2(Vector2(tile * SpellWindow.ICON_CELL), Vector2(px, px)), Color(item["tint"], alpha))
 	elif item.has("grid"):
-		AreaTiles.draw(self, (item["rect"] as Rect2i).position, item["grid"], alpha)
+		AreaTiles.draw(_pen, (item["rect"] as Rect2i).position, item["grid"], alpha)
 
 
 ## Text whose line top is `pos`, on the screen's baseline, with a one-pixel
 ## shadow down and to the right.
 func _write(pos: Vector2i, value: String, color: Color, shadow: Color, font: Font, font_size: int) -> void:
 	var base := Vector2(pos.x, pos.y + BASELINE)
-	draw_string(font, base + Vector2.ONE, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow)
-	draw_string(font, base, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	_pen.draw_string(font, base + Vector2.ONE, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow)
+	_pen.draw_string(font, base, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
 ## `_write` on a canvas item of its own, clipped to `room`'s columns, so the
 ## letters of a scrolling text are cut where the room ends.
 func _write_clipped(room: Rect2i, pos: Vector2i, value: String, color: Color, shadow: Color, font: Font,
 		font_size: int) -> void:
-	if _clips_used == _clips.size():
+	var clips: Array = _clips.get_or_add(_pen, [])
+	if _clips_used[_pen] == clips.size():
 		var created := RenderingServer.canvas_item_create()
-		RenderingServer.canvas_item_set_parent(created, get_canvas_item())
-		_clips.append(created)
-	var clip := _clips[_clips_used]
-	_clips_used += 1
+		RenderingServer.canvas_item_set_parent(created, _pen.get_canvas_item())
+		RenderingServer.canvas_item_set_use_parent_material(created, true)
+		clips.append(created)
+	var clip: RID = clips[_clips_used[_pen]]
+	_clips_used[_pen] += 1
 	# Every draw anew: clearing a canvas item also turns its clipping off.
 	RenderingServer.canvas_item_set_clip(clip, true)
 	# Rows above and below are left open for tall glyphs and the shadow.
@@ -950,12 +1005,7 @@ func _draw_cell(slot: int) -> void:
 ## The window frame's border alone, tinted, over whatever is inside it.
 func _outline(rect: Rect2i, tint: Color) -> void:
 	if _outline_box == null:
-		_outline_box = StyleBoxTexture.new()
-		_outline_box.texture = FRAME_TEXTURE
-		_outline_box.set_texture_margin_all(FRAME_SLICE)
-		_outline_box.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		_outline_box.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-		_outline_box.draw_center = false
+		_outline_box = _frame_style(false)
 	_outline_box.modulate_color = tint
 	draw_style_box(_outline_box, Rect2(rect))
 
@@ -990,7 +1040,7 @@ func _cube_tile(at: Vector2i, element: String, row: int, alpha: float) -> void:
 	if col == -1:
 		col = SpellWindow.CUBE_TILES.find("none")
 	var tile := Vector2.ONE * SpellWindow.CUBE_SIZE
-	draw_texture_rect_region(SpellWindow.ICONS, Rect2(at, tile),
+	_pen.draw_texture_rect_region(SpellWindow.ICONS, Rect2(at, tile),
 		Rect2(Vector2(col, row) * SpellWindow.ICON_CELL, tile), Color(Color.WHITE, alpha))
 
 
