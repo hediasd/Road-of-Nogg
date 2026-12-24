@@ -56,7 +56,7 @@ func _run() -> void:
 		_row("Holy Cross", "foes", "Cross", [Vector2i(1, 2), Vector2i(0, 2), Vector2i(2, 2),
 			Vector2i(1, 1), Vector2i(1, 3)]),
 		_row("Bramble Crown", "foes", "3 x 3", _square()),
-		_row("Thornlash", "foe", "", []),
+		_row("Thornlash", "foe", "", [Vector2i(1, 2)]),
 	]
 	var names := ["lane", "cross", "square3", "single"]
 	for i in rows.size():

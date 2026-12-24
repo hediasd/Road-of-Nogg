@@ -37,7 +37,7 @@ signal confirmed(slots: Array)
 const Menu = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const SpellWindow = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
-const FormationSpells = preload("res://battle/formation/FormationSpellWindow.gd")
+const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 
 const INK := Menu.INK
 const DIM := Menu.DIM
@@ -705,8 +705,7 @@ func _card_items(out: Array, spell: Dictionary) -> void:
 	var tiles: Array = spell.get("tiles", [])
 	var row_right := right
 	if not tiles.is_empty():
-		var grid_size := _grid_size()
-		var grid := Rect2i(right - grid_size.x, y + 3, grid_size.x, grid_size.y)
+		var grid := Rect2i(Vector2i(right - AreaTiles.SIZE.x, y + 3), AreaTiles.SIZE)
 		out.append({"window": window, "grid": tiles, "rect": grid, "fades": true, "card": true})
 		row_right = grid.position.x - 4
 	for row in _card_rows(spell):
@@ -767,12 +766,6 @@ static func _power_words(spell: Dictionary) -> String:
 	if int(spell.get("power_lines", 1)) > 1:
 		amount += " x%d" % int(spell["power_lines"])
 	return "%s %s" % [word, amount]
-
-
-static func _grid_size() -> Vector2i:
-	return Vector2i(
-		FormationSpells.GRID_DEPTHS * FormationSpells.MINI_CELL + (FormationSpells.GRID_DEPTHS - 1) * FormationSpells.MINI_GAP,
-		FormationSpells.GRID_LANES * FormationSpells.MINI_CELL + (FormationSpells.GRID_LANES - 1) * FormationSpells.MINI_GAP)
 
 
 ## A text item. `options` may hold `room` (the width it may take: a longer text
@@ -910,15 +903,7 @@ func _draw_item(item: Dictionary, alpha: float) -> void:
 		draw_texture_rect_region(SpellWindow.ICONS, Rect2((item["rect"] as Rect2i).position, Vector2(px, px)),
 			Rect2(Vector2(tile * SpellWindow.ICON_CELL), Vector2(px, px)), Color(item["tint"], alpha))
 	elif item.has("grid"):
-		var grid: Rect2i = item["rect"]
-		var tiles: Array = item["grid"]
-		for depth in FormationSpells.GRID_DEPTHS:
-			for lane in FormationSpells.GRID_LANES:
-				var lit := tiles.has(Vector2i(depth, lane))
-				fill(Rect2i(grid.position.x + depth * (FormationSpells.MINI_CELL + FormationSpells.MINI_GAP),
-					grid.position.y + lane * (FormationSpells.MINI_CELL + FormationSpells.MINI_GAP),
-					FormationSpells.MINI_CELL, FormationSpells.MINI_CELL),
-					Color(SpellWindow.WEAK if lit else FormationSpells.MINI_OFF, alpha))
+		AreaTiles.draw(self, (item["rect"] as Rect2i).position, item["grid"], alpha)
 
 
 ## Text whose line top is `pos`, on the screen's baseline, with a one-pixel

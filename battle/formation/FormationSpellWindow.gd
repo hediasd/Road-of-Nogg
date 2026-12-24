@@ -1,29 +1,25 @@
 ## The formation battle's spell window: the arc prototype's window, with names
 ## and descriptions in the formation battle's name font, every element cube
-## centred on the text beside it, and one addition in the ledger. A spell that carries `"tiles"` (an Array of
-## Vector2i, depth then lane, on the target's side) gets a small map of the
-## 3 x 5 grid in the ledger's lower right, the tiles it hits lit. A spell may
+## centred on the text beside it, and one addition in the ledger. A spell that
+## carries `"tiles"` (an Array of Vector2i, depth then lane) gets the picture of
+## its area under its Level, drawn by `FormationAreaTiles.gd`. A spell may
 ## also carry `"reach"`, a short phrase that replaces the target word in the
 ## reach line ("Lane", "Cross", "3 x 3"). Everything else is the base window's.
 
 extends "res://battle/arc_prototype/hud/ArcSpellWindow.gd"
 
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
+const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 
 ## The most a row's name may take; a longer one is cut and scrolls, so the
 ## ledger keeps the room it needs. Fourteen letters.
 const NAME_ROOM_MAX := 98
 
-const GRID_DEPTHS := 3
-const GRID_LANES := 5
-## One cell is MINI_CELL art px square, MINI_GAP apart.
-const MINI_CELL := 3
-const MINI_GAP := 1
-## Space from the grid's bottom edge to the ledger's inner bottom.
-const MINI_FLOOR := 15
-## Clear space kept between description text and the grid.
+## The area's picture starts this far below the top of the first description
+## line, which puts it on the middle of the first two.
+const MINI_TOP := 2
+## Clear space kept between description text and the picture.
 const MINI_CLEAR := 4
-const MINI_OFF := Color8(60, 66, 68)
 
 ## How far the base's cubes are being raised to sit centred on their text.
 var _cube_lift := 0
@@ -112,14 +108,11 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	return x
 
 
-## The mini grid's rectangle, in art pixels.
+## The rectangle of the area's picture, in art pixels.
 func mini_grid_rect() -> Rect2i:
 	var rect := ledger_rect()
-	var w := GRID_DEPTHS * MINI_CELL + (GRID_DEPTHS - 1) * MINI_GAP
-	var h := GRID_LANES * MINI_CELL + (GRID_LANES - 1) * MINI_GAP
-	var right := rect.end.x - FRAME_BORDER - LEDGER_PAD
-	var bottom := rect.end.y - FRAME_BORDER - MINI_FLOOR
-	return Rect2i(right - w, bottom - h, w, h)
+	return Rect2i(Vector2i(rect.end.x - FRAME_BORDER - LEDGER_PAD - AreaTiles.SIZE.x,
+		rect.position.y + FRAME_BORDER + 3 + LEDGER_HEAD + MINI_TOP), AreaTiles.SIZE)
 
 
 func ledger_reach(spell: Dictionary) -> String:
@@ -134,7 +127,7 @@ func ledger_reach(spell: Dictionary) -> String:
 
 ## The description wrapped to the ledger. What the first lines leave over stays
 ## whole on the last one, which is cut and scrolled like any text too long for
-## its room; "rooms" holds each line's, less beside the grid.
+## its room; "rooms" holds each line's, less beside the area's picture.
 func ledger_text(spell: Dictionary) -> Dictionary:
 	var ledger := ledger_rect()
 	var x := ledger.position.x + FRAME_BORDER + LEDGER_PAD
@@ -144,7 +137,7 @@ func ledger_text(spell: Dictionary) -> Dictionary:
 	var rooms: Array[int] = []
 	for i in LEDGER_DESC_LINES:
 		var right := ledger.end.x - FRAME_BORDER - LEDGER_PAD
-		if has_grid and y + LEDGER_LINE * (i + 1) > grid.position.y:
+		if has_grid and y + LEDGER_LINE * i < grid.end.y:
 			right = grid.position.x - MINI_CLEAR
 		rooms.append(right - x)
 	var lines: Array[String] = []
@@ -168,13 +161,9 @@ func title_room(spell: Dictionary) -> int:
 	return room - (name_width(LEVEL_WORDS[clampi(level, 0, 4)]) + LEDGER_LEVEL_GAP if level > 0 else 0)
 
 
-## The room of the reach line, left of the grid when there is one.
-func reach_room(spell: Dictionary) -> int:
-	var ledger := ledger_rect()
-	var right := ledger.end.x - FRAME_BORDER - LEDGER_PAD
-	if not (spell.get("tiles", []) as Array).is_empty():
-		right = mini_grid_rect().position.x - MINI_CLEAR
-	return right - (ledger.position.x + FRAME_BORDER + LEDGER_PAD + 10)
+## The room of the reach line, right of its glyph.
+func reach_room() -> int:
+	return ledger_rect().size.x - (FRAME_BORDER + LEDGER_PAD) * 2 - 10
 
 
 ## The room every row's name gets.
@@ -258,7 +247,7 @@ func _write_in(room: int, base: Vector2i, value: String, color: Color, shadow: C
 func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	# The base draws the title's cube 3 px below the top of its line.
 	_cube_lift = 3 - Fonts.centred(0, CUBE_SIZE)
-	_rooms = {str(spell["name"]): title_room(spell), ledger_reach(spell): reach_room(spell)}
+	_rooms = {str(spell["name"]): title_room(spell), ledger_reach(spell): reach_room()}
 	var desc := ledger_text(spell)
 	for i in (desc["lines"] as Array).size():
 		_rooms[desc["lines"][i]] = desc["rooms"][i]
@@ -266,13 +255,5 @@ func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	_rooms = {}
 	_cube_lift = 0
 	var tiles: Array = spell.get("tiles", [])
-	if tiles.is_empty():
-		return
-	var fade := clampf(_ledger_t / LEDGER_FADE, 0.0, 1.0)
-	var grid := mini_grid_rect()
-	for depth in GRID_DEPTHS:
-		for lane in GRID_LANES:
-			var lit := tiles.has(Vector2i(depth, lane))
-			var color := WEAK if lit else MINI_OFF
-			fill(Rect2i(grid.position.x + depth * (MINI_CELL + MINI_GAP),
-				grid.position.y + lane * (MINI_CELL + MINI_GAP), MINI_CELL, MINI_CELL), Color(color, fade))
+	if not tiles.is_empty():
+		AreaTiles.draw(self, mini_grid_rect().position, tiles, clampf(_ledger_t / LEDGER_FADE, 0.0, 1.0))

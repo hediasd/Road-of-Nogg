@@ -590,15 +590,16 @@ func _check_view() -> void:
 	for row: Dictionary in rows:
 		_require(row.has_all(keys) and row.size() == keys.size(), "the row of %s has %s" % [row["name"], row.keys()])
 	var want := {
-		"Bramble Crown": ["3 x 3", 9], "Roses at Summers End": ["Whole side", 15], "Thornlash": ["Rear foe", 0],
-		"Punch": ["Front foe", 0], "Flourish": ["", 0], "Stroll": ["", 0], "Gather": ["3 x 3", 4],
-		"Chill": ["Lane", 3], MONSTER_SPELL: ["Summon", 0],
+		"Bramble Crown": ["3 x 3", 9], "Roses at Summers End": ["Whole side", 15], "Thornlash": ["Rear foe", 1],
+		"Punch": ["Front foe", 1], "Flourish": ["", 1], "Stroll": ["", 1], "Gather": ["3 x 3", 9],
+		"Chill": ["Lane", 3], MONSTER_SPELL: ["Summon", 1],
 	}
 	for spell_name: String in want:
 		var row := rules.spell_info(0, spell_name)
 		_require(row["reach"] == want[spell_name][0] and row["tiles"].size() == want[spell_name][1],
 			"%s shows '%s' and %s" % [spell_name, row["reach"], row["tiles"]])
-	_require(rules.spell_info(0, "Chill")["tiles"] == Grid.tiles("lane", Vector2i(0, 4)), "Chill shows another lane")
+		_require(row["tiles"].has(Vector2i(1, 2)), "%s is not shown aimed at the middle" % spell_name)
+	_require(rules.spell_info(0, "Chill")["tiles"] == Grid.tiles("lane", Vector2i(1, 2)), "Chill shows another lane")
 	_require(rules.spell_info(1, "Press")["power_lines"] == 3, "the Cat's strikes are not shown")
 	_require(rules.spell_info(0, "Thornlash")["matchups"].size() == 1, "Thornlash shows no matchup")
 	_require(rules.spell_info(0, "Nothing").is_empty(), "an unknown action has a row")

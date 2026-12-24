@@ -177,7 +177,7 @@ const SHAPE_WORDS := {"lane": "Lane", "row": "Row", "cross": "Cross", "square2":
 const REACH_MELEE := "Front foe"
 const REACH_RANGED := "Rear foe"
 const REACH_SUMMON := "Summon"
-## Where the window's small map shows a shape that is yet to be aimed.
+## The windows picture every action as aimed here, the middle of a side.
 const SAMPLE_AIM := Vector2i(1, 2)
 
 ## Every unit that has been in the battle, by id. Read only.
@@ -1116,7 +1116,7 @@ func _basic_entry(id: int, basic: Dictionary) -> Dictionary:
 		"cooldown": int(_basic_cooldowns[id].get(action, 0)),
 		"castable": can_use(id, action),
 		"target": TARGET_FOE,
-		"tiles": [] as Array[Vector2i],
+		"tiles": [SAMPLE_AIM] as Array[Vector2i],
 		"reach": REACH_MELEE,
 		"status": "",
 		"negative": false,
@@ -1135,18 +1135,17 @@ func _basic_entry(id: int, basic: Dictionary) -> Dictionary:
 
 
 ## The arc window's row, plus the two keys `FormationSpellWindow` adds:
-## - `tiles`: the shape's tiles on the side it lands on, empty for a spell
-##   without a shape. One placed by the caster shows the tiles it would hit now;
-##   an aimed one shows the shape around SAMPLE_AIM.
+## - `tiles`: the tiles it would hit aimed at SAMPLE_AIM, whoever casts it and
+##   from wherever; that tile alone for a spell without a shape.
 ## - `reach`: the words for it, "" where the window's own word fits.
 func _spell_entry(id: int, spell) -> Dictionary:
 	var plan := _plan(spell.name)
 	var summons: bool = plan["kind"] == TARGET_SUMMON
-	var tiles: Array[Vector2i] = []
+	var tiles: Array[Vector2i] = [SAMPLE_AIM]
 	var reach := ""
 	if plan["shape"] != "":
 		reach = SHAPE_WORDS[plan["shape"]]
-		tiles = affected(id, spell.name, SAMPLE_AIM)["tiles"]
+		tiles = Grid.tiles(plan["shape"], SAMPLE_AIM)
 	elif summons:
 		reach = REACH_SUMMON
 	elif plan["kind"] == TARGET_FOE:

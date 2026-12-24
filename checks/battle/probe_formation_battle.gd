@@ -480,10 +480,12 @@ func _check_ledger(spell: Dictionary, found: Dictionary) -> void:
 	var window = _scene._spell_window
 	var desc: Dictionary = window.ledger_text(spell)
 	for pair: Array in [[spell["name"], window.name_room()], [spell["name"], window.title_room(spell)],
-			[window.ledger_reach(spell), window.reach_room(spell)]]:
+			[window.ledger_reach(spell), window.reach_room()]]:
 		_require(int(pair[1]) >= 56, "%s: '%s' has only %d px" % [spell["name"], pair[0], pair[1]])
 		if window.name_width(str(pair[0])) > int(pair[1]):
 			found["%s (%s)" % [spell["name"], pair[0]]] = true
+	_require(window.ledger_rect().encloses(window.mini_grid_rect()) and not (spell["tiles"] as Array).is_empty(),
+		"%s: no picture of its area" % spell["name"])
 	if desc["cut"]:
 		found["%s (description)" % spell["name"]] = true
 	_require(" ".join(desc["lines"]) == " ".join(str(spell["desc"]).split(" ", false)),
