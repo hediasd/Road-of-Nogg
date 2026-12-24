@@ -41,9 +41,9 @@ const FLOOR_GAP := 2
 const DESC_LINES := 3
 ## From the pane's edge to a text inside it.
 const INSET := BORDER + PAD
-## The name stands right of its cube, the power right of its target icon.
+## The name stands right of its cube, the power right of its target ball.
 const NAME_X := 11
-const POWER_X := 10
+const POWER_X := 11
 const LEVEL_GAP := 4
 
 ## The area pane at the right: its padding, and the picture's distance to its words.
@@ -174,18 +174,17 @@ static func _say(out: Array, fact: String, pane: Rect2i, at: Vector2i, value: St
 		{"room": room, "fact": fact}))
 
 
-## The small icon of whom the spell reaches: foes, allies, itself. False for none.
+## The ball of whom the spell reaches: foes, allies, itself. False for none.
 static func _target(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -> bool:
 	var target := str(spell.get("target", ""))
-	if not Sheet.TARGET_TILES.has(target):
+	if not Painter.TARGET_BALLS.has(target):
 		return false
-	out.append(Painter.tile_item(pane, at + Vector2i(0, 4), Vector2i(Sheet.TARGET_TILES[target], Sheet.ROW_TARGET), 7,
-		SOFT, {"fact": "target"}))
+	out.append(Painter.ball_item(pane, at, target, {"fact": "target"}))
 	return true
 
 
 ## What the battle tells in the list's row: the cubes it costs, the turns it rests
-## after a cast and the status it leaves; the target icon too when the spell has no
+## after a cast and the status it leaves; the target ball too when the spell has no
 ## power for it to stand beside.
 static func _select_line(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary, seconds: float,
 		with_target: bool) -> void:

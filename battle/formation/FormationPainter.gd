@@ -8,7 +8,8 @@
 ##   `FormationMarquee.fit`), `color`, `font`, `size` and `line_top`;
 ## - `cubes`: element cubes, `{"element", "at"}` each, from the sheet's `row`;
 ##   `ringed` holds the numbers of those with a white ring;
-## - `tile`: an icon of the spell sheet, (column, row), `px` wide, tinted `tint`;
+## - `tile`: an icon of the spell sheet, (column, row) counted in cells of `cell`
+##   pixels, `px` wide, tinted `tint`;
 ## - `grid`: the squares of a spell's area, with the `light` crossing it (see
 ##   `FormationAreaTiles.light_at`);
 ## - `arrow`: a small triangle, true for up, tinted `tint`;
@@ -24,6 +25,11 @@ const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
 
 const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789()'.,+-/"
+## Whom a spell reaches, one ball each on the sheet's top row, 8 pixels apart: red for
+## foes, green for allies, yellow for the caster alone.
+const TARGET_BALLS := {"foe": 0, "foes": 0, "ally": 1, "allies": 1, "self": 2}
+const BALL := 8
+
 const ARROW := ["00100", "01110", "11111"]
 
 static var _inks := {}
@@ -97,8 +103,17 @@ static func _placed_cubes(window: Rect2i, at: Vector2i, elements: Array, places:
 
 static func tile_item(window: Rect2i, at: Vector2i, tile: Vector2i, px: int, tint: Color,
 		options: Dictionary = {}) -> Dictionary:
-	var item := {"window": window, "tile": tile, "px": px, "tint": tint, "rect": Rect2i(at, Vector2i(px, px))}
-	item.merge(options)
+	var item := {"window": window, "tile": tile, "cell": Sheet.ICON_CELL, "px": px, "tint": tint,
+		"rect": Rect2i(at, Vector2i(px, px))}
+	item.merge(options, true)
+	return item
+
+
+## The ball of a target in TARGET_BALLS, centred on the text line whose top is `at`.
+static func ball_item(window: Rect2i, at: Vector2i, target: String, options: Dictionary = {}) -> Dictionary:
+	var item := tile_item(window, Vector2i(at.x, Fonts.centred(at.y, BALL)), Vector2i(TARGET_BALLS[target], 0), BALL,
+		Color.WHITE, {"cell": BALL})
+	item.merge(options, true)
 	return item
 
 
@@ -187,7 +202,8 @@ func paint(item: Dictionary, alpha: float) -> void:
 			if k in item.get("ringed", []):
 				_ring(Rect2i(cubes[k]["at"], Vector2i.ONE * Sheet.CUBE_SIZE).grow(1), Color(Sheet.RING, alpha))
 	elif item.has("tile"):
-		_icon(at, item["tile"], int(item["px"]), Color(item["tint"], alpha))
+		var tint: Color = item["tint"]
+		_icon(at, item["tile"], int(item["px"]), Color(tint, tint.a * alpha), int(item["cell"]))
 	elif item.has("grid"):
 		_area.draw(at, item["grid"], int(item["light"]), alpha)
 	elif item.has("arrow"):
@@ -197,9 +213,9 @@ func paint(item: Dictionary, alpha: float) -> void:
 			_canvas.draw_rect(Rect2(at.x + k, at.y + k, 1, 7 - 2 * k), Color(item["tint"], alpha))
 
 
-func _icon(at: Vector2i, tile: Vector2i, px: int, tint: Color) -> void:
+func _icon(at: Vector2i, tile: Vector2i, px: int, tint: Color, cell: int = Sheet.ICON_CELL) -> void:
 	_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, Vector2(px, px)),
-		Rect2(Vector2(tile * Sheet.ICON_CELL), Vector2(px, px)), tint)
+		Rect2(Vector2(tile * cell), Vector2(px, px)), tint)
 
 
 func _ring(rect: Rect2i, color: Color) -> void:

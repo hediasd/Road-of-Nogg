@@ -24,6 +24,7 @@ const Battle = preload("res://battle/formation/FormationBattle.gd")
 const Pool = preload("res://battle/formation/FormationPool.gd")
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Details = preload("res://battle/formation/FormationSpellDetails.gd")
+const Painter = preload("res://battle/formation/FormationPainter.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Select = preload("res://battle/formation/FormationTeamSelect.gd")
@@ -57,6 +58,7 @@ func _init() -> void:
 
 func _run() -> void:
 	_check_told()
+	_check_balls()
 	_check_marquee()
 	_check_scripts()
 	var pool := Pool.new()
@@ -140,6 +142,19 @@ func _check_told() -> void:
 			var told := str(Details.items(spell, panes, place[1], 0.0)) != str(Details.items(other, panes, place[1], 0.0))
 			_require(told == str(TOLD[key][1]).contains(place[0]), "'%s' is %s in view %s" % [
 				key, "told" if told else "not told", place[0]])
+
+
+## Each target has its ball, whole and unlike the others, on the sheet as painted.
+func _check_balls() -> void:
+	var sheet: Image = Painter.Sheet.ICONS.get_image()
+	var seen := {}
+	for target: String in Painter.Sheet.TARGET_TILES:
+		_require(Painter.TARGET_BALLS.has(target), "'%s' has no ball" % target)
+		var item := Painter.ball_item(Rect2i(), Vector2i.ZERO, target)
+		var ball := sheet.get_region(Rect2i(item["tile"] * Painter.BALL, Vector2i.ONE * Painter.BALL))
+		_require(ball.get_used_rect().size.x == Painter.BALL, "the ball of '%s' is not %d wide" % [target, Painter.BALL])
+		seen[ball.get_pixel(4, 3).to_html()] = true
+	_require(seen.size() == 3, "the targets have %d colours of ball" % seen.size())
 
 
 ## Inside its pane, clear of the others, and the cubes on the middle of the texts

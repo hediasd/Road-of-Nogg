@@ -70,6 +70,20 @@ func _draw_chip(at: Vector2i, key: String, bright: bool) -> void:
 	_tile(at, STATUS_TILES[key], ROW_CHIP, CHIP, Color.WHITE if bright else CHIP_DIM)
 
 
+## Where the base puts its icon of whom a spell reaches, on 5 px below the row's top,
+## goes the target's ball, centred on the row's text and darkened as the status
+## icon is.
+func _tile(at: Vector2i, col: int, row: int, size_px: int, tint: Color = Color.WHITE) -> void:
+	if row != ROW_TARGET:
+		super(at, col, row, size_px, tint)
+		return
+	# Two pixels in, clear of the selection bar's edge.
+	var place := Vector2i(at.x + 2, at.y - 5 + 2)
+	var item := Painter.ball_item(Rect2i(), place, TARGET_TILES.find_key(col),
+		{"tint": Color.WHITE if tint != DIM else CHIP_DIM})
+	_painter.paint(item, 1.0)
+
+
 ## As the base, less the area pane.
 func _ledger_width(list_w: int) -> int:
 	var room := int(size.x) - SCREEN_MARGIN * 2 - list_w - Details.AREA_WIDTH + FRAME_BORDER * 2
