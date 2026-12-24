@@ -17,10 +17,14 @@ const RIGHT := 2
 const DOWN := 4
 const LEFT := 8
 const EMPTY := Vector2i(2, 0)
-## The set's tile for each combination of joined sides. It has none for a
-## square on its own: `draw` puts that one together from two of these.
+## The big diamond: the tile the spell is aimed at, and no other.
+const AIMED := Vector2i(3, 0)
+## Where every action is pictured as aimed, the middle of the grid.
+const CENTRE := Vector2i(Grid.DEPTH / 2, Grid.LANES / 2)
+## The set's tile for each combination of joined sides, but for a square joined
+## on all four: `parts` puts that one together from the halves of two of these.
 const JOINED := {
-	UP | RIGHT | DOWN: Vector2i(0, 0), RIGHT | DOWN | LEFT: Vector2i(1, 0), UP | RIGHT | DOWN | LEFT: Vector2i(3, 0),
+	UP | RIGHT | DOWN: Vector2i(0, 0), RIGHT | DOWN | LEFT: Vector2i(1, 0),
 	UP | RIGHT | LEFT: Vector2i(0, 1), UP | DOWN | LEFT: Vector2i(1, 1), RIGHT | LEFT: Vector2i(2, 1),
 	UP | DOWN: Vector2i(3, 1),
 	UP: Vector2i(0, 2), DOWN: Vector2i(1, 2), RIGHT | DOWN: Vector2i(2, 2), DOWN | LEFT: Vector2i(3, 2),
@@ -35,23 +39,30 @@ static func joins(tiles: Array, tile: Vector2i) -> int:
 		| (RIGHT if tiles.has(tile + Vector2i(0, 1)) else 0) | (LEFT if tiles.has(tile - Vector2i(0, 1)) else 0)
 
 
+## The pieces of the picture, `{"at", "tile", "from", "rows"}`: `rows` pixel rows
+## of the set's `tile`, from its row `from` on, for the square whose top left is
+## `at`. The drawing and the probe both read this.
+static func parts(tiles: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for tile in Grid.all_tiles():
+		var at := Vector2i(tile.y, Grid.DEPTH - 1 - tile.x) * CELL
+		var sides := joins(tiles, tile)
+		if not tiles.has(tile):
+			out.append({"at": at, "tile": EMPTY, "from": 0, "rows": CELL})
+		elif tile == CENTRE:
+			out.append({"at": at, "tile": AIMED, "from": 0, "rows": CELL})
+		elif JOINED.has(sides):
+			out.append({"at": at, "tile": JOINED[sides], "from": 0, "rows": CELL})
+		else:
+			out.append({"at": at, "tile": JOINED[UP | RIGHT | LEFT], "from": 0, "rows": CELL / 2})
+			out.append({"at": at, "tile": JOINED[RIGHT | DOWN | LEFT], "from": CELL / 2, "rows": CELL / 2})
+	return out
+
+
 ## Draws the grid with its top left at `at`, the squares of `tiles` (depth, lane) lit.
 static func draw(canvas: CanvasItem, at: Vector2i, tiles: Array, alpha: float) -> void:
-	for tile in Grid.all_tiles():
-		var to := at + Vector2i(tile.y, Grid.DEPTH - 1 - tile.x) * CELL
-		if not tiles.has(tile):
-			_part(canvas, to, EMPTY, 0, CELL, alpha)
-			continue
-		var sides := joins(tiles, tile)
-		if sides != 0:
-			_part(canvas, to, JOINED[sides], 0, CELL, alpha)
-		else:
-			# The closed half of each of the two end pieces.
-			_part(canvas, to, JOINED[DOWN], 0, CELL / 2, alpha)
-			_part(canvas, to, JOINED[UP], CELL / 2, CELL / 2, alpha)
-
-
-## `rows` pixel rows of a tile, from its row `from` on.
-static func _part(canvas: CanvasItem, to: Vector2i, tile: Vector2i, from: int, rows: int, alpha: float) -> void:
-	canvas.draw_texture_rect_region(SHEET, Rect2(to.x, to.y + from, CELL, rows),
-		Rect2(ORIGIN.x + tile.x * CELL, ORIGIN.y + tile.y * CELL + from, CELL, rows), Color(1, 1, 1, alpha))
+	for part in parts(tiles):
+		var row := Vector2i(0, part["from"])
+		var size := Vector2i(CELL, part["rows"])
+		canvas.draw_texture_rect_region(SHEET, Rect2(at + part["at"] + row, size),
+			Rect2(ORIGIN + part["tile"] * CELL + row, size), Color(1, 1, 1, alpha))

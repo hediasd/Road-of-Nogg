@@ -3,6 +3,8 @@
 extends SceneTree
 
 const Grid = preload("res://battle/formation/FormationGrid.gd")
+const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
+const Rules = preload("res://battle/formation/FormationRules.gd")
 const SpellRefs = preload("res://content/SpellReferences.gd")
 const MARKER_OK := "FORMATION_GRID_OK"
 const MARKER_FAIL := "FORMATION_GRID_FAILURE"
@@ -15,6 +17,7 @@ func _init() -> void:
 	_check_counts()
 	_check_validity()
 	_check_data()
+	_check_picture()
 	_finish()
 
 
@@ -67,6 +70,17 @@ func _check_data() -> void:
 			failures.append("%s needs a shape and has none" % spell_name)
 		elif has and not needs and not (data[spell_name] as Dictionary).has("SUMMON"):
 			failures.append("%s has a shape but is not area or self-centred" % spell_name)
+
+
+## A spell's picture has the big diamond on the tile it is aimed at and on no other.
+func _check_picture() -> void:
+	_require(AreaTiles.CENTRE == Rules.SAMPLE_AIM, "the picture's centre is not where the rules aim")
+	for shape: String in Grid.SHAPES + [""]:
+		var tiles: Array = [AreaTiles.CENTRE] if shape == "" else Grid.tiles(shape, AreaTiles.CENTRE)
+		var aimed: Array = AreaTiles.parts(tiles).filter(func(part: Dictionary) -> bool:
+			return part["tile"] == AreaTiles.AIMED)
+		_require(aimed.size() == 1 and aimed[0]["at"] == Vector2i(2, 1) * AreaTiles.CELL,
+			"'%s' shows its aimed tile at %s" % [shape, aimed])
 
 
 func _require(condition: bool, message: String) -> void:
