@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: twelve units, the menu open",
+	"view": [1280, 720],
+	"setup": {"state": "battle_full"},
+	"shots": [0.0]
+}

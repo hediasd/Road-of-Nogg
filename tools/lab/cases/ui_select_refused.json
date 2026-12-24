@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: team selection, a fifth pick refused",
+	"view": [1280, 720],
+	"setup": {"state": "select_refused"},
+	"shots": [0.0, 0.14]
+}

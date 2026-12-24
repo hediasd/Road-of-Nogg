@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: a turn, the menu open, 1920x1080",
+	"view": [1920, 1080],
+	"setup": {"state": "battle_menu", "slot": 0},
+	"shots": [0.0]
+}

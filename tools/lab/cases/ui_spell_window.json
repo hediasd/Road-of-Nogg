@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the spell window",
+	"view": [1280, 720],
+	"setup": {"state": "spell_window", "slot": 0, "spell": "Bramble Crown"},
+	"shots": [0.0]
+}

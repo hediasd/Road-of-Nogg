@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the longest spell name and description",
+	"view": [1280, 720],
+	"setup": {"state": "spell_long"},
+	"shots": [0.0, 2.5]
+}

@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: team selection, a full team",
+	"view": [1280, 720],
+	"setup": {"state": "select_full"},
+	"shots": [0.0]
+}

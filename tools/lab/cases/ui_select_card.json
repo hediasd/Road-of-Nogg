@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: team selection, a spell window open",
+	"view": [1280, 720],
+	"setup": {"state": "select_card", "slot": 5, "spell": "Aurora Veil"},
+	"shots": [0.0]
+}

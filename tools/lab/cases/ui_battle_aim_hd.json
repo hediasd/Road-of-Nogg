@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: aiming a spell, 1920x1080",
+	"view": [1920, 1080],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Bramble Crown"},
+	"shots": [0.0]
+}
