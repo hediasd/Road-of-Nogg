@@ -1577,6 +1577,9 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    A CanvasLayer that is not under the HUD root needs
    `NoggTheme.build_game_theme()` on its own root, or everything in it falls
    back to Godot's default sans. Only the Debug drawer uses the dev face.
+   The area picture and the status icons are that same art shown 1.5 times as large:
+   scaled at the output with nearest-pixel filtering, never repainted for it. A status
+   is an icon alone; its name shows in a small window while the mouse is over it.
 
 Both lengths are layout tokens that scale with the UI. Size a window from its
 text measured in its own font plus the inset, never from a fixed pixel width,

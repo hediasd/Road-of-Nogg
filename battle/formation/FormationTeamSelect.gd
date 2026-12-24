@@ -34,6 +34,7 @@ const SpellWindow = preload("res://battle/arc_prototype/hud/ArcSpellWindow.gd")
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Painter = preload("res://battle/formation/FormationPainter.gd")
 const Details = preload("res://battle/formation/FormationSpellDetails.gd")
+const StatusTip = preload("res://battle/formation/FormationStatusTip.gd")
 
 const INK := Menu.INK
 const DIM := Menu.DIM
@@ -138,6 +139,9 @@ var _card_layer := Node2D.new()
 var _hole := ShaderMaterial.new()
 var _painter := Painter.new(self)
 var _card_painter := Painter.new(_card_layer)
+## Where the mouse is on the canvas, for the name of the status under it.
+var _pointer := StatusTip.NOWHERE
+var _tip := StatusTip.new()
 
 static var _outline_box: StyleBoxTexture
 
@@ -147,6 +151,7 @@ func _init() -> void:
 	material = _hole
 	_card_layer.draw.connect(_draw_card)
 	add_child(_card_layer)
+	add_child(_tip)
 
 
 ## Shows the screen. `monsters` holds one `FormationPool.info` per slot, `limit`
@@ -208,6 +213,7 @@ func card_spell() -> Dictionary:
 func handle_input(event: InputEvent, canvas_scale: int) -> bool:
 	if not visible or _monsters.is_empty():
 		return false
+	_pointer = _canvas_point(event as InputEventMouse, canvas_scale) if event is InputEventMouse else StatusTip.NOWHERE
 	if _card != -1:
 		var used := _card_input(event, canvas_scale)
 		if used or _card != -1:
@@ -367,6 +373,7 @@ func _process(delta: float) -> void:
 	_refuse_t = minf(REFUSE_TIME, _refuse_t + delta)
 	queue_redraw()
 	_card_layer.queue_redraw()
+	_tip.look(_card_painter.statuses if _card != -1 else [], _pointer, Vector2i(size), delta)
 
 
 # --- Layout -------------------------------------------------------------------

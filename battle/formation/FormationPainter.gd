@@ -10,6 +10,8 @@
 ##   `ringed` holds the numbers of those with a white ring;
 ## - `tile`: an icon of the spell sheet, (column, row) counted in cells of `cell`
 ##   pixels, `px` wide, tinted `tint`;
+## - `status`: the name of a status, shown as its icon, the sheet's `icon`th, tinted
+##   `tint`; nothing says the name but `FormationStatusTip.gd`, under the mouse;
 ## - `grid`: the squares of a spell's area, with the `light` crossing it (see
 ##   `FormationAreaTiles.light_at`);
 ## - `arrow`: a small triangle, true for up, tinted `tint`;
@@ -30,12 +32,18 @@ const INK_SAMPLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 const TARGET_BALLS := {"foe": 0, "foes": 0, "ally": 1, "allies": 1, "self": 2}
 const BALL := 8
 
+## The room a status icon takes, shown as much larger than painted as the picture of
+## an area.
+const STATUS := ceili(Sheet.CHIP * AreaTiles.SCALE)
+
 const ARROW := ["00100", "01110", "11111"]
 
 static var _inks := {}
 static var _window_box: StyleBoxTexture
 
 var marquee: Marquee
+## The status icons painted since `begin`, as their items.
+var statuses: Array = []
 var _area: AreaTiles
 var _canvas: CanvasItem
 
@@ -117,6 +125,17 @@ static func ball_item(window: Rect2i, at: Vector2i, target: String, options: Dic
 	return item
 
 
+## A status's icon, centred on the text line whose top is `at`. One without a
+## picture of its own shows the arrow for better or worse.
+static func status_item(window: Rect2i, at: Vector2i, status: String, negative: bool,
+		options: Dictionary = {}) -> Dictionary:
+	var key := status if Sheet.STATUS_TILES.has(status) else ("down" if negative else "up")
+	var item := {"window": window, "status": status, "icon": Sheet.STATUS_TILES[key], "tint": Color.WHITE,
+		"rect": Rect2i(at.x, Fonts.centred(at.y, STATUS), STATUS, STATUS)}
+	item.merge(options, true)
+	return item
+
+
 ## The picture of an area, `seconds` after it appeared.
 static func grid_item(window: Rect2i, at: Vector2i, tiles: Array, seconds: float, options: Dictionary = {}) -> Dictionary:
 	var item := {"window": window, "grid": tiles, "light": AreaTiles.light_at(seconds), "rect": Rect2i(at, AreaTiles.SIZE)}
@@ -168,6 +187,7 @@ static func ink_rows(font: Font, font_size: int) -> Vector2i:
 func begin() -> void:
 	marquee.begin()
 	_area.begin()
+	statuses.clear()
 
 
 ## The game's window frame.
@@ -204,6 +224,12 @@ func paint(item: Dictionary, alpha: float) -> void:
 	elif item.has("tile"):
 		var tint: Color = item["tint"]
 		_icon(at, item["tile"], int(item["px"]), Color(tint, tint.a * alpha), int(item["cell"]))
+	elif item.has("status"):
+		var tint: Color = item["tint"]
+		_canvas.draw_texture_rect_region(Sheet.ICONS, Rect2(at, Vector2.ONE * Sheet.CHIP * AreaTiles.SCALE),
+			Rect2(Vector2(int(item["icon"]), Sheet.ROW_CHIP) * Sheet.ICON_CELL, Vector2.ONE * Sheet.CHIP),
+			Color(tint, tint.a * alpha))
+		statuses.append(item)
 	elif item.has("grid"):
 		_area.draw(at, item["grid"], int(item["light"]), alpha)
 	elif item.has("arrow"):

@@ -8,20 +8,23 @@ shader_type canvas_item;
 // height), in the sheet's pixels.
 uniform ivec2 twin;
 uniform ivec4 light;
-// The light's top left, in the canvas item's own pixels.
-uniform ivec2 light_at;
+// Where the picture is on the canvas, how much larger than painted it is shown, and
+// how far in the light is, in painted pixels.
+uniform vec2 picture_at;
+uniform float scale = 1.0;
+uniform int light_x;
 
 varying vec2 place;
 varying vec4 tint;
 
 void vertex() {
-	place = VERTEX;
+	place = (VERTEX - picture_at) / scale;
 	tint = COLOR;
 }
 
 void fragment() {
 	ivec2 texel = ivec2(UV / TEXTURE_PIXEL_SIZE);
-	ivec2 spot = ivec2(floor(place)) - light_at;
+	ivec2 spot = ivec2(floor(place)) - ivec2(light_x, 0);
 	float lit = 0.0;
 	if (all(greaterThanEqual(spot, ivec2(0))) && all(lessThan(spot, light.zw))) {
 		lit = texelFetch(TEXTURE, light.xy + spot, 0).a;

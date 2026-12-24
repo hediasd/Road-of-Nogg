@@ -207,6 +207,9 @@ can do all three. Confirmed 2026-09-29.
   - A file the user paints is the source: read it, never write, regenerate or
     tidy it without being asked, and check `git status` for their unsaved work
     on it first.
+  - **To show art larger, scale only the final output**, with nearest-pixel
+    filtering, from the original artwork. Never edit, redraw or resample it into
+    a version with finer or coarser pixels. The user set this on 2026-12-24.
   - Scripts from before the rule are listed in
     `checks/battle/probe_art_from_assets.gd`, which fails on any new one. The
     list only shrinks. They stay under the compatibility rule below until the

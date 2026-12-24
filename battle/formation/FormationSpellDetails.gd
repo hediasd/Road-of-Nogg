@@ -6,15 +6,16 @@
 ##
 ## Two panes. The first holds the name beside the element's cube, the description,
 ## then on its floor two lines: the power with the Level at its right, and a last
-## line that belongs to the place. The second is the area: its picture and words.
+## line that belongs to the place. The second is the area: its picture and words, and
+## the icon of the status the spell leaves, which only the mouse over it names.
 ##
 ## Only this differs between the two places (`Place`):
 ## - BATTLE: the last line tells what a cast now does to the Resonance bar and which
-##   living foes are weak to it or resist it. Cost, cooldown and status are in the
-##   list's row beside the panes. Three description lines, the last one scrolling
-##   when there is more. The area stands at the right.
-## - SELECT: the last line tells the cost, cooldown and status. The whole
-##   description. The area lies below.
+##   living foes are weak to it or resist it, a line higher. Cost and cooldown are in
+##   the list's row beside the panes. Three description lines, two over a line of
+##   foes, the last one scrolling when there is more. The area stands at the right.
+## - SELECT: the last line tells the cost and cooldown. The whole description. The
+##   area lies below.
 ##
 ## `items` returns the content for `FormationPainter.gd`. Every item has a `fact`
 ## naming what it tells.
@@ -47,8 +48,8 @@ const POWER_X := 11
 const LEVEL_GAP := 4
 
 ## The area pane at the right: its padding, and the picture's distance to its words.
-const AREA_PAD := 4
-const AREA_GAP := 4
+const AREA_PAD := 2
+const AREA_GAP := 2
 const AREA_WIDTH := AreaTiles.SIZE.x + (BORDER + AREA_PAD) * 2
 ## The area pane below.
 const STRIP_PAD := 1
@@ -142,7 +143,7 @@ static func items(spell: Dictionary, panes: Array[Rect2i], place: Place, seconds
 		Sheet.TAB_CUBE_STEP, Sheet.ROW_CUBE, {"fact": "element"}))
 	_say(out, "name", pane, Vector2i(x + NAME_X, y), str(spell["name"]), INK, right - x - NAME_X, seconds)
 	y += HEAD
-	var lines := description(spell, right - x, DESC_LINES if place == Place.BATTLE else 0)
+	var lines := description(spell, right - x, _most_lines(spell) if place == Place.BATTLE else 0)
 	if lines.is_empty():
 		_say(out, "desc", pane, Vector2i(x, y), WORD_TBD, DIM, right - x, seconds)
 	for line in lines:
@@ -174,6 +175,11 @@ static func _say(out: Array, fact: String, pane: Rect2i, at: Vector2i, value: St
 		{"room": room, "fact": fact}))
 
 
+## The battle's lines of description: the foes take the place of the third.
+static func _most_lines(spell: Dictionary) -> int:
+	return DESC_LINES if (spell.get("matchups", []) as Array).is_empty() else DESC_LINES - 1
+
+
 ## The ball of whom the spell reaches: foes, allies, itself. False for none.
 static func _target(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -> bool:
 	var target := str(spell.get("target", ""))
@@ -183,8 +189,8 @@ static func _target(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -
 	return true
 
 
-## What the battle tells in the list's row: the cubes it costs, the turns it rests
-## after a cast and the status it leaves; the target ball too when the spell has no
+## What the battle tells in the list's row: the cubes it costs and the turns it rests
+## after a cast; the target ball too when the spell has no
 ## power for it to stand beside.
 static func _select_line(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary, seconds: float,
 		with_target: bool) -> void:
@@ -201,17 +207,11 @@ static func _select_line(out: Array, pane: Rect2i, at: Vector2i, spell: Dictiona
 		var turns := Painter.text_item(pane, at + Vector2i(7, 0), str(rest), SOFT, PixelDraw.TERMINAL,
 			PixelDraw.TERMINAL_SIZE, seconds, {"fact": "rest"})
 		out.append(turns)
-		at.x = (turns["rect"] as Rect2i).end.x + 8
-	var status := str(spell.get("status", ""))
-	if status != "":
-		var key := status if Sheet.STATUS_TILES.has(status) else ("down" if bool(spell.get("negative", false)) else "up")
-		out.append(Painter.tile_item(pane, at + Vector2i(0, 1), Vector2i(Sheet.STATUS_TILES[key], Sheet.ROW_CHIP),
-			Sheet.CHIP, Color.WHITE, {"fact": "status"}))
 
 
 ## "WO [cubes now] > [cubes after]" with the new cube ringed, or "No climb" when a
-## cast now leaves the bar as it is; at the right the foes weak to the spell (up)
-## and resisting it (down), as many as fit.
+## cast now leaves the bar as it is; at the right, two lines higher, the foes weak to
+## the spell (up) and resisting it (down), as many as fit.
 static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spell: Dictionary,
 		seconds: float) -> void:
 	var x := at.x
@@ -230,22 +230,21 @@ static func _battle_line(out: Array, pane: Rect2i, at: Vector2i, right: int, spe
 			x += 2
 			var room := width(WORD_NO_CLIMB)
 			_say(out, "bar", pane, Vector2i(x, at.y), WORD_NO_CLIMB, DIM, room, seconds)
-			x += room
 		else:
 			out.append(Painter.chevron_item(pane, Vector2i(x, at.y), SOFT, {"fact": "bar"}))
 			x += 7
 			out.append(Painter.cubes_item(pane, Vector2i(x, at.y), _bar_cubes(bar, after), Sheet.TAB_CUBE_STEP,
 				Sheet.ROW_CUBE, {"fact": "bar", "ringed": range(before, after)}))
-			x += 3 * Sheet.TAB_CUBE_STEP
+	var line := at.y - FLOOR_LINE - LINE
 	var matchups: Array = spell.get("matchups", [])
 	for i in range(matchups.size() - 1, -1, -1):
 		var label := str(matchups[i]["label"])
 		var room := width(label)
-		if right - room - 8 < x + 6:
+		if right - room - 8 < at.x:
 			break
-		_say(out, "matchups", pane, Vector2i(right - room, at.y), label, SOFT, room, seconds)
+		_say(out, "matchups", pane, Vector2i(right - room, line), label, SOFT, room, seconds)
 		var weak := float(matchups[i]["mult"]) > 1.0
-		out.append(Painter.arrow_item(pane, Vector2i(right - room - 8, at.y + 6), weak,
+		out.append(Painter.arrow_item(pane, Vector2i(right - room - 8, line + 6), weak,
 			Sheet.WEAK if weak else Sheet.RESIST, {"fact": "matchups"}))
 		right -= room + 14
 
@@ -256,15 +255,18 @@ static func _bar_cubes(bar: String, lit: int) -> Array:
 
 static func _area(out: Array, pane: Rect2i, spell: Dictionary, place: Place, seconds: float) -> void:
 	var tiles: Array = spell.get("tiles", [])
+	var status := str(spell.get("status", ""))
+	var icon := 0 if status == "" else Painter.STATUS + AREA_GAP
 	if place == Place.SELECT:
 		var at := Vector2i(pane.end.x - INSET - AreaTiles.SIZE.x, pane.position.y + BORDER + STRIP_PAD)
 		out.append(Painter.grid_item(pane, at, tiles, seconds, {"fact": "tiles"}))
 		var x := pane.position.x + INSET
-		_say(out, "reach", pane, Vector2i(x, Fonts.line_top(pane.position.y, pane.size.y)), area_words(spell), SOFT,
-			at.x - LEVEL_GAP - x, seconds)
+		var top := Fonts.line_top(pane.position.y, pane.size.y - icon)
+		_say(out, "reach", pane, Vector2i(x, top), area_words(spell), SOFT, at.x - LEVEL_GAP - x, seconds)
+		_status(out, pane, Vector2i(x, top + LINE), spell)
 		return
 	var lines := area_lines(spell)
-	var y := pane.position.y + (pane.size.y - AreaTiles.SIZE.y - AREA_GAP - lines.size() * LINE) / 2
+	var y := pane.position.y + (pane.size.y - AreaTiles.SIZE.y - AREA_GAP - lines.size() * LINE - icon) / 2
 	out.append(Painter.grid_item(pane, Vector2i(pane.position.x + (pane.size.x - AreaTiles.SIZE.x) / 2, y), tiles,
 		seconds, {"fact": "tiles"}))
 	y += AreaTiles.SIZE.y + AREA_GAP
@@ -274,3 +276,14 @@ static func _area(out: Array, pane: Rect2i, spell: Dictionary, place: Place, sec
 		var room := mini(width(line), most)
 		_say(out, "reach", pane, Vector2i(pane.position.x + (pane.size.x - room + 1) / 2, y), line, SOFT, room, seconds)
 		y += LINE
+	_status(out, pane, Vector2i(pane.position.x + (pane.size.x - Painter.STATUS) / 2, y), spell)
+
+
+## The icon of the status the spell leaves, AREA_GAP under the line that ends at `at`.
+static func _status(out: Array, pane: Rect2i, at: Vector2i, spell: Dictionary) -> void:
+	var status := str(spell.get("status", ""))
+	if status == "":
+		return
+	var item := Painter.status_item(pane, at, status, bool(spell.get("negative", false)), {"fact": "status"})
+	item["rect"] = Rect2i(at + Vector2i(0, AREA_GAP), Vector2i.ONE * Painter.STATUS)
+	out.append(item)

@@ -38,6 +38,7 @@ const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const SheetReload = preload("res://battle/formation/FormationSheetReload.gd")
 const SpellWindowScript = preload("res://battle/formation/FormationSpellWindow.gd")
+const CanvasScript = preload("res://battle/formation/FormationCanvas.gd")
 const OptionsScript = preload("res://battle/formation/FormationOptionsWindow.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
@@ -744,7 +745,7 @@ func _build_ui() -> void:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
-	_hud_host = PixelDrawScript.build_host(hud, _view())
+	_hud_host = CanvasScript.build(hud, _view())
 	ui.add_child(_hud_host)
 
 	_marker_layer = _full_rect()
@@ -773,7 +774,7 @@ func _full_rect() -> Control:
 
 
 func _layout_ui() -> void:
-	PixelDrawScript.fit_host(_hud_host, _view())
+	CanvasScript.fit(_hud_host, _view())
 	_help.position = Vector2(NoggThemeScript.SCREEN_MARGIN,
 		_view().y - NoggThemeScript.SCREEN_MARGIN - _help.get_combined_minimum_size().y)
 
@@ -1304,6 +1305,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_move_pointer((event as InputEventMouseMotion).position)
+	elif not event is InputEventMouse:
+		_spell_window.mouse_at = SpellWindowScript.StatusTip.NOWHERE
 	var used := false
 	if event is InputEventKey and event.pressed and not event.echo:
 		used = _battle_key((event as InputEventKey).keycode)
@@ -1344,6 +1347,7 @@ func _battle_key(key: Key) -> bool:
 ## The boards show who is under the mouse, except through an open window.
 func _move_pointer(point: Vector2) -> void:
 	_pointer = point
+	_spell_window.mouse_at = Vector2i(_to_hud(point))
 	_pointing = _phase in AIMING_PHASES
 	var covered := _windows().any(func(window) -> bool:
 		return window.visible and window.covered_rect().has_point(Vector2i(_to_hud(point))))

@@ -14,6 +14,7 @@
 extends SceneTree
 
 const WindowScript = preload("res://battle/formation/FormationSpellWindow.gd")
+const Canvas = preload("res://battle/formation/FormationCanvas.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const OUT_DIR := "res://battle_output/formation_spell_window"
 const VIEW := Vector2i(1280, 720)
@@ -45,7 +46,7 @@ func _run() -> void:
 	var hud := Control.new()
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(_window)
-	var host := PixelDraw.build_host(hud, VIEW)
+	var host := Canvas.build(hud, VIEW)
 	root.add_child(host)
 	await process_frame
 	var file := FileAccess.open("res://data/spells.json", FileAccess.READ)

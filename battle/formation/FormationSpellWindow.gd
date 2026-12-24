@@ -10,17 +10,30 @@ const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Details = preload("res://battle/formation/FormationSpellDetails.gd")
 const Painter = preload("res://battle/formation/FormationPainter.gd")
 const AreaTiles = preload("res://battle/formation/FormationAreaTiles.gd")
+const StatusTip = preload("res://battle/formation/FormationStatusTip.gd")
 
 ## The most a row's name may take; a longer one is cut and scrolls, so the
-## details keep the room they need. Fourteen letters.
-const NAME_ROOM_MAX := 98
+## details keep the room they need. Thirteen letters.
+const NAME_ROOM_MAX := 93
 ## How dark a status icon is on a spell that cannot be cast.
 const CHIP_DIM := Color(0.55, 0.55, 0.55)
 
+## How much wider than the base's a row's status icon is.
+const CHIP_EXTRA := Painter.STATUS - CHIP
+
+## Where the mouse is on the canvas, for the name of the status under it.
+var mouse_at := StatusTip.NOWHERE
+## The spell whose row is being drawn.
+var _row := {}
+var _tip := StatusTip.new()
 ## How far the base's cubes are being raised to sit centred on their text.
 var _cube_lift := 0
 var _scroll_t := 0.0
 var _painter := Painter.new(self)
+
+
+func _init() -> void:
+	add_child(_tip)
 
 
 ## The base asks for Nogg Herald only for a row's name, now that the details are
@@ -60,14 +73,16 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 		top = mini(top, at.y)
 		bottom = maxi(bottom, at.y + CUBE_SIZE)
 	_cube_lift = 1 + top - Fonts.centred(2, bottom - top)
+	_row = spell
 	super(cell, spell, charge, bright)
 	_cube_lift = 0
 
 
-## A spell that cannot be cast shows the same icon darkened: the sheet's own
-## dimmed row still holds the drawings from before the user repainted them.
-func _draw_chip(at: Vector2i, key: String, bright: bool) -> void:
-	_tile(at, STATUS_TILES[key], ROW_CHIP, CHIP, Color.WHITE if bright else CHIP_DIM)
+## The status icon, which the base puts 3 px below the row's top, larger and centred
+## on the row's text; darkened on a spell that cannot be cast.
+func _draw_chip(at: Vector2i, _key: String, bright: bool) -> void:
+	_painter.paint(Painter.status_item(Rect2i(), Vector2i(at.x - CHIP_EXTRA, at.y - 3 + 2), str(_row["status"]),
+		bool(_row.get("negative", false)), {"tint": Color.WHITE if bright else CHIP_DIM}), 1.0)
 
 
 ## Where the base puts its icon of whom a spell reaches, on 5 px below the row's top,
@@ -124,7 +139,7 @@ func _row_fixed_width() -> int:
 	for set: Dictionary in _sets:
 		for spell: Dictionary in set.get("spells", []):
 			stats = stats or _has_stats(spell)
-	return 1 + NAME_X + NAME_GAP + (STAT_W + CUBE_GAP if stats else 0) + CLUSTER_W + RIGHT_INSET
+	return 1 + NAME_X + NAME_GAP + (STAT_W + CHIP_EXTRA + CUBE_GAP if stats else 0) + CLUSTER_W + RIGHT_INSET
 
 
 ## As the base, but a long name never takes more than NAME_ROOM_MAX from the
@@ -152,6 +167,7 @@ func _process(delta: float) -> void:
 	_scroll_t = _scroll_t + delta if key == _ledger_key else 0.0
 	if visible and (_painter.marquee.scrolling or AreaTiles.light_at(_scroll_t) != light):
 		queue_redraw()
+	_tip.look(_painter.statuses if visible else [], mouse_at, Vector2i(size), delta)
 
 
 func _draw() -> void:

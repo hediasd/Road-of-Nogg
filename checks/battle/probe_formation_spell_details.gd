@@ -29,6 +29,7 @@ const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 const Select = preload("res://battle/formation/FormationTeamSelect.gd")
 const SpellWindow = preload("res://battle/formation/FormationSpellWindow.gd")
+const Tip = preload("res://battle/formation/FormationStatusTip.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 
 const VIEWS := [Vector2i(1280, 720), Vector2i(1920, 1080)]
@@ -41,12 +42,14 @@ const TOLD := {
 	"name": ["Another", "BS"], "elements": [["fire"], "BS"], "level": [3, "BS"], "desc": ["Other words.", "BS"],
 	"power": [9, "BS"], "power_lines": [4, "BS"], "power_flat": [true, "BS"], "heals": [true, "BS"],
 	"target": ["ally", "BS"], "tiles": [[Vector2i(1, 2)], "BS"], "reach": ["Row", "BS"],
-	"rest": [7, "SR"], "status": ["burn", "SR"], "negative": [false, "SR"],
+	"rest": [7, "SR"], "status": ["burn", "BSR"], "negative": [false, "BSR"],
 	"cooldown": [2, "R"], "castable": [false, "R"],
 	"bar": ["ice", "B"], "charge_before": [0, "B"], "charge_after": [1, "B"],
 	"matchups": [[{"label": "B9", "mult": 2.0}], "B"],
 }
-const SAME := ["name", "power", "level", "tiles", "element"]
+const SAME := ["name", "power", "level", "tiles", "element", "status"]
+## Statuses to name, and what each is called; one with a code name has no wording.
+const NAMED := {"poison": "Poison", "burn": "Burn", "petrify": "Petrify", "atk_buff": "TBD"}
 
 var failures: Array[String] = []
 var _spells := 0
@@ -59,6 +62,7 @@ func _init() -> void:
 func _run() -> void:
 	_check_told()
 	_check_balls()
+	_check_tip()
 	_check_marquee()
 	_check_scripts()
 	var pool := Pool.new()
@@ -125,7 +129,7 @@ static func _shown(items: Array, fact: String) -> Array:
 		func(item: Dictionary) -> Variant:
 			if item.has("cubes"):
 				return (item["cubes"] as Array).map(func(cube: Dictionary) -> String: return cube["element"])
-			return item.get("full", item.get("grid", item.get("tile"))))
+			return item.get("full", item.get("grid", item.get("status", item.get("tile")))))
 
 
 func _check_told() -> void:
@@ -138,7 +142,7 @@ func _check_told() -> void:
 		var other := spell.duplicate(true)
 		other[key] = TOLD[key][0]
 		for place: Array in [["B", Details.Place.BATTLE], ["S", Details.Place.SELECT]]:
-			var panes: Array[Rect2i] = [Rect2i(0, 0, 171, 91), Rect2i(167, 0, Details.AREA_WIDTH, 91)]
+			var panes: Array[Rect2i] = [Rect2i(0, 0, 155, 91), Rect2i(151, 0, Details.AREA_WIDTH, 91)]
 			var told := str(Details.items(spell, panes, place[1], 0.0)) != str(Details.items(other, panes, place[1], 0.0))
 			_require(told == str(TOLD[key][1]).contains(place[0]), "'%s' is %s in view %s" % [
 				key, "told" if told else "not told", place[0]])
@@ -155,6 +159,28 @@ func _check_balls() -> void:
 		_require(ball.get_used_rect().size.x == Painter.BALL, "the ball of '%s' is not %d wide" % [target, Painter.BALL])
 		seen[ball.get_pixel(4, 3).to_html()] = true
 	_require(seen.size() == 3, "the targets have %d colours of ball" % seen.size())
+
+
+## The mouse over a status icon names it, beside the icon and inside the screen;
+## nowhere else does the name stand.
+func _check_tip() -> void:
+	var tip := Tip.new()
+	var bounds := Vector2i(427, 240)
+	var safe := Rect2i(Vector2i.ZERO, bounds).grow(-PixelDraw.SCREEN_MARGIN)
+	for status: String in NAMED:
+		_require(Tip.word(status) == NAMED[status], "'%s' is called '%s'" % [status, Tip.word(status)])
+		for at: Vector2i in [Vector2i(200, 150), Vector2i(8, 8), Vector2i(405, 214)]:
+			var icon := Painter.status_item(Rect2i(), at, status, true)
+			var rect: Rect2i = icon["rect"]
+			tip.look([icon], rect.position - Vector2i.ONE, bounds, 0.1)
+			_require(tip.status == "" and not tip.window_rect().has_area(), "'%s' is named with the mouse beside it" % status)
+			tip.look([icon], rect.end - Vector2i.ONE, bounds, 0.1)
+			_require(tip.status == status, "the mouse over '%s' names '%s'" % [status, tip.status])
+			_require(safe.encloses(tip.window_rect()) and not tip.window_rect().intersects(rect),
+				"the name of '%s' at %s stands at %s" % [status, rect, tip.window_rect()])
+			tip.look([icon], Tip.NOWHERE, bounds, 0.1)
+			_require(tip.status == "", "'%s' stays named after the mouse left" % status)
+	tip.free()
 
 
 ## Inside its pane, clear of the others, and the cubes on the middle of the texts

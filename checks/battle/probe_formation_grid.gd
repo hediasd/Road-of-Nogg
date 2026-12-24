@@ -93,7 +93,7 @@ func _check_picture() -> void:
 		_require(x >= before and x - before <= 2, "the light jumps from %d to %d" % [before, x])
 		_require(x == -AreaTiles.LIGHT.size.x or step / 60.0 >= AreaTiles.FIRST, "the light comes too early")
 		before = x
-	_require(before == AreaTiles.SIZE.x and AreaTiles.light_at(AreaTiles.EVERY) == -AreaTiles.LIGHT.size.x,
+	_require(before == AreaTiles.ART.x and AreaTiles.light_at(AreaTiles.EVERY) == -AreaTiles.LIGHT.size.x,
 		"the light does not leave, or does not start over")
 	_require(AreaTiles.JOINED.size() == 16, "the set has %d of 16 joined tiles" % AreaTiles.JOINED.size())
 	_require(AreaTiles.CENTRE == Rules.SAMPLE_AIM, "the picture's centre is not where the rules aim")

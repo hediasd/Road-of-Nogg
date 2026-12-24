@@ -31,6 +31,7 @@ extends SceneTree
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
+const Canvas = preload("res://battle/formation/FormationCanvas.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const OUT_DIR := "res://battle_output/formation_select"
 const FONT_DIR := "res://assets/Fonts/"
@@ -91,7 +92,7 @@ func _run() -> void:
 	back.size = VIEW_HD
 	_viewport.add_child(back)
 	_screen = SelectScript.new()
-	_host = PixelDraw.build_host(_screen, VIEW)
+	_host = Canvas.build(_screen, VIEW)
 	_viewport.add_child(_host)
 	_resize(VIEW)
 
@@ -184,7 +185,7 @@ func _last_spell() -> int:
 
 func _resize(view: Vector2i) -> void:
 	_viewport.size = view
-	PixelDraw.fit_host(_host, view)
+	Canvas.fit(_host, view)
 
 
 func _press(action: String) -> void:

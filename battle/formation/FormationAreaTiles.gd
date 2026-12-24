@@ -4,7 +4,7 @@
 ## `assets/ui/arc_spell_icons.png`; this file only picks a tile for each square
 ## by which of its neighbours the spell also hits.
 ##
-## The set starts at ORIGIN, 8 x 8 a tile. Its first four columns and rows are
+## The set starts at ORIGIN, 8 x 8 a tile, and is shown SCALE times as large. Its first four columns and rows are
 ## laid out as the shapes they make, so they can be painted as such:
 ##
 ##   a 3 x 3 area      a lane
@@ -27,7 +27,11 @@ const CELL := 8
 ## The set again, fully lit, and the light that crosses the picture.
 const LIT := Vector2i(64, 64)
 const LIGHT := Rect2i(64, 104, 32, 24)
-const SIZE := Vector2i(Grid.LANES * CELL, Grid.DEPTH * CELL)
+## The whole picture as painted; how much larger it is shown, the art itself
+## untouched; and the room it takes.
+const ART := Vector2i(Grid.LANES * CELL, Grid.DEPTH * CELL)
+const SCALE := 1.5
+const SIZE := Vector2i(ART * SCALE)
 
 const LIGHT_SHADER := preload("res://battle/formation/area_light.gdshader")
 ## The light comes FIRST seconds after a picture appears, then every EVERY seconds,
@@ -72,11 +76,11 @@ static func parts(tiles: Array) -> Array[Dictionary]:
 	return out
 
 
-## How far right of the picture's left edge the light's own left edge is, `seconds`
+## How many art pixels right of the picture's left edge the light's own is, `seconds`
 ## after the picture appeared. Before and after it crosses, it is outside.
 static func light_at(seconds: float) -> int:
 	var t := fmod(seconds, EVERY) - FIRST
-	return clampi(floori(t * SPEED) - LIGHT.size.x, -LIGHT.size.x, SIZE.x)
+	return clampi(floori(t * SPEED) - LIGHT.size.x, -LIGHT.size.x, ART.x)
 
 
 # --- One canvas's picture -----------------------------------------------------
@@ -92,6 +96,7 @@ func _init(canvas: CanvasItem) -> void:
 	_canvas = canvas
 	_material.shader = LIGHT_SHADER
 	_material.set_shader_parameter("twin", LIT - ORIGIN)
+	_material.set_shader_parameter("scale", SCALE)
 	_material.set_shader_parameter("light", Vector4i(LIGHT.position.x, LIGHT.position.y, LIGHT.size.x, LIGHT.size.y))
 
 
@@ -107,13 +112,14 @@ func begin() -> void:
 
 
 ## Draws the grid with its top left at `at`, the squares of `tiles` (depth, lane)
-## lit, and the light `light` pixels from its left edge (see `light_at`).
+## lit, and the light `light` art pixels from its left edge (see `light_at`).
 func draw(at: Vector2i, tiles: Array, light: int, alpha: float) -> void:
 	if not _item.is_valid():
 		_item = RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(_item, _canvas.get_canvas_item())
 		RenderingServer.canvas_item_set_material(_item, _material.get_rid())
-	_material.set_shader_parameter("light_at", at + Vector2i(light, 0))
+	_material.set_shader_parameter("picture_at", Vector2(at))
+	_material.set_shader_parameter("light_x", light)
 	for part in parts(tiles):
-		RenderingServer.canvas_item_add_texture_rect_region(_item, Rect2(at + part["at"], Vector2(CELL, CELL)),
+		RenderingServer.canvas_item_add_texture_rect_region(_item, Rect2(Vector2(at) + Vector2(part["at"]) * SCALE, Vector2(CELL, CELL) * SCALE),
 			SHEET.get_rid(), Rect2(ORIGIN + part["tile"] * CELL, Vector2(CELL, CELL)), Color(1, 1, 1, alpha))
