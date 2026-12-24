@@ -194,6 +194,24 @@ can do all three. Confirmed 2026-09-29.
   `data/taxonomy.json`, which record the user's intent for each race. The
   user set these rules on 2026-09-27. Resolve ordinary technical details from
   repository evidence, and ask before materially expanding scope.
+- **CRITICAL: all art comes from assets.** Every picture, icon, tile, glyph,
+  sprite, effect element and font the game shows is a file under `assets/`,
+  so the user can see, repaint and replace it. Code never makes art: no pixels
+  painted by a script, no shape drawn or computed, no bitmap typed as text, no
+  art file kept elsewhere. When something needs art that does not exist, ask
+  the user for it, or propose a tile and add it to the sheet on their word.
+  - **Code decides how art behaves**, and may be as modern as it likes there:
+    placing, moving, timing, tinting, masking, blending, lighting and shaders
+    working on asset pixels. The look is SNES and PSX, the behaviour need not
+    be. Flat rectangles (gauges, rules, selection bars) are layout, not art.
+  - A file the user paints is the source: read it, never write, regenerate or
+    tidy it without being asked, and check `git status` for their unsaved work
+    on it first.
+  - Scripts from before the rule are listed in
+    `checks/battle/probe_art_from_assets.gd`, which fails on any new one. The
+    list only shrinks. They stay under the compatibility rule below until the
+    user asks for one to be moved to a sheet.
+  - The user set this rule on 2026-12-24.
 - Race, family and species are a hierarchy (race → family → species; each
   family belongs to exactly one race). Always name them as separate fields,
   in tables and prose alike, and never merge them into one combined

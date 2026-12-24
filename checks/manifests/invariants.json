@@ -1,5 +1,6 @@
 {
 	"probes": [
-		{"script": "res://checks/battle/probe_invariants.gd", "marker": "BATTLE_INVARIANTS_OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/battle/probe_invariants.gd", "marker": "BATTLE_INVARIANTS_OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/battle/probe_art_from_assets.gd", "marker": "ART_FROM_ASSETS_OK", "timeout": 60, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }

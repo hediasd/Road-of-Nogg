@@ -23,6 +23,17 @@ here; add rules there.
   `docs/LORE.md` and files under `docs/lore/`, never code or non-lore
   documentation, even if requested.
 
+## Art comes from assets
+
+- The user is the artist. A look that lives in a file can be opened, judged and
+  repainted in minutes; a look computed in code can only be changed by asking
+  for it, and drifts whenever a constant is retuned.
+- One source also keeps screens alike. The area tiles showed the cost of a small
+  exception: a single square was put together in code from two others, and that
+  was the one square the user could not paint.
+- The rule is about where a look comes from, not about technique. Old pixels with
+  modern motion, light and blending is the intended style.
+
 ## Runtime boundaries
 
 - `BattleSimulator` is the canonical battle runtime and `BattleState` is the
