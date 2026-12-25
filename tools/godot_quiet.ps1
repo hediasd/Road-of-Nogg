@@ -1,6 +1,6 @@
 ## Runs Godot with a real renderer and no window on the user's screen.
 ##
-##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_battle.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_stage.gd
 ##
 ## Every argument goes to Godot as it is; --path and a silent audio driver are added. Output
 ## comes back on this console, and the exit code is Godot's, or 124 when it ran past the time

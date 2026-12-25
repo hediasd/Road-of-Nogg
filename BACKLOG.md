@@ -351,3 +351,31 @@ an element, or when spell costs or damage change. `checks/battle/probe_formation
 prints the first Level 4's round and the wins for one, two and four sharers; the
 forced rush has to be written again. Acceptance: the user has the new numbers for
 real rosters, with the rush, and has decided for or against the limit.
+
+### Settle how some spell effects land in the formation battle
+
+Spells play their cube effects there since 2026-12-24, at half size, which the user
+chose. A review of pictures found four things that need the user's decision, since
+each changes an effect, its catalog entry or when a hit lands. Look at them with
+`tools/lab/lab.ps1 -Case reactions_spell_<name>`:
+
+- **Ice Plow:** the block reaches the first foe at about 1.1 s, but its number comes
+  at 1.38 s, when the block is a tile further. A spell has one moment of impact, and
+  the other foes follow 0.1 s apart wherever the block is.
+- **Splash:** cast from the left, the stone goes over the foe and is hidden behind it
+  when the number comes.
+- **Aurora Veil:** it hits a whole row but cages only the middle tile, because its
+  catalog entry asks for no spreading.
+- **The two rituals:** ten of the pool's spells, Peck, Ice Punch, Holy Cross and Roses
+  at Summers End among them, circle the caster for 1.6 s and show nothing where they
+  land.
+
+Older modes play the same effects and must keep their look. Acceptance: the user has
+decided on each, and in the Lab's pictures every number comes when its foe is seen hit.
+
+### Let the formation AI's check pass on a busy machine
+
+`checks/battle/probe_formation_ai.gd` fails when a single decision takes too long by
+the wall clock, so it fails beside other sweeps (174 and 270 ms on 2026-12-24) and
+passes alone. Acceptance: it gives the same answer beside five other sweeps as alone,
+and still notices a choice that became several times slower.
