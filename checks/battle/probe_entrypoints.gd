@@ -3,7 +3,7 @@ extends SceneTree
 const BattleMapFactoryScript = preload("res://content/BattleMapFactory.gd")
 const ManifestScript = preload("res://battle/BattleMapAssetManifest.gd")
 
-const MAIN_SCENE := "res://scenes/WorldMapDebugScene.tscn"
+const MAIN_SCENE := "res://scenes/Road.tscn"
 const DEBUG_SCENE := "res://scenes/HexBattleDebugScene.tscn"
 
 ## Retired by this item. Each must be gone from disk AND unreferenced by anything that remains --
