@@ -14,6 +14,8 @@
 ##    tile freed earlier, or in the same action.
 ## 8. SUMMONS. Limits, first turn, turret and monster, leaving, ids, winner.
 ## 9. CATALOG. Climb, Level IV, cooldowns, matchups and Defend still hold.
+##    SHARED BARS. A team has one bar per element: everyone with it climbs it, spends it
+##    and has its bonus; an action costs it one charge at most.
 ## 10. FORECAST. It rolls nothing, changes nothing and matches what happens.
 ## 11. VIEW. The rows carry what the action window draws.
 ## 12. BATTLES. Seeded random battles hold the invariants, end and replay.
@@ -66,6 +68,7 @@ func _init() -> void:
 	_check_summon_turns()
 	_check_summon_leaving()
 	_check_catalog_rules()
+	_check_shared_bars()
 	_check_forecast()
 	_check_view()
 	_check_battles()
@@ -537,9 +540,60 @@ func _check_catalog_rules() -> void:
 	var plain: int = _act(rules, 0, "Thornlash", 1)[0]["amount"]
 	_act(rules, 1, Rules.ACTION_DEFEND)
 	_require(_act(rules, 0, "Thornlash", 1)[0]["amount"] == int(round(plain * 0.5)), "Defend did not halve")
-	rules._monsters[1].resonance_bars["light"] = 2
+	rules._set_bar(1, "light", 2)
 	_act(rules, 0, "Thornlash", 1)
 	_require(rules.charges(1)["light"] == 1, "a weak hit left the bar at %s" % rules.charges(1))
+
+
+func _check_shared_bars() -> void:
+	var roster := [_unit(0, WALKER, 1, 2), _unit(0, LILY, 0, 1, {"extra_spells": ["Barricade", "Thornlash"]}),
+		_unit(0, SNOW, 2, 0), _unit(1, "Wing of Sanctum", 0, 2), _unit(1, WALKER, 2, 4)]
+	var rules := _fresh(roster)
+	var snow: int = rules._monsters[2].get_effective_atk()
+	var foe: int = rules._monsters[4].get_effective_atk()
+	_act(rules, 0, "Gather")
+	_require(rules.charges(0)["wood"] == 1 and rules.charges(1)["wood"] == 1, "Gather was not shared")
+	_require(rules._monsters[1].get_effective_atk() == 4, "one charge already raised ATK")
+	_act(rules, 1, "Thornlash", rules.legal_aims(1, "Thornlash")[0])
+	_require(rules.charges(0)["wood"] == 2 and rules.charges(1)["wood"] == 2, "Thornlash was not shared")
+	_require(rules._monsters[1].get_effective_atk() == 5 and rules.charges(1)["water"] == 0,
+		"Lilypad has ATK %d and %s" % [rules._monsters[1].get_effective_atk(), rules.charges(1)])
+	_require(rules._monsters[2].get_effective_atk() == snow and rules._monsters[4].get_effective_atk() == foe,
+		"a bar helps someone who does not share it")
+	_require(rules.team_charges(0)["wood"] == 2 and rules.team_charges(1)["wood"] == 0, "team_charges is wrong")
+	_require_shared(rules, "a climb")
+	for id in [3, 4]:
+		rules.fighter(id)["hp"] = rules.fighter(id)["max_hp"]
+	_act(rules, 0, "Bramble Crown", Vector2i(1, 2))
+	_act(rules, 0, "Roses at Summers End", Vector2i(0, 0))
+	_require(rules.charges(0)["wood"] == 0 and rules.charges(1)["wood"] == 0, "a Level IV left %s" % rules.charges(1))
+	rules._set_bar(0, "wood", 2)
+	_require(rules._monsters[1].get_effective_atk() == 5, "a teammate's charges give no bonus")
+	rules.fighter(0)["hp"] = 0
+	_require(rules.charges(1)["wood"] == 2 and not rules.team_charges(0).has("wind"),
+		"the bars after a fall are %s" % rules.team_charges(0))
+	# One area spell, two weak targets, one charge.
+	rules = _fresh([_unit(0, WALKER, 1, 2), _unit(1, "Wing of Sanctum", 1, 2), _unit(1, "Wing of Sanctum", 1, 1)])
+	rules._set_bar(1, "light", 3)
+	var hit := _targets(_act(rules, 0, "Bramble Crown", Vector2i(1, 2)), Rules.EVENT_HIT)
+	_require(hit.has(1) and hit.has(2) and rules.charges(1)["light"] == 2 and rules.charges(2)["light"] == 2,
+		"two weak hits on %s left %s" % [hit, rules.charges(1)])
+	# A summon finds its team's charge, also for an element nobody had.
+	rules = _fresh([_unit(0, CAT, 0, 2, {"extra_spells": [MONSTER_SPELL]}), _unit(1, SNOW, 0, 2)], TABLE)
+	rules._bars[0]["fire"] = 2
+	rules._monsters[0].resonance_bars.erase("fire")
+	var summoned := _act(rules, 0, MONSTER_SPELL, rules.legal_aims(0, MONSTER_SPELL)[0])
+	_require(not summoned.is_empty() and rules.charges(2).get("fire") == 2, "a summon came with %s" % rules.charges(2))
+
+
+## Everyone has their team's charge.
+func _require_shared(rules: Rules, when: String) -> void:
+	for id in rules.fighters.size():
+		var bars := rules.charges(id)
+		var team := rules.team_charges(int(rules.fighter(id)["team"]))
+		for element: String in bars:
+			if rules.is_alive(id):
+				_require(team.get(element) == bars[element], "after %s unit %d has %s and its team %s" % [when, id, bars, team])
 
 
 func _check_forecast() -> void:
@@ -671,6 +725,7 @@ func _require_invariants(rules: Rules, seed_value: int) -> void:
 			_require(rules.is_alive(summoner), "seed %d: summon %d outlived its summoner" % [seed_value, id])
 			_require(rules.summons_of(summoner).size() <= rules.fighter(summoner)["summon"], "seed %d: too many summons" % seed_value)
 	_require(summons.max() <= Rules.TEAM_SUMMON_CAP, "seed %d: the teams have %s summons" % [seed_value, summons])
+	_require_shared(rules, "a turn of seed %d" % seed_value)
 
 
 func _check_battles() -> void:

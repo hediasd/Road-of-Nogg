@@ -15,7 +15,7 @@ keeps bars per monster.
 - The AI climbs for its team and decides when a full bar is worth spending.
 - Walker of the Woods and Lilypad Tender can climb Wood together in a real
   battle.
-- The player can see both teams' bars without opening a window.
+- The player can see their team's bars without opening a window.
 
 ## Decisions and defaults
 
@@ -42,6 +42,15 @@ keeps bars per monster.
    and empties it; cooldowns belong to the fighter.
 7. Lilypad Tender carries `Barricade` (Level 1) and `Thornlash` (Level 2) in the
    pool, on top of its own kit. Both are existing Wood spells.
+
+### Henri's choice of how the bars look (2026-12-24)
+
+He sent a picture of the spell window's tabs: along the bottom of the screen, one such
+tab for each element of the **player's** team, with its code and three cubes, and the
+cubes turn while the charge is full. This settles SHR-2, which is not needed any more,
+and SHR-5 builds it. The enemy's bars were not asked for: ask him before adding them.
+SHR-5 takes its cubes from the one script that every charge on screen comes from, and
+adds the check that nobody draws their own.
 
 ### Open, and not blocking
 
@@ -174,7 +183,7 @@ Check 8 catches it; also run it at every turn of the probe's seeded battles.
   `powershell -NoProfile -ExecutionPolicy Bypass -File checks/run_probe_sweep.ps1 -Filter formation`
   passes. Record the probe's battle lengths and wins before and after.
 
-### SHR-2 — Sketch the team bars for Henri to choose from
+### SHR-2 — Sketch the team bars for Henri to choose from (dropped: he chose without it)
 
 **Model:** Opus 5 / GPT Sol
 
@@ -312,17 +321,20 @@ monster. The probe's text and width checks cover that.
 beside the menu, the boards, the feet bars and a moving camera, at every window
 size.
 
-**Depends on:** SHR-1, SHR-2, and **Henri's choice from the sketch page
-(blocking)**.
+**Depends on:** SHR-1. Henri has chosen the look; see "Henri's choice" above.
 
 **Touches:**
+- `ui/ElementCharges.gd` (new)
 - `battle/formation/FormationTeamBars.gd` (new)
 - `battle/formation/FormationBattle.gd`
+- `battle/arc_prototype/hud/ArcSpellWindow.gd`
+- `checks/battle/probe_ui_standards.gd` (new) and `checks/manifests/formation.json`
+- `AGENTS.md`
 - `checks/battle/probe_formation_battle.gd`
 - `docs/UI_DESIGN.md`
 
 **End state:**
-- The battle shows both teams' bars as in the chosen sketch, read from
+- The battle shows the player's team's bars as Henri chose, read from
   `FormationRules.team_charges`.
 - A bar changes when the action that changed it is seen, not when the rules
   compute it.
@@ -357,7 +369,7 @@ frames, not only the opening one.
 **Model rationale:** Acceptance is a judgement about readability and pace that
 the sessions that built it cannot fairly make.
 
-**Depends on:** SHR-1 to SHR-5.
+**Depends on:** SHR-1, SHR-3, SHR-4 and SHR-5.
 
 **Touches:**
 - `battle/formation/FormationTeamBars.gd` (small fixes)
@@ -390,9 +402,9 @@ interesting to watch.
 
 | Wave | Items | Why disjoint |
 |------|-------|--------------|
-| 1 | SHR-1, SHR-2 | the rules vs. a sketch page; convergence review after it |
-| 2 | SHR-3, SHR-4 | the AI and its probe vs. the pool file and its probe |
-| 3 | SHR-5 | waits for Henri's choice; writes the battle scene |
+| 1 | SHR-1 | — |
+| 2 | SHR-3, SHR-4, SHR-5 | the AI and its probe vs. the pool file and its probe vs. the battle scene |
+| 3 | — | convergence review |
 | 4 | SHR-6 | validation, standalone: acceptance is a judgement of look and feel |
 
 ## Deliberately excluded

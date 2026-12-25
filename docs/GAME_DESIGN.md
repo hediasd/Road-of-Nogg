@@ -338,6 +338,12 @@ and DEF. A critical hit or elemental weakness removes at most one charge from th
 Critical hits scale with Luck: each point grants 1% critical chance, capped at 15%. A critical hit deals 1.25x damage.
 When several bars tie, decay uses alphabetical element order for deterministic resolution.
 
+**Formation battle.** Each team shares one bar per element. Any unit with that
+element raises it, spends it and gets its bonus, summons included. Charges stay
+when the unit that added them falls. One action costs a team at most one charge,
+taken after the action. Cooldowns still belong to each monster. The other modes
+keep a bar per monster.
+
 ### Implementation status
 
 The rules above are the confirmed target design. Some are fully reachable

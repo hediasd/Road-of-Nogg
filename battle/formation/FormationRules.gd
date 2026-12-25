@@ -25,7 +25,10 @@
 ##   bonus, crit chance and bar decay.
 ## - The damage shape is the canonical one: ATK + damage - DEF, floor 1, times
 ##   the target race's multiplier per element, times 1.25 on a crit. A weak hit
-##   or a crit costs the target one bar, once per action. Spells never miss.
+##   or a crit costs a charge. Spells never miss.
+## - This battle's own: a Resonance bar belongs to the team, one per element. Every
+##   unit with the element raises it, spends it and has its bonus, summons too, and it
+##   stays when they fall. An action costs a team one charge at most, taken after it.
 ## - This battle's own: the grid, rows, reach, shapes, shares, the step, the
 ##   push, summons, the elementless actions, `HP_SCALE`, `DAMAGE_SCALE` and
 ##   `VARIANCE`. Catalog RADIUS, AREA_SHAPE, MIN_RANGE, height and line of sight
@@ -195,6 +198,9 @@ var variance := VARIANCE
 var _queue: Array[int] = []
 ## id -> Monster.
 var _monsters: Array = []
+## Each team's Resonance: element -> charge 0-3. Every unit's own bars are a copy, kept
+## by `_set_bar`, so the catalog `Monster` can go on answering `can_cast` and its bonus.
+var _bars: Array[Dictionary] = [{}, {}]
 ## id -> {action name: turns left} for the elementless actions, which the
 ## catalog `Monster` does not know.
 var _basic_cooldowns: Array[Dictionary] = []
@@ -227,6 +233,7 @@ var _start := {}
 func setup(roster: Array, seed_value: int, spell_table: Dictionary = {}) -> bool:
 	fighters.clear()
 	_monsters.clear()
+	_bars = [{}, {}]
 	_basic_cooldowns.clear()
 	_queue.clear()
 	_plans.clear()
@@ -319,10 +326,30 @@ func _add_unit(unit: Dictionary) -> int:
 	unit["defending"] = false
 	for spell_name in unit.get("extra_spells", []):
 		_add_extra_spell(monster, str(spell_name))
+	for element: String in monster.resonance_bars:
+		monster.resonance_bars[element] = int(_bars[int(unit["team"])].get(element, 0))
 	_monsters.append(monster)
 	_basic_cooldowns.append({})
 	fighters.append(unit)
 	return id
+
+
+## A team's charge, told to every unit of it that has the element, the fallen too.
+func _set_bar(team: int, element: String, charge: int) -> void:
+	_bars[team][element] = clampi(charge, 0, 3)
+	for id in fighters.size():
+		if int(fighters[id]["team"]) == team and _monsters[id].resonance_bars.has(element):
+			_monsters[id].resonance_bars[element] = _bars[team][element]
+
+
+## The one charge an action costs the team of its targets: from the highest bar of the
+## first of them that has any.
+func _dent(targets: Array[int]) -> void:
+	for target in targets:
+		var lost: Dictionary = _monsters[target].lose_one_resonance_bar()
+		if not lost.is_empty():
+			_set_bar(int(fighters[target]["team"]), lost["element"], lost["new_charge"])
+			return
 
 
 ## An extra spell joins the first set of its own element or opens a new one, as
@@ -597,7 +624,8 @@ func stand_ready(id: int) -> void:
 				if not monster.elements.has(element):
 					monster.elements.append(element)
 			for element in spell.getResonanceElements():
-				monster.resonance_bars[element] = 3
+				monster.resonance_bars[element] = 0
+				_set_bar(int(fighters[id]["team"]), element, 3)
 
 
 # --- What an action does ---
@@ -888,6 +916,8 @@ func act(actor_id: int, action: String, aim: Variant = null) -> Array[Dictionary
 			var pushes := crit and target_kind(action) == TARGET_FOE
 			_settle(events, actor_id, int(aim) if pushes else -1)
 		monster.record_cast(spell)
+		for element: String in monster.resonance_bars:
+			_set_bar(int(fighters[actor_id]["team"]), element, monster.get_resonance(element))
 	# The canonical turn end: cooldowns tick once per own turn, after acting.
 	monster.tick_cooldowns()
 	var resting: Dictionary = _basic_cooldowns[actor_id]
@@ -913,7 +943,7 @@ func _strike(events: Array[Dictionary], actor_id: int, target_id: int, basic: Di
 			_blow(actor_id, target_id, int(basic["damage"]), "none", STRIKE_SHARE),
 			crit, action, "none", index)
 	if any_crit:
-		_monsters[target_id].lose_one_resonance_bar()
+		_dent([target_id])
 	return any_crit
 
 
@@ -924,6 +954,7 @@ func _cast(events: Array[Dictionary], actor_id: int, spell, aim: Variant) -> boo
 		events.append(_event(EVENT_EMPTY, actor_id, -1, 0, false, spell.name, _first_element(spell)))
 		return false
 	var any_crit := false
+	var dented: Array[int] = []
 	var share := _spell_share(actor_id, spell.name, HERE)
 	for target in targets:
 		if spell.heals:
@@ -941,10 +972,11 @@ func _cast(events: Array[Dictionary], actor_id: int, spell, aim: Variant) -> boo
 					_blow(actor_id, target, int(line["damage"]), element, share), crit, spell.name, element)
 				decay = decay or _matchup(target, element) > 1.0
 			if decay:
-				_monsters[target].lose_one_resonance_bar()
+				dented.append(target)
 		else:
 			events.append(_event(EVENT_EFFECT, actor_id, target, 0, false, spell.name,
 				_first_element(spell)))
+	_dent(dented)
 	return any_crit
 
 
@@ -1132,6 +1164,16 @@ func _find_spell(id: int, spell_name: String):
 
 
 # --- Spell view, for the action window ---
+
+
+## Every Resonance bar the team has, element -> charge 0-3: one for each element a living
+## unit of it has, in the order the units joined.
+func team_charges(team: int) -> Dictionary:
+	var out := {}
+	for id in fighters.size():
+		if int(fighters[id]["team"]) == team and is_alive(id):
+			out.merge(charges(id))
+	return out
 
 
 ## Every Resonance bar the unit has, element -> charge 0-3.
