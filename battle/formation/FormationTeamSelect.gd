@@ -48,9 +48,9 @@ const MARK_FILL := Color8(110, 170, 255)
 
 const COLUMNS := 4
 const CELL_W := 36
-const CELL_H := 48
+const CELL_H := 43
 ## A sprite is drawn at its own pixel size, shrunk only when it is bigger than
-## this, as on the arena.
+## this and the pool does not keep it at its own size, as on the arena.
 const SPRITE_BOX := 32
 const PAD := 3
 const GAP := 3
@@ -165,7 +165,7 @@ func open(monsters: Array, limit: int, chosen: Array = []) -> void:
 		var image := _load_image(str(monster["texture"]))
 		var art := _used_art(image, monster.get("frame", Rect2i(Vector2i.ZERO, image.get_size())))
 		_portraits.append(ImageTexture.create_from_image(art))
-		_sprites.append(ImageTexture.create_from_image(_fit(art)))
+		_sprites.append(ImageTexture.create_from_image(art if monster.get("own_size", false) else _fit(art)))
 	_chosen.clear()
 	for slot in chosen:
 		_chosen.append(int(slot))

@@ -1105,5 +1105,103 @@
 				"Earth Spike"
 			]
 		]
+	},
+	{
+		"NAME": "Winter Night Mage",
+		"STATS": {
+			"HP": 36,
+			"ATK": 3,
+			"DEF": 3,
+			"SPD": 3,
+			"MOVE": 2,
+			"LUCK": 4,
+			"JUMP": 1,
+			"HP_GROWTH": 300,
+			"ATK_GROWTH": 50,
+			"DEF_GROWTH": 50
+		},
+		"ELEMENTS": [
+			"ice",
+			"darkness"
+		],
+		"RACE": "Shadogus",
+		"FAMILY": "Dark Mage",
+		"ARCHETYPE": "controller",
+		"BRAIN": "MageBrain",
+		"SPELLS": [
+			[
+				"Ice Punch",
+				"Ice Plume"
+			],
+			[
+				"Dark Bolt",
+				"Dark Nova"
+			]
+		]
+	},
+	{
+		"NAME": "Ruby Priest Cockatiel",
+		"STATS": {
+			"HP": 40,
+			"ATK": 3,
+			"DEF": 3,
+			"SPD": 4,
+			"MOVE": 3,
+			"LUCK": 4,
+			"JUMP": 1,
+			"HP_GROWTH": 300,
+			"ATK_GROWTH": 34,
+			"DEF_GROWTH": 50
+		},
+		"ELEMENTS": [
+			"light",
+			"wind"
+		],
+		"RACE": "Wingedos",
+		"FAMILY": "Crowned Birdo",
+		"ARCHETYPE": "leader",
+		"BRAIN": "SupportBrain",
+		"SPELLS": [
+			[
+				"Prayer",
+				"Mending",
+				"Holy Cross"
+			],
+			[
+				"Peck"
+			]
+		]
+	},
+	{
+		"NAME": "Polysaccasaurus",
+		"STATS": {
+			"HP": 52,
+			"ATK": 4,
+			"DEF": 5,
+			"SPD": 2,
+			"MOVE": 2,
+			"LUCK": 3,
+			"JUMP": 1,
+			"HP_GROWTH": 400,
+			"ATK_GROWTH": 34,
+			"DEF_GROWTH": 67
+		},
+		"ELEMENTS": [
+			"wood",
+			"earth"
+		],
+		"RACE": "Lizardon",
+		"FAMILY": "TBC",
+		"ARCHETYPE": "defender",
+		"BRAIN": "TacticalBrain",
+		"SPELLS": [
+			[
+				"Wood Splinter",
+				"Empower"
+			],
+			[
+				"Earth Spike"
+			]
+		]
 	}
 ]

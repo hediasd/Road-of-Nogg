@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: a turn, the fighter moving on the spot",
+	"view": [1280, 720],
+	"setup": {"state": "battle_menu", "slot": 12},
+	"shots": [0.0, 0.2, 0.45, 0.7, 0.9]
+}

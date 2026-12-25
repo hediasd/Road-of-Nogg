@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Dark Bolt",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 10,
+		"action": "Dark Bolt",
+		"aim": "B2"
+	},
+	"shots": [0.34, 0.68, 1.08, 1.35, 1.5, 1.85]
+}

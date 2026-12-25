@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Dark Nova",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 10,
+		"action": "Dark Nova",
+		"aim": "0,2"
+	},
+	"shots": [0.15, 0.3, 0.48, 0.6, 0.75, 1.1]
+}

@@ -3,7 +3,8 @@
 ##
 ## 1. POOL. The shipped file loads; every monster, sheet, frame and extra spell
 ##    is real; what `info` reports matches the catalog; bad data is refused with
-##    a reason. Slots 0 and 9 both know a levelled Wood spell.
+##    a reason. Slots 0 and 9 both know a levelled Wood spell. An idle loop's pictures
+##    share one size and the ground, and show for their time.
 ## 2. PLACEMENT. Four strikers, four leaders, a mixed team, the default team and
 ##    one alone stand where the rule puts them, labelled in the order chosen.
 ## 3. TEXT. For each owned monster, at 1280x720 and 1920x1080, with a full team
@@ -27,13 +28,15 @@ const Rules = preload("res://battle/formation/FormationRules.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+const IdleScript = preload("res://battle/formation/FormationIdle.gd")
 const HP_SCALE := preload("res://battle/arc_prototype/ArcBattleRules.gd").HP_SCALE
 
 const MARKER_OK := "FORMATION_SELECT_OK"
 const MARKER_FAIL := "FORMATION_SELECT_FAILURE"
 const VIEWS := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 const OWNED := ["Walker of the Woods", "Lesser Bigua", "Paper Cat", "Healer Mage", "Humility",
-	"Kraken Summoner", "Polar Weather Wizard", "Snowzilla", "Megidos", "Lilypad Tender"]
+	"Kraken Summoner", "Polar Weather Wizard", "Snowzilla", "Megidos", "Lilypad Tender",
+	"Winter Night Mage", "Ruby Priest Cockatiel", "Polysaccasaurus"]
 ## Slot -> its spells as the screen lists them, where the pool adds some to the catalog's.
 const WITH_EXTRAS := {9: [["Splash"], ["Wood Splinter", "Empower", "Barricade", "Thornlash"]]}
 ## Least space between text and the inside of its window's frame.
@@ -56,6 +59,7 @@ func _run() -> void:
 		_check_pool()
 		_check_shared_wood()
 		_check_refusals()
+		_check_idle()
 		_check_placement()
 		await _check_text()
 		await _check_scroll()
@@ -120,10 +124,47 @@ func _check_refusals() -> void:
 		bad[change[0]] = change[1]
 		_require(PoolScript.validate(bad) != "", "%s %s is accepted" % change)
 	for change: Array in [["MONSTER", "Nobody"], ["LEVEL", 0], ["TEXTURE", "res://nothing.png"],
-			["FRAME", [0, 0, 32]], ["EXTRA_SPELLS", ["Nothing"]]]:
+			["FRAME", [0, 0, 32]], ["EXTRA_SPELLS", ["Nothing"]], ["OWN_SIZE", 1], ["IDLE", [[0, 100]]]]:
 		var bad := good.duplicate(true)
 		bad["OWNED"][0][change[0]] = change[1]
 		_require(PoolScript.validate(bad) != "", "%s %s is accepted" % change)
+	# The Ice Golem's sheet is 144 wide: three pictures of 48, not four.
+	var moving := good.duplicate(true)
+	moving["OWNED"][0].merge({"FRAME": [0, 0, 48, 144], "OWN_SIZE": true, "IDLE": [[0, 100], [2, 50]]})
+	_require(PoolScript.validate(moving) == "", "a good idle loop is refused: %s" % PoolScript.validate(moving))
+	for steps: Variant in [[], [[0]], [[0, 0]], [[-1, 100]], [[3, 100]], "none"]:
+		moving["OWNED"][0]["IDLE"] = steps
+		_require(PoolScript.validate(moving) != "", "IDLE %s is accepted" % [steps])
+
+
+## Polysaccasaurus's idle loop: its pictures share one size, nothing drawn is cut off, the
+## feet stay on the ground, and the loop shows each picture for its time.
+func _check_idle() -> void:
+	var info: Dictionary = _pool.info(OWNED.find("Polysaccasaurus"))
+	var image: Image = SelectScript._load_image(info["texture"])
+	var frame: Rect2i = info["frame"]
+	var pictures := IdleScript.cut(image, frame, info["idle"])
+	_require(pictures.size() == 13, "the idle loop has %d pictures" % pictures.size())
+	for index in pictures.size():
+		var cell := image.get_region(Rect2i(frame.position + Vector2i(index * frame.size.x, 0), frame.size))
+		var used := pictures[index].get_used_rect()
+		_require(pictures[index].get_size() == pictures[0].get_size() and used.size == cell.get_used_rect().size,
+			"idle picture %d is cut to %s" % [index, used])
+		_require(used.end.y == pictures[index].get_height(), "idle picture %d leaves the ground" % index)
+	var sprite := Sprite3D.new()
+	var textures: Array[Texture2D] = []
+	for picture in pictures:
+		textures.append(ImageTexture.create_from_image(picture))
+	var idle := IdleScript.new()
+	idle.setup(sprite, textures, info["idle"])
+	_require(sprite.texture == textures[0], "the idle loop does not open on its first picture")
+	# 110 ms of picture 0, then 60 of picture 1; the second round (1.1 s in) opens on the blink.
+	for moment: Array in [[0.10, 0], [0.12, 1], [0.18, 2], [1.05, 11], [1.15, 12], [1.25, 1]]:
+		_require(idle.picture_at(moment[0]) == moment[1], "at %s s the loop shows %d" % [moment[0], idle.picture_at(moment[0])])
+	idle._process(0.12)
+	_require(sprite.texture == textures[1], "the idle loop does not change the sprite")
+	idle.free()
+	sprite.free()
 
 
 func _check_placement() -> void:
@@ -331,27 +372,27 @@ func _check_input() -> void:
 	_key(KEY_LEFT)
 	_key(KEY_UP)
 	_require(_screen.cursor() == 0, "the cursor leaves the top left corner for %d" % _screen.cursor())
-	for step in 3:
+	for step in 4:
 		_key(KEY_DOWN)
-	_require(_screen.is_on_start() and _screen.cursor() == 8, "three Downs do not reach Start")
+	_require(_screen.is_on_start() and _screen.cursor() == 12, "four Downs do not reach Start")
 	_key(KEY_ENTER)
 	_require(_started.is_empty() and _screen.refusal() != "", "an empty team starts, or is refused silently")
 	_key(KEY_UP)
-	_require(not _screen.is_on_start() and _screen.cursor() == 8, "Up from Start goes to %d" % _screen.cursor())
+	_require(not _screen.is_on_start() and _screen.cursor() == 12, "Up from Start goes to %d" % _screen.cursor())
 	_key(KEY_ENTER)
-	_require(_screen.chosen() == ([8] as Array[int]) and _screen.refusal() == "", "Enter chooses %s" % [_screen.chosen()])
+	_require(_screen.chosen() == ([12] as Array[int]) and _screen.refusal() == "", "Enter chooses %s" % [_screen.chosen()])
 	for slot in [0, 6, 3]:
 		_mouse(slot, true)
-	_require(_screen.chosen() == ([8, 0, 6, 3] as Array[int]), "clicks choose %s" % [_screen.chosen()])
+	_require(_screen.chosen() == ([12, 0, 6, 3] as Array[int]), "clicks choose %s" % [_screen.chosen()])
 	_mouse(5, false)
 	_require(_screen.cursor() == 5 and _screen.chosen().size() == 4, "hovering does not only move the cursor")
 	_mouse(5, true)
-	_require(_screen.chosen() == ([8, 0, 6, 3] as Array[int]) and _shows(SelectScript.WORD_FULL),
+	_require(_screen.chosen() == ([12, 0, 6, 3] as Array[int]) and _shows(SelectScript.WORD_FULL),
 		"a fifth pick is taken, or refused silently")
 	_mouse(0, true)
-	_require(_screen.chosen() == ([8, 6, 3] as Array[int]), "a click on a chosen monster leaves %s" % [_screen.chosen()])
-	_key(KEY_DOWN)
-	_key(KEY_DOWN)
+	_require(_screen.chosen() == ([12, 6, 3] as Array[int]), "a click on a chosen monster leaves %s" % [_screen.chosen()])
+	for step in 3:
+		_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	_require(_screen.chosen() == ([6, 3] as Array[int]), "Enter on a chosen monster leaves %s" % [_screen.chosen()])
 	_key(KEY_DOWN)

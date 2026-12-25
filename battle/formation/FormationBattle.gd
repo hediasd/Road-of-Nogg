@@ -55,6 +55,7 @@ const Paths = preload("res://battle/BattleOutputPaths.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
+const IdleScript = preload("res://battle/formation/FormationIdle.gd")
 
 const TEAM_A := RulesScript.TEAM_A
 const TEAM_B := RulesScript.TEAM_B
@@ -93,7 +94,8 @@ const OPTION_ROWS := [
 ]
 const ORDER_VALUES := [AIScript.ORDER_ANY, AIScript.ORDER_WEAKEST, AIScript.ORDER_STRONGEST]
 
-## Sprites are fitted inside a SPRITE_BOX square and share one pixel size.
+## Sprites are fitted inside a SPRITE_BOX square, unless the pool keeps them at their own
+## size, and share one pixel size.
 const SPRITE_BOX := 32
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
@@ -564,7 +566,8 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Unit_%d" % int(entry["id"])
 
-	var art := _unit_art(entry)
+	var pictures := _unit_art(_art_source(entry))
+	var art := pictures[0]
 	var sprite := Sprite3D.new()
 	sprite.name = "Sprite"
 	sprite.texture = ImageTexture.create_from_image(art)
@@ -579,6 +582,14 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	var width := float(art.get_width()) * SPRITE_PIXEL_SIZE
 	sprite.position.y = height * 0.5
 	root.add_child(sprite)
+	if pictures.size() > 1:
+		var textures: Array[Texture2D] = []
+		for picture in pictures:
+			textures.append(ImageTexture.create_from_image(picture))
+		var idle := IdleScript.new()
+		idle.name = "Idle"
+		idle.setup(sprite, textures, _art_source(entry)["idle"])
+		sprite.add_child(idle)
 
 	var shadow := MeshInstance3D.new()
 	shadow.name = "Shadow"
@@ -592,35 +603,41 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	return {"root": root, "sprite": sprite, "shadow": shadow, "height": height}
 
 
-## The unit's sprite. A summon whose table entry has no sheet borrows the pool's
-## for that monster; a monster with no sheet anywhere is a plain block, with an
-## error.
-func _unit_art(entry: Dictionary) -> Image:
-	var source := entry
-	if not source.has("texture"):
+## What says how to draw the unit: its own entry, or for a summon whose table entry has no
+## sheet, the pool's for that monster.
+func _art_source(entry: Dictionary) -> Dictionary:
+	if not entry.has("texture"):
 		for slot in pool.size():
 			var owned: Dictionary = pool.info(slot)
 			if owned["monster"] == entry["monster"]:
-				source = owned
-				break
+				return owned
+	return entry
+
+
+## The unit's pictures: one, or all of its idle loop's. A monster with no sheet anywhere is
+## a plain block, with an error.
+func _unit_art(source: Dictionary) -> Array[Image]:
 	var texture: Texture2D = load(str(source["texture"])) if source.has("texture") else null
 	if texture == null:
-		push_error("FormationBattle: no sprite for %s" % entry["monster"])
+		push_error("FormationBattle: no sprite for %s" % source["monster"])
 		var block := Image.create(16, 24, false, Image.FORMAT_RGBA8)
 		block.fill(Color.MAGENTA)
-		return block
+		return [block]
 	var image := texture.get_image()
-	return fit_sprite(image, source.get("frame", Rect2i(Vector2i.ZERO, image.get_size())))
+	var frame: Rect2i = source.get("frame", Rect2i(Vector2i.ZERO, image.get_size()))
+	if source.has("idle"):
+		return IdleScript.cut(image, frame, source["idle"])
+	return [fit_sprite(image, frame, source.get("own_size", false))]
 
 
 ## The opaque part of `frame`, scaled down with nearest-neighbour to fit a
-## SPRITE_BOX square when it is bigger. Never scaled up.
-static func fit_sprite(image: Image, frame: Rect2i) -> Image:
+## SPRITE_BOX square when it is bigger, unless it keeps its own size. Never scaled up.
+static func fit_sprite(image: Image, frame: Rect2i, own_size: bool = false) -> Image:
 	var cell := image.get_region(frame)
 	var used := cell.get_used_rect()
 	var art := cell.get_region(used) if used.size != Vector2i.ZERO else cell
 	var longest := maxi(art.get_width(), art.get_height())
-	if longest > SPRITE_BOX:
+	if longest > SPRITE_BOX and not own_size:
 		var scale := float(SPRITE_BOX) / float(longest)
 		art.resize(maxi(1, roundi(art.get_width() * scale)),
 			maxi(1, roundi(art.get_height() * scale)), Image.INTERPOLATE_NEAREST)
