@@ -3,7 +3,7 @@ extends SceneTree
 const BattleMapFactoryScript = preload("res://content/BattleMapFactory.gd")
 const ManifestScript = preload("res://battle/BattleMapAssetManifest.gd")
 
-const MAIN_SCENE := "res://scenes/HexBattle.tscn"
+const MAIN_SCENE := "res://scenes/WorldMapDebugScene.tscn"
 const DEBUG_SCENE := "res://scenes/HexBattleDebugScene.tscn"
 
 ## Retired by this item. Each must be gone from disk AND unreferenced by anything that remains --
@@ -63,7 +63,7 @@ var failures: Array[String] = []
 
 
 func _init() -> void:
-	_checkMainSceneIsHex()
+	_checkMainSceneIsWorldMap()
 	_checkRetiredAreGoneAndUnreferenced()
 	_checkPreservedSurvive()
 	_checkNestedBattleDataIsExported()
@@ -95,7 +95,7 @@ func _readText(path: String) -> String:
 	return text
 
 
-func _checkMainSceneIsHex() -> void:
+func _checkMainSceneIsWorldMap() -> void:
 	var settings := _readText("res://project.godot")
 	_require(settings.contains('run/main_scene="%s"' % MAIN_SCENE),
 		"project.godot does not name %s as the main scene" % MAIN_SCENE)
