@@ -20,6 +20,7 @@
 		{"script": "res://checks/worldmap/probe_tile_format.gd", "marker": "WORLD MAP TILE FORMAT OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_tileset_ids.gd", "marker": "WORLD MAP TILESET IDS OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_water_layer.gd", "marker": "WORLD MAP WATER LAYER OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
-		{"script": "res://checks/worldmap/probe_world_map_layout.gd", "marker": "WORLD MAP LAYOUT OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/worldmap/probe_world_map_layout.gd", "marker": "WORLD MAP LAYOUT OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/worldmap/probe_world_map_screen.gd", "marker": "WORLD MAP SCREEN OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }
