@@ -62,7 +62,8 @@ const NUMBER_CLEARANCE := 0.12
 ## neighbour's prints over one still showing.
 const NUMBER_DROP := 2.1
 
-## id -> {entry, tile, root, sprite, shadow, height, rest, motion}. `tile` is the one the
+## id -> {entry, tile, root, sprite, shadow, height, rest, motion} and, for one drawn in
+## several pictures, `animation`. `tile` is the one the
 ## unit is shown on, `rest` where it stands when nothing moves it, and `motion` the tween
 ## moving it now. Others only read it.
 var units := {}
@@ -173,6 +174,7 @@ func _is_turret(id: int) -> bool:
 ##             or "": nothing goes before the events. Any other name is a spell: the
 ##             caster flashes, its effect starts with that, and the events follow on the
 ##             effect's impact. A name without an effect has them follow CAST_TIME later.
+##             An actor with attack pictures plays them as an action that can hit begins.
 ##   events    as `FormationRules.act` returns them. Read are `kind`, `target`,
 ##             `amount`, `crit`, `strike` and, for a move or a push, `to`.
 ##   landing   where it lands, as `FormationRules.affected` tells it before the
@@ -183,6 +185,9 @@ func play(actor: int, action: String, events: Array, landing: Dictionary = {}, f
 	_seconds = 0.0
 	_boards.quiet = (landing.get("targets", []) as Array).size() > 1
 	var strikes := RulesScript.is_basic(action)
+	if events.any(func(event: Dictionary) -> bool: return event["kind"] in [RulesScript.EVENT_HIT, RulesScript.EVENT_MISS]) \
+			and action != "" and units[actor].has("animation"):
+		units[actor]["animation"].attack()
 	if strikes:
 		var foes := {}
 		for event: Dictionary in events:

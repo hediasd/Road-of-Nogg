@@ -13,8 +13,9 @@
 		{"MONSTER": "Megidos", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [64, 80, 32, 32]},
 		{"MONSTER": "Lilypad Tender", "LEVEL": 1, "TEXTURE": "res://assets/textures/Croak.png", "FRAME": [0, 0, 48, 32], "EXTRA_SPELLS": ["Barricade", "Thornlash"]},
 		{"MONSTER": "Winter Night Mage", "LEVEL": 1, "TEXTURE": "res://assets/textures/Winter Night Mage.png"},
-		{"MONSTER": "Ruby Priest Cockatiel", "LEVEL": 1, "TEXTURE": "res://assets/textures/Ruby Priest Cockatiel.png", "OWN_SIZE": true},
-		{"MONSTER": "Polysaccasaurus", "LEVEL": 1, "TEXTURE": "res://assets/textures/Polysaccasaurus.png", "FRAME": [0, 0, 61, 39], "OWN_SIZE": true,
-			"IDLE": [[0, 110], [1, 60], [2, 140], [3, 60], [4, 110], [5, 70], [6, 110], [7, 60], [8, 140], [9, 60], [10, 110], [11, 70], [12, 110], [1, 60], [2, 140], [3, 60], [4, 110], [5, 70], [6, 110], [7, 60], [8, 140], [9, 60], [10, 110], [11, 70]]}
+		{"MONSTER": "Ruby Priest Cockatiel", "LEVEL": 1, "TEXTURE": "res://assets/textures/Ruby Priest Cockatiel.png"},
+		{"MONSTER": "Polysaccasaurus", "LEVEL": 1, "TEXTURE": "res://assets/textures/Polysaccasaurus.png", "FRAME": [0, 0, 61, 39],
+			"IDLE": [[0, 110], [1, 60], [2, 140], [3, 60], [4, 110], [5, 70], [6, 110], [7, 60], [8, 140], [9, 60], [10, 110], [11, 70], [12, 110], [1, 60], [2, 140], [3, 60], [4, 110], [5, 70], [6, 110], [7, 60], [8, 140], [9, 60], [10, 110], [11, 70]],
+			"ATTACK": [[13, 120], [14, 420], [13, 80]]}
 	]
 }

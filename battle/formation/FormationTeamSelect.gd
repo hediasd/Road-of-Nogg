@@ -5,8 +5,13 @@
 ## elements, HP, name, portrait) and two panes under it of about the same width:
 ## the stats with race and family, and the spells by element set with the
 ## passives last. The three share their borders, like the action window and its
-## ledger. Right half: four columns of sprites, a light blue window outline on
+## ledger. Right half: three columns of sprites, a light blue window outline on
 ## every chosen monster, the count, and Start.
+##
+## The sprites are shown at the size they were drawn. ROWS rows of them fit; when there are
+## more, the list scrolls by whole rows, gliding, and a scrollbar stands on its right. The
+## wheel scrolls it, the scrollbar can be clicked and dragged, and the cursor takes the list
+## along.
 ##
 ## Stats sit in two columns of four places, filled row by row; STAT_KEYS says
 ## which stat takes which place, and an empty key leaves its place empty.
@@ -46,18 +51,22 @@ const CHOSEN_FILL := Color8(30, 42, 52)
 ## The chosen monsters' outline: the window frame, tinted.
 const MARK_FILL := Color8(110, 170, 255)
 
-const COLUMNS := 4
-const CELL_W := 36
-const CELL_H := 43
-## A sprite is drawn at its own pixel size, shrunk only when it is bigger than
-## this and the pool does not keep it at its own size, as on the arena.
-const SPRITE_BOX := 32
+const COLUMNS := 3
+const ROWS := 3
+## Room for the largest sprite, 47 by 48.
+const CELL_W := 48
+const CELL_H := 58
+const BAR_W := 4
+const BAR_GAP := 2
+const BAR_TRACK := Color8(30, 36, 38)
+## Of the way still to go, how much a scroll covers in a second: e to the minus this is left.
+const GLIDE := 22.0
 const PAD := 3
 const GAP := 3
 
 ## The whole screen: the 427x240 canvas less its margins.
 const BLOCK := Vector2i(411, 224)
-const RIGHT_W := (FRAME_BORDER + PAD) * 2 + COLUMNS * CELL_W
+const RIGHT_W := (FRAME_BORDER + PAD) * 2 + COLUMNS * CELL_W + BAR_GAP + BAR_W
 const LEFT_W := BLOCK.x - GAP - RIGHT_W
 ## Wide enough for two stat columns and the longest family the pool shows
 ## today; the spell list takes the rest and cuts the names that do not fit.
@@ -121,7 +130,6 @@ var name_font_size := Fonts.NAME_FONT_SIZE
 var _monsters: Array = []
 var _limit := 0
 var _sprites: Array[Texture2D] = []
-var _portraits: Array[Texture2D] = []
 var _chosen: Array[int] = []
 var _cursor := 0
 var _on_start := false
@@ -136,6 +144,14 @@ var _card := -1
 var _card_t := Details.FADE
 ## The spell's window is drawn on a layer of its own, above the screen's hole.
 var _card_layer := Node2D.new()
+## The sprites are drawn on a layer of their own too, which cuts them at the list's edges.
+var _list_layer := Control.new()
+var _list_hole := ShaderMaterial.new()
+## The first row in view, and how far down the list is drawn, in pixels: it glides there.
+var _top := 0
+var _list_y := 0.0
+## Where on the scrollbar's handle the mouse holds it, or -1.
+var _grip := -1
 var _hole := ShaderMaterial.new()
 var _painter := Painter.new(self)
 var _card_painter := Painter.new(_card_layer)
@@ -149,6 +165,12 @@ static var _outline_box: StyleBoxTexture
 func _init() -> void:
 	_hole.shader = HOLE_SHADER
 	material = _hole
+	_list_hole.shader = HOLE_SHADER
+	_list_layer.material = _list_hole
+	_list_layer.clip_contents = true
+	_list_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_list_layer.draw.connect(_draw_list)
+	add_child(_list_layer)
 	_card_layer.draw.connect(_draw_card)
 	add_child(_card_layer)
 	add_child(_tip)
@@ -160,16 +182,18 @@ func open(monsters: Array, limit: int, chosen: Array = []) -> void:
 	_monsters = monsters
 	_limit = limit
 	_sprites.clear()
-	_portraits.clear()
 	for monster: Dictionary in _monsters:
 		var image := _load_image(str(monster["texture"]))
 		var art := _used_art(image, monster.get("frame", Rect2i(Vector2i.ZERO, image.get_size())))
-		_portraits.append(ImageTexture.create_from_image(art))
-		_sprites.append(ImageTexture.create_from_image(art if monster.get("own_size", false) else _fit(art)))
+		_sprites.append(ImageTexture.create_from_image(art))
 	_chosen.clear()
 	for slot in chosen:
 		_chosen.append(int(slot))
 	_cursor = _chosen[0] if not _chosen.is_empty() else 0
+	_top = 0
+	_grip = -1
+	show_slot(_cursor)
+	_list_y = float(_top * CELL_H)
 	_on_start = false
 	_refuse_t = REFUSE_TIME
 	_fade_t = FADE
@@ -182,6 +206,7 @@ func open(monsters: Array, limit: int, chosen: Array = []) -> void:
 func close() -> void:
 	visible = false
 	_card = -1
+	_grip = -1
 
 
 ## The chosen slots, in order. A copy.
@@ -220,6 +245,8 @@ func handle_input(event: InputEvent, canvas_scale: int) -> bool:
 			return used
 	if event is InputEventMouse:
 		var point := _canvas_point(event as InputEventMouse, canvas_scale)
+		if _scroll_input(event as InputEventMouse, point):
+			return true
 		var slot := slot_at(point)
 		var over_start := start_rect().has_point(point)
 		if event is InputEventMouseMotion:
@@ -258,6 +285,51 @@ func handle_input(event: InputEvent, canvas_scale: int) -> bool:
 	else:
 		return false
 	return true
+
+
+## The wheel over the Team window, and the mouse on the scrollbar. True when it was used.
+func _scroll_input(event: InputEventMouse, point: Vector2i) -> bool:
+	if event is InputEventMouseMotion:
+		if _grip == -1:
+			return false
+		_drag_to(point.y)
+		return true
+	var button := event as InputEventMouseButton
+	if button == null or _last_top() == 0:
+		return false
+	if button.button_index == MOUSE_BUTTON_LEFT:
+		if not button.pressed:
+			var held := _grip != -1
+			_grip = -1
+			return held
+		if not bar_rect().has_point(point):
+			return false
+		var handle := handle_rect()
+		_grip = point.y - handle.position.y if handle.has_point(point) else handle.size.y / 2
+		_drag_to(point.y)
+		return true
+	if not button.pressed or not button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+			or not pool_rect().has_point(point):
+		return false
+	_scroll_to(_top + (1 if button.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+	if slot_at(point) != -1:
+		_point_at(slot_at(point))
+	return true
+
+
+func _drag_to(y: int) -> void:
+	var bar := bar_rect()
+	_scroll_to(roundi(float(y - _grip - bar.position.y) * _last_top() / (bar.size.y - handle_rect().size.y)))
+
+
+func _scroll_to(row: int) -> void:
+	_top = clampi(row, 0, _last_top())
+	queue_redraw()
+
+
+## Scrolls no further than it takes to have the slot in view.
+func show_slot(slot: int) -> void:
+	_scroll_to(clampi(_top, slot / COLUMNS - ROWS + 1, slot / COLUMNS))
 
 
 ## Input while the spell's window is open. A click or Esc that closes it is used
@@ -314,6 +386,7 @@ func _move(dx: int, dy: int) -> void:
 
 func _point_at(slot: int) -> void:
 	_on_start = false
+	show_slot(slot)
 	if slot != _cursor:
 		_cursor = slot
 		_fade_t = 0.0
@@ -371,7 +444,11 @@ func _process(delta: float) -> void:
 	_card_t += delta
 	_fade_t = minf(FADE, _fade_t + delta)
 	_refuse_t = minf(REFUSE_TIME, _refuse_t + delta)
+	_list_y = lerpf(float(_top * CELL_H), _list_y, exp(-GLIDE * delta))
+	if absf(_list_y - _top * CELL_H) < 0.5:
+		_list_y = float(_top * CELL_H)
 	queue_redraw()
+	_list_layer.queue_redraw()
 	_card_layer.queue_redraw()
 	_tip.look(_card_painter.statuses if _card != -1 else [], _pointer, Vector2i(size), delta)
 
@@ -402,10 +479,36 @@ func pool_rect() -> Rect2i:
 	return Rect2i(block.end.x - RIGHT_W, block.position.y, RIGHT_W, BLOCK.y)
 
 
-func cell_rect(slot: int) -> Rect2i:
+## The room the sprites are seen in.
+func list_rect() -> Rect2i:
 	var inner := pool_rect().grow(-(FRAME_BORDER + PAD))
-	return Rect2i(inner.position.x + slot % COLUMNS * CELL_W,
-		inner.position.y + HEADER_H + slot / COLUMNS * CELL_H, CELL_W, CELL_H)
+	return Rect2i(inner.position.x, inner.position.y + HEADER_H, COLUMNS * CELL_W, ROWS * CELL_H)
+
+
+## A monster's place once the list has come to rest; outside `list_rect` when its row is
+## not in view.
+func cell_rect(slot: int) -> Rect2i:
+	var list := list_rect()
+	return Rect2i(list.position.x + slot % COLUMNS * CELL_W,
+		list.position.y + (slot / COLUMNS - _top) * CELL_H, CELL_W, CELL_H)
+
+
+## The last row the list can start on: 0 when all of it is in view.
+func _last_top() -> int:
+	return maxi(0, ceili(_monsters.size() / float(COLUMNS)) - ROWS)
+
+
+## The scrollbar, and its handle, as long as the part of the list in view.
+func bar_rect() -> Rect2i:
+	var list := list_rect()
+	return Rect2i(list.end.x + BAR_GAP, list.position.y, BAR_W, list.size.y)
+
+
+func handle_rect() -> Rect2i:
+	var bar := bar_rect()
+	var long := bar.size.y * ROWS / (_last_top() + ROWS)
+	var way := _list_y / (_last_top() * CELL_H) if _last_top() > 0 else 0.0
+	return Rect2i(bar.position.x, bar.position.y + roundi((bar.size.y - long) * way), BAR_W, long)
 
 
 func start_rect() -> Rect2i:
@@ -415,6 +518,8 @@ func start_rect() -> Rect2i:
 
 ## The slot under a canvas point, or -1.
 func slot_at(point: Vector2i) -> int:
+	if not list_rect().has_point(point):
+		return -1
 	for slot in _monsters.size():
 		if cell_rect(slot).has_point(point):
 			return slot
@@ -683,10 +788,14 @@ func _draw() -> void:
 		STATS_W - (FRAME_BORDER + TEXT_PAD) * 2, 1), RULE)
 	if _card != -1:
 		_highlight(spell_rect(_card))
-	for slot in _monsters.size():
-		_draw_cell(slot)
-	for mark: Dictionary in chosen_marks():
-		_outline(mark["rect"], mark["tint"])
+	var list := list_rect()
+	_list_layer.position = list.position
+	_list_layer.size = list.size
+	_list_hole.set_shader_parameter("hole", Vector4(under.position.x - list.position.x,
+		under.position.y - list.position.y, under.size.x, under.size.y))
+	if _last_top() > 0:
+		fill(bar_rect(), BAR_TRACK)
+		_highlight(handle_rect())
 	if _on_start:
 		_highlight(start_rect())
 	for item: Dictionary in items():
@@ -706,17 +815,28 @@ func _draw_card() -> void:
 			_card_painter.paint(item, clampf(_card_t / Details.FADE, 0.0, 1.0))
 
 
-func _draw_cell(slot: int) -> void:
-	var cell := cell_rect(slot)
-	if slot == _cursor and not _on_start:
-		# Inside a chosen cell's outline, so its square corners do not show past
-		# the outline's round ones.
-		_highlight(cell.grow(-2) if _chosen.has(slot) else cell)
-	elif _chosen.has(slot):
-		fill(cell.grow(-1), CHOSEN_FILL)
-	var art := Vector2i(_sprites[slot].get_size())
-	var bob := 1 if slot == _cursor and not _on_start and fmod(_clock * BOB_HZ, 1.0) >= 0.5 else 0
-	draw_texture(_sprites[slot], Vector2(cell.position.x + (CELL_W - art.x) / 2, cell.end.y - 3 - art.y - bob))
+## The monsters, on their own layer, in its pixels. A chosen one's outline goes under its
+## sprite, which may be as wide as the cell.
+func _draw_list() -> void:
+	var shift := -list_rect().position + Vector2i(0, _top * CELL_H - roundi(_list_y))
+	for slot in _monsters.size():
+		var cell := cell_rect(slot)
+		cell.position += shift
+		if slot == _cursor and not _on_start:
+			# Inside a chosen cell's outline, so its square corners do not show past
+			# the outline's round ones.
+			_highlight(cell.grow(-2) if _chosen.has(slot) else cell, _list_layer)
+		elif _chosen.has(slot):
+			_list_layer.draw_rect(Rect2(cell.grow(-1)), CHOSEN_FILL)
+	for mark: Dictionary in chosen_marks():
+		_outline(Rect2i(mark["rect"].position + shift, mark["rect"].size), mark["tint"])
+	for slot in _monsters.size():
+		var cell := cell_rect(slot)
+		cell.position += shift
+		var art := Vector2i(_sprites[slot].get_size())
+		var bob := 1 if slot == _cursor and not _on_start and fmod(_clock * BOB_HZ, 1.0) >= 0.5 else 0
+		_list_layer.draw_texture(_sprites[slot],
+			Vector2(cell.position.x + (CELL_W - art.x) / 2, cell.end.y - 5 - art.y - bob))
 
 
 ## The window frame's border alone, tinted, over whatever is inside it.
@@ -724,28 +844,28 @@ func _outline(rect: Rect2i, tint: Color) -> void:
 	if _outline_box == null:
 		_outline_box = Painter.frame_style(false)
 	_outline_box.modulate_color = tint
-	draw_style_box(_outline_box, Rect2(rect))
+	_list_layer.draw_style_box(_outline_box, Rect2(rect))
 
 
 ## The sprite enlarged and cut at the chest, filling the plate's right end.
 func _draw_portrait(fade: float) -> void:
 	var inner := plate_rect().grow(-FRAME_BORDER)
 	var box := Rect2i(inner.end.x - PORTRAIT_W, inner.position.y, PORTRAIT_W, inner.size.y)
-	var art := Vector2i(_portraits[_cursor].get_size())
+	var art := Vector2i(_sprites[_cursor].get_size())
 	var crop := Vector2i(mini(art.x, box.size.x / PORTRAIT_SCALE), mini(art.y, box.size.y / PORTRAIT_SCALE))
 	var shown := crop * PORTRAIT_SCALE
-	draw_texture_rect_region(_portraits[_cursor],
+	draw_texture_rect_region(_sprites[_cursor],
 		Rect2(Vector2(box.position.x + (box.size.x - shown.x) / 2, box.end.y - shown.y), shown),
 		Rect2(Vector2((art.x - crop.x) / 2, 0), crop), Color(Color.WHITE, fade))
 
 
 ## The action menu's selection bar, over any rect.
-func _highlight(bar: Rect2i) -> void:
-	fill(bar.grow(-1), Menu.HIGHLIGHT_FILL)
-	fill(Rect2i(bar.position.x, bar.position.y, bar.size.x - 1, 1), Menu.HIGHLIGHT_LIGHT)
-	fill(Rect2i(bar.position.x, bar.position.y, 1, bar.size.y - 1), Menu.HIGHLIGHT_LIGHT)
-	fill(Rect2i(bar.position.x + 1, bar.end.y - 1, bar.size.x - 1, 1), Menu.HIGHLIGHT_DARK)
-	fill(Rect2i(bar.end.x - 1, bar.position.y + 1, 1, bar.size.y - 1), Menu.HIGHLIGHT_DARK)
+func _highlight(bar: Rect2i, on: CanvasItem = self) -> void:
+	on.draw_rect(Rect2(bar.grow(-1)), Menu.HIGHLIGHT_FILL)
+	on.draw_rect(Rect2(bar.position.x, bar.position.y, bar.size.x - 1, 1), Menu.HIGHLIGHT_LIGHT)
+	on.draw_rect(Rect2(bar.position.x, bar.position.y, 1, bar.size.y - 1), Menu.HIGHLIGHT_LIGHT)
+	on.draw_rect(Rect2(bar.position.x + 1, bar.end.y - 1, bar.size.x - 1, 1), Menu.HIGHLIGHT_DARK)
+	on.draw_rect(Rect2(bar.end.x - 1, bar.position.y + 1, 1, bar.size.y - 1), Menu.HIGHLIGHT_DARK)
 
 
 static func _load_image(path: String) -> Image:
@@ -763,16 +883,3 @@ static func _used_art(image: Image, region: Rect2i) -> Image:
 	var cell := image.get_region(region)
 	var used := cell.get_used_rect()
 	return cell.get_region(used) if used.size != Vector2i.ZERO else cell
-
-
-## Shrunk with nearest-neighbour to a SPRITE_BOX square when bigger, as the
-## arena does it, so a monster looks the same here and on its tile.
-static func _fit(art: Image) -> Image:
-	var longest := maxi(art.get_width(), art.get_height())
-	if longest <= SPRITE_BOX:
-		return art
-	var out := art.duplicate() as Image
-	var ratio := float(SPRITE_BOX) / float(longest)
-	out.resize(maxi(1, roundi(art.get_width() * ratio)), maxi(1, roundi(art.get_height() * ratio)),
-		Image.INTERPOLATE_NEAREST)
-	return out

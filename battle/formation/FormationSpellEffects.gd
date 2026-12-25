@@ -30,6 +30,8 @@ const TEAM_A := 0
 const ON_SCREEN := ["cross_filter_sparkles"]
 ## How large the effects are drawn. One half puts one of their cells on one tile.
 const SIZE := 0.5
+## A sprite of 32 px, in tiles: the most an effect round a body grows with it.
+const LARGEST_BODY := 0.96
 
 ## SIZE, except where a check renders others.
 var size := SIZE
@@ -166,16 +168,16 @@ func _footprint(tiles: Array, centres: Array[Vector3], told: Transform3D) -> Foo
 
 
 ## The box a unit fills around its feet. The effects that go round a body grow with it from
-## a standard one, and at that size they take up a cell. The largest sprites nearly fill a
-## tile, so here a sprite one tile large counts as a standard body and smaller ones as less:
-## told of all their width, a cage would stand on the tiles beside.
+## a standard one, and at that size they take up a cell. So here a sprite one tile large
+## counts as a standard body and a smaller one as less. One over LARGEST_BODY, either way,
+## counts as that: told of all its size, a cage would stand on the tiles beside.
 func _body(unit: Dictionary, real: bool) -> AABB:
 	var sprite := unit["sprite"] as Sprite3D
 	var width := sprite.texture.get_width() * sprite.pixel_size
 	var height := float(unit["height"])
 	if not real:
-		width *= Cells.STANDARD_BODY_WIDTH_U
-		height *= Cells.STANDARD_BODY_TOP_U
+		width = minf(width, LARGEST_BODY) * Cells.STANDARD_BODY_WIDTH_U
+		height = minf(height, LARGEST_BODY) * Cells.STANDARD_BODY_TOP_U
 	return AABB(Vector3(-width * 0.5, 0.0, -width * 0.5), Vector3(width, height, width))
 
 

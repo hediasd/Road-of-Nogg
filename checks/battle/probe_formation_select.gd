@@ -19,7 +19,7 @@
 ##    cursor, choose, remove, refuse a fifth, refuse an empty start, and start.
 ##    A click on a spell opens its window; a second click, a click elsewhere,
 ##    Esc, a right click or a key closes it, and while it is open the mouse
-##    does not move the cursor or choose.
+##    does not move the cursor or choose. The wheel and the scrollbar scroll the list.
 
 extends SceneTree
 
@@ -28,7 +28,7 @@ const Rules = preload("res://battle/formation/FormationRules.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
-const IdleScript = preload("res://battle/formation/FormationIdle.gd")
+const AnimationScript = preload("res://battle/formation/FormationAnimation.gd")
 const HP_SCALE := preload("res://battle/arc_prototype/ArcBattleRules.gd").HP_SCALE
 
 const MARKER_OK := "FORMATION_SELECT_OK"
@@ -59,7 +59,7 @@ func _run() -> void:
 		_check_pool()
 		_check_shared_wood()
 		_check_refusals()
-		_check_idle()
+		_check_animation()
 		_check_placement()
 		await _check_text()
 		await _check_scroll()
@@ -124,27 +124,32 @@ func _check_refusals() -> void:
 		bad[change[0]] = change[1]
 		_require(PoolScript.validate(bad) != "", "%s %s is accepted" % change)
 	for change: Array in [["MONSTER", "Nobody"], ["LEVEL", 0], ["TEXTURE", "res://nothing.png"],
-			["FRAME", [0, 0, 32]], ["EXTRA_SPELLS", ["Nothing"]], ["OWN_SIZE", 1], ["IDLE", [[0, 100]]]]:
+			["FRAME", [0, 0, 32]], ["EXTRA_SPELLS", ["Nothing"]], ["IDLE", [[0, 100]]]]:
 		var bad := good.duplicate(true)
 		bad["OWNED"][0][change[0]] = change[1]
 		_require(PoolScript.validate(bad) != "", "%s %s is accepted" % change)
 	# The Ice Golem's sheet is 144 wide: three pictures of 48, not four.
 	var moving := good.duplicate(true)
-	moving["OWNED"][0].merge({"FRAME": [0, 0, 48, 144], "OWN_SIZE": true, "IDLE": [[0, 100], [2, 50]]})
+	moving["OWNED"][0].merge({"FRAME": [0, 0, 48, 144], "IDLE": [[0, 100], [2, 50]]})
 	_require(PoolScript.validate(moving) == "", "a good idle loop is refused: %s" % PoolScript.validate(moving))
-	for steps: Variant in [[], [[0]], [[0, 0]], [[-1, 100]], [[3, 100]], "none"]:
-		moving["OWNED"][0]["IDLE"] = steps
-		_require(PoolScript.validate(moving) != "", "IDLE %s is accepted" % [steps])
+	for key: String in PoolScript.ANIMATIONS:
+		for steps: Variant in [[], [[0]], [[0, 0]], [[-1, 100]], [[3, 100]], "none"]:
+			var bad := moving.duplicate(true)
+			bad["OWNED"][0][key] = steps
+			_require(PoolScript.validate(bad) != "", "%s %s is accepted" % [key, steps])
+	moving["OWNED"][0].erase("IDLE")
+	moving["OWNED"][0]["ATTACK"] = [[1, 100]]
+	_require(PoolScript.validate(moving) != "", "an attack without an idle loop is accepted")
 
 
-## Polysaccasaurus's idle loop: its pictures share one size, nothing drawn is cut off, the
-## feet stay on the ground, and the loop shows each picture for its time.
-func _check_idle() -> void:
+## Polysaccasaurus's idle loop and attack: the pictures share one size, nothing drawn is cut
+## off, the feet stay on the ground, each shows for its time, and the attack plays once.
+func _check_animation() -> void:
 	var info: Dictionary = _pool.info(OWNED.find("Polysaccasaurus"))
 	var image: Image = SelectScript._load_image(info["texture"])
 	var frame: Rect2i = info["frame"]
-	var pictures := IdleScript.cut(image, frame, info["idle"])
-	_require(pictures.size() == 13, "the idle loop has %d pictures" % pictures.size())
+	var pictures := AnimationScript.cut(image, frame, AnimationScript.count(info["idle"] + info["attack"]))
+	_require(pictures.size() == 15, "the animations have %d pictures" % pictures.size())
 	for index in pictures.size():
 		var cell := image.get_region(Rect2i(frame.position + Vector2i(index * frame.size.x, 0), frame.size))
 		var used := pictures[index].get_used_rect()
@@ -155,14 +160,23 @@ func _check_idle() -> void:
 	var textures: Array[Texture2D] = []
 	for picture in pictures:
 		textures.append(ImageTexture.create_from_image(picture))
-	var idle := IdleScript.new()
-	idle.setup(sprite, textures, info["idle"])
+	var idle := AnimationScript.new()
+	idle.setup(sprite, textures, info["idle"], info["attack"])
 	_require(sprite.texture == textures[0], "the idle loop does not open on its first picture")
 	# 110 ms of picture 0, then 60 of picture 1; the second round (1.1 s in) opens on the blink.
 	for moment: Array in [[0.10, 0], [0.12, 1], [0.18, 2], [1.05, 11], [1.15, 12], [1.25, 1]]:
-		_require(idle.picture_at(moment[0]) == moment[1], "at %s s the loop shows %d" % [moment[0], idle.picture_at(moment[0])])
+		_require(AnimationScript.picture_at(info["idle"], moment[0]) == moment[1],
+			"at %s s the loop shows %d" % [moment[0], AnimationScript.picture_at(info["idle"], moment[0])])
 	idle._process(0.12)
 	_require(sprite.texture == textures[1], "the idle loop does not change the sprite")
+	idle.attack()
+	var seen: Array = [textures.find(sprite.texture)]
+	for step in 37:
+		idle._process(0.02)
+		var shown := textures.find(sprite.texture)
+		if shown != seen[-1]:
+			seen.append(shown)
+	_require(seen == [13, 14, 13, 0, 1], "an attack shows the pictures %s" % [seen])
 	idle.free()
 	sprite.free()
 
@@ -245,7 +259,10 @@ func _check_windows(at: String) -> void:
 		windows.append(_screen.card_rect())
 	for window: Rect2i in windows:
 		_require(safe.encloses(window), "%s: window %s leaves the margin %s" % [at, window, safe])
-	var cells: Array = range(_pool.size()).map(_screen.cell_rect)
+	var cells: Array = range(_screen._monsters.size()).map(_screen.cell_rect).filter(_screen.list_rect().encloses)
+	_require(cells.size() > 0 and cells.has(_screen.cell_rect(_screen.cursor())), "%s: the cursor is out of view" % at)
+	cells.append(_screen.bar_rect())
+	_require(_screen.bar_rect().encloses(_screen.handle_rect()), "%s: the scrollbar's handle leaves it" % at)
 	cells.append(_screen.start_rect())
 	for index in cells.size():
 		_require(_screen.pool_rect().grow(-PixelDraw.FRAME_BORDER).encloses(cells[index]), "%s: cell %d leaves the pool" % [at, index])
@@ -313,9 +330,11 @@ func _check_marks(at: String) -> void:
 	for item: Dictionary in _screen.items():
 		if not item.has("text"):
 			continue
-		for slot in _pool.size():
-			_require(not (item["rect"] as Rect2i).intersects(_screen.cell_rect(slot)),
-				"%s: '%s' is written over monster %d" % [at, item["text"], slot])
+		_require(not (item["rect"] as Rect2i).intersects(_screen.list_rect()),
+			"%s: '%s' is written over the monsters" % [at, item["text"]])
+	for sprite: Texture2D in _screen._sprites:
+		_require(sprite.get_width() <= SelectScript.CELL_W and sprite.get_height() <= SelectScript.CELL_H - 6,
+			"%s: a sprite of %s does not fit its cell" % [at, sprite.get_size()])
 
 
 ## Walker's last spell: cut at first, then a pixel every 1/SPEED s up to
@@ -372,15 +391,17 @@ func _check_input() -> void:
 	_key(KEY_LEFT)
 	_key(KEY_UP)
 	_require(_screen.cursor() == 0, "the cursor leaves the top left corner for %d" % _screen.cursor())
-	for step in 4:
+	for step in 5:
 		_key(KEY_DOWN)
-	_require(_screen.is_on_start() and _screen.cursor() == 12, "four Downs do not reach Start")
+	_require(_screen.is_on_start() and _screen.cursor() == 12, "five Downs do not reach Start")
 	_key(KEY_ENTER)
 	_require(_started.is_empty() and _screen.refusal() != "", "an empty team starts, or is refused silently")
 	_key(KEY_UP)
 	_require(not _screen.is_on_start() and _screen.cursor() == 12, "Up from Start goes to %d" % _screen.cursor())
 	_key(KEY_ENTER)
 	_require(_screen.chosen() == ([12] as Array[int]) and _screen.refusal() == "", "Enter chooses %s" % [_screen.chosen()])
+	_require(_screen.slot_at((_screen.cell_rect(0) as Rect2i).get_center()) == -1, "a monster out of view can be pointed at")
+	_check_scrolling()
 	for slot in [0, 6, 3]:
 		_mouse(slot, true)
 	_require(_screen.chosen() == ([12, 0, 6, 3] as Array[int]), "clicks choose %s" % [_screen.chosen()])
@@ -391,7 +412,7 @@ func _check_input() -> void:
 		"a fifth pick is taken, or refused silently")
 	_mouse(0, true)
 	_require(_screen.chosen() == ([12, 6, 3] as Array[int]), "a click on a chosen monster leaves %s" % [_screen.chosen()])
-	for step in 3:
+	for step in 4:
 		_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	_require(_screen.chosen() == ([6, 3] as Array[int]), "Enter on a chosen monster leaves %s" % [_screen.chosen()])
@@ -406,6 +427,40 @@ func _check_input() -> void:
 	_require(_started.size() == 2, "a closed screen still takes input")
 	scene.queue_free()
 	await process_frame
+
+
+## From the bottom of the list: the wheel, a click on the scrollbar and a drag of its handle
+## all scroll it, and it stops at both ends. Leaves it at the top.
+func _check_scrolling() -> void:
+	var over: Vector2i = (_screen.list_rect() as Rect2i).get_center()
+	var last: int = _screen._last_top()
+	_require(last == 2 and _screen._top == last, "the list ends on row %d, and stands on %d" % [last, _screen._top])
+	for step in last + 2:
+		_press(over, MOUSE_BUTTON_WHEEL_UP, true)
+	_require(_screen._top == 0 and _screen.cursor() == _screen.slot_at(over), "the wheel leaves row %d and the cursor on %d"
+		% [_screen._top, _screen.cursor()])
+	_press(over, MOUSE_BUTTON_WHEEL_DOWN, true)
+	_require(_screen._top == 1, "the wheel scrolls down to row %d" % _screen._top)
+	var bar: Rect2i = _screen.bar_rect()
+	var chosen: Array[int] = _screen.chosen()
+	_press(Vector2i(bar.position.x + 1, bar.end.y - 1), MOUSE_BUTTON_LEFT, true)
+	_require(_screen._top == last, "a click at the scrollbar's end scrolls to row %d" % _screen._top)
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(bar.position * PixelDraw.scale_for(root.size))
+	root.push_input(motion, true)
+	_require(_screen._top == 0, "dragging the handle up scrolls to row %d" % _screen._top)
+	_press(bar.position, MOUSE_BUTTON_LEFT, false)
+	motion.position = Vector2(Vector2i(bar.position.x, bar.end.y - 1) * PixelDraw.scale_for(root.size))
+	root.push_input(motion, true)
+	_require(_screen._top == 0 and _screen.chosen() == chosen, "the handle is still held after it was let go")
+
+
+func _press(at: Vector2i, button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = Vector2(at * PixelDraw.scale_for(root.size)) + Vector2.ONE
+	event.pressed = pressed
+	root.push_input(event, true)
 
 
 ## Opens and closes the spell's window every way it may be, on Walker.
@@ -423,9 +478,10 @@ func _check_card_input() -> void:
 	_require(_screen.card_spell().is_empty(), "a second click leaves the window open")
 	var chosen: Array[int] = _screen.chosen()
 	_spell_click(0, MOUSE_BUTTON_LEFT)
-	# A monster in the top row, clear of the window.
-	_require(not _screen.card_rect().intersects(_screen.cell_rect(1)), "the window covers the top row")
-	_mouse(1, true)
+	# The top edge of a monster in the top row, clear of the window.
+	var edge: Vector2i = (_screen.cell_rect(1) as Rect2i).position + Vector2i(SelectScript.CELL_W / 2, 2)
+	_require(not _screen.card_rect().has_point(edge) and _screen.slot_at(edge) == 1, "the window covers the top row")
+	_click(edge, true)
 	_require(_screen.card_spell().is_empty() and _screen.chosen() == chosen and _screen.cursor() == 0,
 		"a click on a monster with the window open does more than close it")
 	_spell_click(0, MOUSE_BUTTON_LEFT)
@@ -468,6 +524,7 @@ func _key(code: Key) -> void:
 
 
 func _mouse(slot: int, click: bool) -> void:
+	_screen.show_slot(slot)
 	_click((_screen.cell_rect(slot) as Rect2i).get_center(), click)
 
 

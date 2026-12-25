@@ -8,9 +8,10 @@
 ## A tile is `Vector2i(depth, lane)`: depth 0 is the front row, lanes run 0-4.
 ##
 ## How an owned monster is drawn: TEXTURE is its sheet, and FRAME [x, y, width, height]
-## its picture there, or the whole sheet when left out. OWN_SIZE keeps a sprite larger
-## than the usual box at the size it was drawn. IDLE, a list of [picture, milliseconds],
-## is its loop on the board: picture 0 is FRAME, and the others stand to its right.
+## its picture there, or the whole sheet when left out. It is shown at the size it was
+## drawn. IDLE, a list of [picture, milliseconds], is its loop on the board, and ATTACK,
+## another, what it plays once when it attacks: picture 0 is FRAME, and the others stand to
+## its right.
 ##
 ## The pool is a fixed list for now. It is not the road's saved company.
 
@@ -21,11 +22,12 @@ const RulesScript = preload("res://battle/formation/FormationRules.gd")
 const MonsterFactoryScript = preload("res://content/MonsterFactory.gd")
 const MonsterReferencesScript = preload("res://content/MonsterReferences.gd")
 const SpellReferencesScript = preload("res://content/SpellReferences.gd")
-const IdleScript = preload("res://battle/formation/FormationIdle.gd")
+const AnimationScript = preload("res://battle/formation/FormationAnimation.gd")
 
 const PATH := "res://data/formation_pool.json"
 const TEAM := 0
 const LABEL_PREFIX := "A"
+const ANIMATIONS := ["IDLE", "ATTACK"]
 ## Shown for a catalog value that is missing or not decided yet.
 const TBD := "TBD"
 
@@ -118,12 +120,9 @@ static func _entry_problem(entry: Variant) -> String:
 		if not frame is Array or (frame as Array).size() != 4 or not (frame as Array).all(_is_whole) \
 				or frame[0] < 0 or frame[1] < 0 or frame[2] < 1 or frame[3] < 1:
 			return "FRAME must be [x, y, width, height]"
-	if not entry.get("OWN_SIZE", false) is bool:
-		return "OWN_SIZE must be true or false"
-	if entry.has("IDLE"):
-		var idle_error := _idle_problem(entry)
-		if idle_error != "":
-			return idle_error
+	var animation_error := _animation_problem(entry)
+	if animation_error != "":
+		return animation_error
 	var extra: Variant = entry.get("EXTRA_SPELLS", [])
 	if not extra is Array:
 		return "EXTRA_SPELLS must be a list"
@@ -133,18 +132,20 @@ static func _entry_problem(entry: Variant) -> String:
 	return ""
 
 
-static func _idle_problem(entry: Dictionary) -> String:
-	var steps: Variant = entry["IDLE"]
-	if not steps is Array or (steps as Array).is_empty() or not (steps as Array).all(func(step: Variant) -> bool:
-			return step is Array and step.size() == 2 and step.all(_is_whole) and step[0] >= 0 and step[1] >= 1):
-		return "IDLE must be a list of [picture, milliseconds]"
-	if not entry.has("FRAME") or not entry.get("OWN_SIZE", false):
-		return "IDLE needs a FRAME and OWN_SIZE: shrinking would change its drawing from picture to picture"
-	var frame := _frame(entry)
-	var sheet := load(str(entry["TEXTURE"])) as Texture2D
-	var pictures := IdleScript.count(steps)
-	if frame.position.x + frame.size.x * pictures > sheet.get_width():
-		return "IDLE names %d pictures, more than the sheet holds" % pictures
+static func _animation_problem(entry: Dictionary) -> String:
+	for key in ANIMATIONS:
+		if not entry.has(key):
+			continue
+		var steps: Variant = entry[key]
+		if not steps is Array or (steps as Array).is_empty() or not (steps as Array).all(func(step: Variant) -> bool:
+				return step is Array and step.size() == 2 and step.all(_is_whole) and step[0] >= 0 and step[1] >= 1):
+			return "%s must be a list of [picture, milliseconds]" % key
+		if not entry.has("FRAME") or not entry.has("IDLE"):
+			return "%s needs a FRAME, and an IDLE to go back to" % key
+		var frame := _frame(entry)
+		var pictures := AnimationScript.count(steps)
+		if frame.position.x + frame.size.x * pictures > (load(str(entry["TEXTURE"])) as Texture2D).get_width():
+			return "%s names %d pictures, more than the sheet holds" % [key, pictures]
 	return ""
 
 
@@ -159,7 +160,7 @@ func size() -> int:
 ## Everything the selection screen shows about one owned monster:
 ## `slot`, `monster`, `level`, `hp` (as in battle, so already scaled), `atk`,
 ## `def`, `spd`, `luck`, `elements`, `race`, `family`, `archetype`, `sets`,
-## `passives`, `texture`, `own_size` and, where the pool has them, `frame` and `idle`.
+## `passives`, `texture` and, where the pool has them, `frame`, `idle` and `attack`.
 ##
 ## A set is `{"element", "spells"}`, each spell `{"name", "level", "elements"}`
 ## with level 0 for none, plus the DETAIL_KEYS of the battle's spell window row
@@ -201,8 +202,8 @@ func info(slot: int) -> Dictionary:
 
 
 ## Roster entries for the chosen slots, in the order chosen: `label` (A1 up),
-## `team`, `monster`, `level`, `tile`, `extra_spells`, `texture`, `own_size` and, where
-## the pool has them, `frame` and `idle`. Empty, with an error, for a team that cannot
+## `team`, `monster`, `level`, `tile`, `extra_spells`, `texture` and, where the
+## pool has them, `frame`, `idle` and `attack`. Empty, with an error, for a team that cannot
 ## fight.
 func roster(slots: Array) -> Array:
 	var problem := team_problem(slots, _owned.size(), team_size)
@@ -262,11 +263,11 @@ func _add_details(slot: int, sets: Array) -> void:
 ## What draws the monster, for the selection screen and the board alike.
 static func _add_art(out: Dictionary, entry: Dictionary) -> void:
 	out["texture"] = str(entry["TEXTURE"])
-	out["own_size"] = bool(entry.get("OWN_SIZE", false))
 	if entry.has("FRAME"):
 		out["frame"] = _frame(entry)
-	if entry.has("IDLE"):
-		out["idle"] = (entry["IDLE"] as Array).duplicate(true)
+	for key in ANIMATIONS:
+		if entry.has(key):
+			out[key.to_lower()] = (entry[key] as Array).duplicate(true)
 
 
 static func _frame(entry: Dictionary) -> Rect2i:

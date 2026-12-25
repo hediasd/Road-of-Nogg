@@ -883,8 +883,10 @@ func _start(slots: Array) -> void:
 	_log.clear()
 	var select = _scene._select
 	for slot: int in select.chosen():
+		select.show_slot(slot)
 		_click_hud(select.cell_rect(slot).get_center())
 	for slot: int in slots:
+		select.show_slot(slot)
 		_click_hud(select.cell_rect(slot).get_center())
 	_click_hud(select.start_rect().get_center())
 	_require(not select.visible and _scene.playback.units.size() == slots.size() + 4, "Start does not begin the battle")

@@ -55,7 +55,7 @@ const Paths = preload("res://battle/BattleOutputPaths.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
-const IdleScript = preload("res://battle/formation/FormationIdle.gd")
+const AnimationScript = preload("res://battle/formation/FormationAnimation.gd")
 
 const TEAM_A := RulesScript.TEAM_A
 const TEAM_B := RulesScript.TEAM_B
@@ -94,9 +94,8 @@ const OPTION_ROWS := [
 ]
 const ORDER_VALUES := [AIScript.ORDER_ANY, AIScript.ORDER_WEAKEST, AIScript.ORDER_STRONGEST]
 
-## Sprites are fitted inside a SPRITE_BOX square, unless the pool keeps them at their own
-## size, and share one pixel size.
-const SPRITE_BOX := 32
+## Every sprite stands at the size it was drawn: all share one pixel size, and none is ever
+## resampled.
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 
@@ -561,12 +560,14 @@ static func _runs_from_project() -> bool:
 
 # --- Units -------------------------------------------------------------------
 
-## A unit's nodes, for `FormationPlayback.put`: {root, sprite, shadow, height}.
+## A unit's nodes, for `FormationPlayback.put`: {root, sprite, shadow, height} and, for one
+## drawn in several pictures, animation.
 func _build_unit(entry: Dictionary) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Unit_%d" % int(entry["id"])
 
-	var pictures := _unit_art(_art_source(entry))
+	var source := _art_source(entry)
+	var pictures := _unit_art(source)
 	var art := pictures[0]
 	var sprite := Sprite3D.new()
 	sprite.name = "Sprite"
@@ -582,14 +583,16 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	var width := float(art.get_width()) * SPRITE_PIXEL_SIZE
 	sprite.position.y = height * 0.5
 	root.add_child(sprite)
-	if pictures.size() > 1:
+	var out := {"root": root, "sprite": sprite, "height": height}
+	if source.has("idle"):
 		var textures: Array[Texture2D] = []
 		for picture in pictures:
 			textures.append(ImageTexture.create_from_image(picture))
-		var idle := IdleScript.new()
-		idle.name = "Idle"
-		idle.setup(sprite, textures, _art_source(entry)["idle"])
-		sprite.add_child(idle)
+		var animation := AnimationScript.new()
+		animation.name = "Animation"
+		animation.setup(sprite, textures, source["idle"], source.get("attack", []))
+		sprite.add_child(animation)
+		out["animation"] = animation
 
 	var shadow := MeshInstance3D.new()
 	shadow.name = "Shadow"
@@ -600,7 +603,8 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	shadow.position.y = 0.01
 	shadow.material_override = _shadow_material()
 	root.add_child(shadow)
-	return {"root": root, "sprite": sprite, "shadow": shadow, "height": height}
+	out["shadow"] = shadow
+	return out
 
 
 ## What says how to draw the unit: its own entry, or for a summon whose table entry has no
@@ -614,7 +618,7 @@ func _art_source(entry: Dictionary) -> Dictionary:
 	return entry
 
 
-## The unit's pictures: one, or all of its idle loop's. A monster with no sheet anywhere is
+## The unit's pictures: one, or all its animations use. A monster with no sheet anywhere is
 ## a plain block, with an error.
 func _unit_art(source: Dictionary) -> Array[Image]:
 	var texture: Texture2D = load(str(source["texture"])) if source.has("texture") else null
@@ -626,22 +630,15 @@ func _unit_art(source: Dictionary) -> Array[Image]:
 	var image := texture.get_image()
 	var frame: Rect2i = source.get("frame", Rect2i(Vector2i.ZERO, image.get_size()))
 	if source.has("idle"):
-		return IdleScript.cut(image, frame, source["idle"])
-	return [fit_sprite(image, frame, source.get("own_size", false))]
+		return AnimationScript.cut(image, frame, AnimationScript.count(source["idle"] + source.get("attack", [])))
+	return [drawn_part(image, frame)]
 
 
-## The opaque part of `frame`, scaled down with nearest-neighbour to fit a
-## SPRITE_BOX square when it is bigger, unless it keeps its own size. Never scaled up.
-static func fit_sprite(image: Image, frame: Rect2i, own_size: bool = false) -> Image:
+## The opaque part of `frame`.
+static func drawn_part(image: Image, frame: Rect2i) -> Image:
 	var cell := image.get_region(frame)
 	var used := cell.get_used_rect()
-	var art := cell.get_region(used) if used.size != Vector2i.ZERO else cell
-	var longest := maxi(art.get_width(), art.get_height())
-	if longest > SPRITE_BOX and not own_size:
-		var scale := float(SPRITE_BOX) / float(longest)
-		art.resize(maxi(1, roundi(art.get_width() * scale)),
-			maxi(1, roundi(art.get_height() * scale)), Image.INTERPOLATE_NEAREST)
-	return art
+	return cell.get_region(used) if used.size != Vector2i.ZERO else cell
 
 
 func _shadow_material() -> StandardMaterial3D:
@@ -823,7 +820,17 @@ func _covers_team_bars() -> bool:
 func _frame_camera() -> void:
 	_stage.set_focus(focus_point())
 	var frame := camera_frame()
-	_stage.set_frame(frame["tiles"], frame["box"])
+	_stage.set_frame((frame["tiles"] as Array).map(_with_head), frame["box"])
+
+
+## A framed tile, with the height its tallest unit needs where that is more than usual.
+func _with_head(place: Dictionary) -> Dictionary:
+	var head := 0.0
+	for id: int in playback.units:
+		var unit: Dictionary = playback.units[id]
+		if unit["tile"] == place["tile"] and int(unit["entry"]["team"]) == int(place["team"]) and playback.root(id).visible:
+			head = maxf(head, float(unit["height"]) + StageScript.NUMBER_ROOM)
+	return place if head <= StageScript.HEAD_ROOM else place.merged({"head": head})
 
 
 ## What the camera keeps in view now, for `FormationStage.set_frame`: {"tiles", "box"}, the

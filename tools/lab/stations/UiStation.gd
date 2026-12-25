@@ -260,6 +260,7 @@ func _open_select() -> void:
 
 
 func _point_at_monster(slot: int) -> void:
+	_screen.show_slot(slot)
 	var point := InputEventMouseMotion.new()
 	point.position = Vector2((_screen.cell_rect(slot) as Rect2i).get_center())
 	_screen.handle_input(point, 1)

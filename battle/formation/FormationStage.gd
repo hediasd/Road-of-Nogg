@@ -52,7 +52,9 @@ const CAMERA_CLOSEST := 13.5
 const FRAME_PERIOD := 1.0
 const FRAME_DAMPING := 0.9
 ## How far above a framed tile its fighter's head, and the number over it, must stay in view.
+## A taller fighter's framed tile says so, in `head`: its height and NUMBER_ROOM.
 const HEAD_ROOM := 1.2
+const NUMBER_ROOM := 0.24
 ## The fit keeps this fraction of the screen's height clear inside the box, so the camera's
 ## lag behind the turning orbit and lean never carries a framed point out of it.
 const FRAME_SLACK := 0.01
@@ -220,7 +222,7 @@ func set_focus(point: Variant) -> void:
 
 
 ## What the camera keeps in view: tiles as {"team", "tile"} (an empty array is the whole
-## board), each with its fighter's head above it, inside `box` in screen pixels (an empty box
+## board), each with its fighter's head above it (HEAD_ROOM, or the tile's own "head"), inside `box` in screen pixels (an empty box
 ## is the whole screen). The camera glides to the new framing.
 func set_frame(tiles: Array, box: Rect2) -> void:
 	var framed := tiles
@@ -237,7 +239,7 @@ func set_frame(tiles: Array, box: Rect2) -> void:
 		for corner: Vector2 in [rect.position, Vector2(rect.end.x, rect.position.y), rect.end,
 				Vector2(rect.position.x, rect.end.y)]:
 			points.append(_board.transform * Vector3(corner.x, 0.0, corner.y))
-		points.append(tile_position(team, entry["tile"]) + Vector3.UP * HEAD_ROOM)
+		points.append(tile_position(team, entry["tile"]) + Vector3.UP * float(entry.get("head", HEAD_ROOM)))
 	_frame_points = points
 	_frame_box = box
 
