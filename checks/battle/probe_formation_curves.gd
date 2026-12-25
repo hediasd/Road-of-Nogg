@@ -100,6 +100,11 @@ func _check_sums() -> void:
 		_require(absf(line.first_reaching(height) - height) <= 1e-5, "first_reaching(%f) on a line" % height)
 	_require(line.first_reaching(1.2) == 1.0, "a height never reached does not give 1.0")
 	_require(absf(_usual_of("lunge").first_reaching(1.0) - 0.5) <= 1e-3, "lunge is not out at 0.5")
+	# Its peak is between two of the equal steps that `first_reaching` looks at.
+	var sharp := MotionCurve.from_rows([[0, 0, 1.25, 1.25], [0.8, 1, 1.25, -5], [1, 0, -5, -5]])
+	_require(absf(sharp.first_reaching(1.0) - 0.8) <= 1e-6, "a sharp peak at 0.8 is reached at %f" % sharp.first_reaching(1.0))
+	_require(absf(sharp.first_reaching(0.5) - 0.4) <= 1e-5, "half of a sharp peak is reached at %f" % sharp.first_reaching(0.5))
+	_require(sharp.first_reaching(-0.1) == 0.0, "a height below the start is not reached at 0")
 
 
 func _check_refusals() -> void:

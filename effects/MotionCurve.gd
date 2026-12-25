@@ -111,15 +111,21 @@ func slope(time: float) -> float:
 		+ (3.0 * u * u - 4.0 * u + 1.0) * a[3] + (3.0 * u * u - 2.0 * u) * b[2]
 
 
-## The earliest time at which `at()` is at least `height`, or 1.0.
+## The earliest time at which `at()` is at least `height`, or 1.0. It is looked for at the
+## dots too, where a sharp peak is, and not only at equal steps.
 func first_reaching(height: float) -> float:
+	var times: Array[float] = []
 	for step in 257:
-		var high := step / 256.0
-		if at(high) < height:
+		times.append(step / 256.0)
+	for dot in dots:
+		times.append(dot[0])
+	times.sort()
+	var low := 0.0
+	for time in times:
+		if at(time) < height:
+			low = time
 			continue
-		if step == 0:
-			return 0.0
-		var low := (step - 1) / 256.0
+		var high := time
 		for _halving in 20:
 			var middle := (low + high) * 0.5
 			if at(middle) >= height:

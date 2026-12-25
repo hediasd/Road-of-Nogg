@@ -12,8 +12,19 @@
 ## caster's spot that is turned and made smaller by the same amounts. That works because an
 ## effect draws relative to itself. Those in ON_SCREEN are the exception: they project world
 ## points onto the screen on their own, so they are told where things really are.
+##
+## An effect with a curve called `pace` in `FormationCurves` is led from here: its own clock
+## stands, and in every frame it is sought to the time of it that the curve says. It lasts
+## LENGTH times as long, and its impact comes when the curve gets there. One without such a
+## curve plays by its own clock.
 
 extends Node
+
+## An effect begins. Its one movement so far is the pace of the whole: {"owner": its profile,
+## "name", "label", "unit": -1, "from": 0.0, since `FormationPlayback.play` casts as it
+## begins, "seconds": how long it takes, "usual": how long without its LENGTH, "rows": its
+## usual curve, "free", "bent"}. For the Lab.
+signal moved(movement: Dictionary)
 
 const Cells = preload("res://effects/cube_placeholders/CubePlaceholderProfile.gd")
 const Context = preload("res://effects/VfxCastContext.gd")
@@ -23,6 +34,8 @@ const Spec = preload("res://effects/SpellVfxSpec.gd")
 const Catalog = preload("res://effects/SpellVfxCatalog.gd")
 const Spells = preload("res://content/SpellReferences.gd")
 const Colors = preload("res://battle/BattleMeshFactory.gd")
+const Curves = preload("res://battle/formation/FormationCurves.gd")
+const MotionCurve = preload("res://effects/MotionCurve.gd")
 const TEAM_A := 0
 
 ## By profile, not by script: naming the sparkles' script here as well as through the catalog
@@ -32,6 +45,11 @@ const ON_SCREEN := ["cross_filter_sparkles"]
 const SIZE := 0.5
 ## A sprite of 32 px, in tiles: the most an effect round a body grows with it.
 const LARGEST_BODY := 0.96
+## An effect sought to 1 counts as over, so while it is led it gets no further than this.
+const ALMOST_OVER := 1.0 - 1e-6
+## How near a curve has to come to the impact, as a share of the effect. A curve is saved to
+## four decimals, so one that rests on the impact may be saved a hair below it.
+const NEAR := 1e-4
 
 ## SIZE, except where a check renders others.
 var size := SIZE
@@ -48,8 +66,8 @@ func setup(stage, arena: Node3D) -> void:
 	_arena = arena
 
 
-## Starts the effect of a spell and returns the seconds until its impact; 0 for a name that
-## is not in the spell file, which has no effect.
+## Starts the effect of a spell and returns the seconds until its impact, as its pace has it;
+## 0 for a name that is not in the spell file, which has no effect.
 ##   caster   the id of who casts it
 ##   units    `FormationPlayback.units`
 ##   landing  where it lands, as `FormationRules.affected` tells it. The effect gets every
@@ -110,16 +128,28 @@ func cast(spell: String, caster: int, units: Dictionary, landing: Dictionary) ->
 		effect.call("configure_facing", told.basis * _front(caster, units, impact - source), fronts)
 	effect.play(hash([spell, caster, landing.get("team", -1), tiles]), Playback.MODE_BATTLE)
 
+	var usual := effect.get_total_duration()
+	var seconds := usual * Curves.length(profile, Curves.PACE)
 	var hold: float = effect.call("get_action_hold_seconds") if effect.has_method("get_action_hold_seconds") \
-		else effect.get_total_duration() * Catalog.actionHoldFraction(profile)
-	_live.append({"spell": spell, "profile": profile, "effect": effect, "holder": holder,
-		"footprint": footprint, "told": told, "hold": hold})
-	return hold
+		else usual * Catalog.actionHoldFraction(profile)
+	var live := {"spell": spell, "profile": profile, "effect": effect, "holder": holder,
+		"footprint": footprint, "told": told, "hold": hold, "seconds": seconds,
+		"pace": Curves.curve(profile, Curves.PACE), "led": 0.0}
+	if live["pace"] != null:
+		live["hold"] = live["pace"].first_reaching(hold / usual - NEAR) * seconds
+		effect.set_process(false)
+		_lead(live, 0.0)
+	_live.append(live)
+	moved.emit({"owner": profile, "name": Curves.PACE, "label": "Whole effect", "unit": -1,
+		"from": 0.0, "seconds": seconds, "usual": usual,
+		"rows": MotionCurve.usual(MotionCurve.Shape.LINEAR), "free": false, "bent": true})
+	return live["hold"]
 
 
 ## The effects playing now, for checks. Each is {"spell", "profile", "effect", "holder",
 ## "footprint", "told": from the arena to where the effect was told things are, "hold": the
-## seconds until its impact}.
+## seconds until its impact, "seconds": how long it lasts, "pace": the curve it is led by, or
+## null, "led": the seconds it has been led}.
 func playing() -> Array[Dictionary]:
 	return _live.duplicate()
 
@@ -130,10 +160,21 @@ func clear() -> void:
 		_take_down(_live[0])
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	for live in playing():
+		if live["pace"] != null:
+			_lead(live, delta)
 		if (live["effect"] as Playback).is_finished():
 			_take_down(live)
+
+
+## Leads an effect on by `delta` seconds. It is over when its time is, wherever its curve
+## ends, and not before, even if the curve has been at 1.
+func _lead(live: Dictionary, delta: float) -> void:
+	live["led"] += delta
+	var time: float = live["led"] / live["seconds"]
+	(live["effect"] as Playback).seek_normalized(
+		1.0 if time >= 1.0 else clampf(live["pace"].at(time), 0.0, ALMOST_OVER))
 
 
 ## No more of one effect play at once than its catalog row allows: the oldest goes.

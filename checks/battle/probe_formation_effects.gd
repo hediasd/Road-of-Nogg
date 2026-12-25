@@ -14,12 +14,16 @@
 ##    happens.
 ## 5. CROWD. No more of one effect play at once than its catalog row allows, all are taken
 ##    down when they are over, and a battle on Auto keeps to that.
+## 6. PACE. An effect with a curve for the whole of it, one of every kind, lasts LENGTH times
+##    as long and is always where the curve has it. The first event begins within one frame
+##    of the moment that `cast` returned, and the effect then shows its usual impact.
 ##
+## The saved curves are put aside first, so 1 to 5 look at the effects as they usually are.
 ## It prints the seconds from the cast to the first event of every spell.
 ##
 ## Every frame has to last the same, or a busy machine would skip past the moment a check
 ## looks at. Only the command line can ask Godot for that, so this script runs itself a
-## second time with `--inner` for the five above, and reads what that run printed. An error
+## second time with `--inner` for the six above, and reads what that run printed. An error
 ## printed there is a failure too.
 
 extends SceneTree
@@ -32,6 +36,7 @@ const Spec = preload("res://effects/SpellVfxSpec.gd")
 const Spells = preload("res://content/SpellReferences.gd")
 const LabCase = preload("res://tools/lab/LabCase.gd")
 const Paths = preload("res://battle/BattleOutputPaths.gd")
+const Curves = preload("res://battle/formation/FormationCurves.gd")
 
 const SCENE := "res://scenes/FormationBattle.tscn"
 const MARKER_OK := "FORMATION_EFFECTS_OK"
@@ -49,6 +54,9 @@ const EDGE := 0.05
 ## One of every kind of effect: cubes, a ritual and the sparkles.
 const KINDS := ["Pyre Blast", "Roses at Summers End", "Shine"]
 const AUTO_ACTIONS := 14
+## A pace that is late everywhere, and with it the impact.
+const LATE := [[0.0, 0.0, 0.2, 0.2], [0.7, 0.25, 0.8, 0.8], [1.0, 1.0, 3.0, 3.0]]
+const LATE_LENGTH := 1.5
 ## Longer than any effect, in seconds.
 const LONG := 3.0
 
@@ -92,6 +100,7 @@ func _run_outer() -> void:
 
 
 func _run_inner() -> void:
+	Curves.clear()
 	root.size = Vector2i(1280, 720)
 	_scene = (load(SCENE) as PackedScene).instantiate()
 	root.add_child(_scene)
@@ -103,6 +112,7 @@ func _run_inner() -> void:
 	await _check_leaving()
 	await _check_crowd()
 	await _check_auto()
+	await _check_pace()
 	for failure in failures:
 		print("%s: %s" % [MARKER_FAIL, failure])
 	print(INNER_DONE)
@@ -346,6 +356,68 @@ func _check_auto() -> void:
 	_scene.open_selection()
 	await _wait(LONG)
 	_require(_effects.playing().is_empty(), "effects of a battle on Auto go on after it")
+
+
+# --- 6 ---
+
+
+func _check_pace() -> void:
+	var told: Array[Dictionary] = []
+	var hear := func(movement: Dictionary) -> void: told.append(movement)
+	# The seconds of the first event, and how far the effect was at it.
+	var first: Array[float] = []
+	var note := func(_event: Dictionary, seconds: float) -> void:
+		if first.is_empty() and _effects.playing().size() == 1:
+			first.append_array([seconds, _effects.playing()[0]["effect"].get_elapsed_time()])
+	_effects.moved.connect(hear)
+	_scene.playback.started.connect(note)
+	for spell: String in KINDS:
+		var usual := _cast(spell)
+		var usual_hold: float = usual["hold"]
+		var usual_seconds: float = usual["effect"].get_total_duration()
+		_require(told.size() == 1 and told[0]["owner"] == usual["profile"] and told[0]["name"] == Curves.PACE
+			and told[0]["seconds"] == usual_seconds and told[0]["usual"] == usual_seconds, "%s tells of %s" % [spell, told])
+		_scene.open_selection()
+		await _frames(2)
+		told.clear()
+		first.clear()
+
+		Curves.put(usual["profile"], Curves.PACE, LATE, LATE_LENGTH)
+		var curve = Curves.curve(usual["profile"], Curves.PACE)
+		var live := _cast(spell)
+		var hold: float = live["hold"]
+		var seconds := usual_seconds * LATE_LENGTH
+		_require(told.size() == 1 and is_equal_approx(told[0]["seconds"], seconds) and told[0]["usual"] == usual_seconds,
+			"%s with a curve tells of %s" % [spell, told])
+		_require(hold > usual_hold * LATE_LENGTH + 0.1 and hold < seconds, "%s, made late, lands at %.3f s" % [spell, hold])
+		_require(absf(curve.at(hold / seconds) * usual_seconds - usual_hold) < 0.001,
+			"%s, made late, is %.3f s into its usual time when it lands at %.3f, not %.3f"
+			% [spell, curve.at(hold / seconds) * usual_seconds, hold, usual_hold])
+		# Its own time, one frame at a time.
+		var gone := 0.0
+		while _effects.playing().has(live) and gone < seconds + LONG:
+			await process_frame
+			if not _effects.playing().has(live):
+				break
+			gone = live["led"]
+			_require(gone >= seconds or absf(live["effect"].get_elapsed_time() - curve.at(gone / seconds) * usual_seconds) < 0.001,
+				"%s, made late, is not where its curve has it" % spell)
+		_require(gone < seconds and gone > seconds - 2.0 / FPS, "%s, made late, was last seen at %.3f s of %.3f" % [spell, gone, seconds])
+		_require(not first.is_empty(), "%s, made late: nothing happens while the effect plays" % spell)
+		if not first.is_empty():
+			_require(first[0] >= hold - 0.001 and first[0] <= hold + 1.0 / FPS + 0.001,
+				"%s, made late: the first event begins at %.3f s, the impact is at %.3f" % [spell, first[0], hold])
+			var latest: float = curve.at((hold + 1.0 / FPS) / seconds) * usual_seconds
+			_require(first[1] >= usual_hold - 0.001 and first[1] <= latest + 0.001,
+				"%s, made late, shows %.3f s of its usual time at the first event, its impact is at %.3f" % [spell, first[1], usual_hold])
+			print("FORMATION_EFFECTS %-24s %.2f s instead of %.2f with a late pace" % [spell, first[0], usual_hold])
+		Curves.clear()
+		_scene.open_selection()
+		await _frames(2)
+		told.clear()
+		first.clear()
+	_effects.moved.disconnect(hear)
+	_scene.playback.started.disconnect(note)
 
 
 # --- Helpers ---
