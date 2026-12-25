@@ -42,8 +42,8 @@ separately, once Henri is satisfied with how this looks.
 - Button and path never take shadow or cloud shadow. `data/worldmap/palette.json`
   already says so: they are overworld items, not terrain.
 - The Belief, level-up and ascension code goes with the road, because only the road uses
-  it. Its written rules stay in `docs/GAME_DESIGN.md`, marked as not built. **Henri
-  confirms this before WMAP-4 runs.**
+  it. Its written rules stay in `docs/GAME_DESIGN.md`, marked as not built. Henri
+  confirmed this on 2026-12-25.
 - The old viewer `scenes/WorldMapDebugScene.tscn` and the `temp2` regions stay.
 
 ## Present-state facts an executing agent must not "fix"
@@ -212,7 +212,7 @@ the pictures enlarged before settling the height.
 **Model rationale:** The files and the end state are fully listed. It is deletion with a
 search to prove nothing is left, and no design judgement.
 
-**Depends on:** WMAP-3, and Henri's answer about the Belief code (see Defaults).
+**Depends on:** WMAP-3.
 
 **Touches:**
 - `road/**` (deleted)
