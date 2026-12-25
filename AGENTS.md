@@ -588,6 +588,14 @@ un-quarantine a probe without making it pass.
   `./Godot_v4.4-stable_win64.exe --headless --disable-crash-handler --path . --quit-after 5 --rendering-method gl_compatibility --audio-driver Dummy`.
   Do not start, close, or automate an interactive Godot window for that check;
   the user owns interactive playtesting.
+- **Never open a Godot window on the user's screen for your own checks.** A run
+  that needs a renderer (a `capture_*.gd` script, a sketch in `debug/`) goes
+  through `tools/godot_quiet.ps1`, which renders in full on a hidden desktop:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script <script>`.
+  Where a document or header still shows a bare
+  `Godot_v4.4-stable_win64.exe --path . …` for a capture, use the quiet launcher
+  with the same arguments. Open a visible window only when the user asks to see
+  or play something. The user set this on 2026-12-25.
 - Any change to battle HUD or side-turn UI must pass
   `checks/battle/probe_ui_guardrails.gd` (screen margin, content
   inset, unclipped text, game fonts; see `docs/UI_DESIGN.md` §10c). Extend its

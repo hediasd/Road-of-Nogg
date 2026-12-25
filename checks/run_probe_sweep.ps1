@@ -4,9 +4,8 @@
 ## the exact marker the probe prints on success, its timeout, whether the sweep expects a pass or a
 ## failure (the runner's own negative control expects a failure), whether the entry gates the sweep,
 ## and whether it needs a renderer. By default a renderer entry is listed and skipped, because
-## the sweep launches Godot headless. With -Renderer, renderer entries run too, each opening a
-## window on the project's own renderer for a few seconds; combine it with -Filter to keep it
-## short, e.g. -Filter worldmap -Renderer.
+## the sweep launches Godot headless. With -Renderer, renderer entries run too, on the
+## project's own renderer and off the user's screen; combine it with -Filter to keep it short, e.g. -Filter worldmap -Renderer.
 ##
 ## A quarantined entry (gate false) still runs and is still reported; it just cannot fail the sweep.
 ## Its note says why it was quarantined. See docs/DEVELOPMENT.md.

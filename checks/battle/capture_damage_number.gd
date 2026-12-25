@@ -6,7 +6,7 @@
 ## Needs a renderer, so it is not registered in a probe manifest and is not part
 ## of the sweep -- run it directly, without --headless:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . \
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 \
 ##       --script checks/battle/capture_damage_number.gd
 ##
 ## Frames land in `battle_output/damage_number/`, which is gitignored.

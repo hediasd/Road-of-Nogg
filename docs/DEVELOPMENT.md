@@ -40,8 +40,8 @@ two flags:
   `QUARANTINED-PASS` or `QUARANTINED-FAIL`, but it cannot fail the sweep. The
   `"note"` says why it was quarantined.
 - `"renderer": true` — needs a real window, so by default the sweep lists it as
-  `SKIP`. Add `-Renderer` to run those too: each opens a window for a few
-  seconds and closes itself. Pair it with `-Filter` when you touch what they
+  `SKIP`. Add `-Renderer` to run those too, off the user's screen (see
+  [Rendering without a window on screen](#rendering-without-a-window-on-screen)). Pair it with `-Filter` when you touch what they
   check, for example the world map:
 
   ```powershell
@@ -78,6 +78,25 @@ Generated art must be imported before anything loads it. Use
 `godot --headless --import --path .`; `--headless --editor --quit` does NOT
 work, because `--quit` ends the run after one frame while the filesystem scan
 is asynchronous, so it aborts partway and writes no `.import` file.
+
+## Rendering without a window on screen
+
+Anything that saves pictures needs a renderer, so `--headless` will not do. Run it
+through the quiet launcher, which takes Godot's own arguments:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_battle.gd
+```
+
+It opens Godot on a Windows desktop that is never shown, so the run covers no
+window, takes no keyboard focus and has no taskbar button, while the graphics
+card renders as usual. It waits for Godot and returns its output and exit code.
+After 600 seconds (`NOGG_QUIET_TIMEOUT` changes it) it stops Godot and returns
+124. Stopping the launcher closes Godot too.
+
+Many capture scripts draw into a `SubViewport` of their own, so the picture is not
+cut to the size of the screen. Opened in the ordinary way, their window is plain
+gray throughout: that is the empty window behind the picture, not a failure.
 
 ## Simulating battles headlessly, and recording them
 
@@ -136,7 +155,7 @@ a restore rebuilds the board. Neither can say whether a side turn *reads* right.
 This needs a renderer, so it is not in the sweep -- run it without `--headless`:
 
 ```bash
-./Godot_v4.4-stable_win64.exe --path . --script tools/capture_ai_session.gd
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script tools/capture_ai_session.gd
 ```
 
 It plays a real battle, saves frames to `battle_output/ai_session/`, performs one
@@ -485,7 +504,7 @@ so it takes every option the scene does (`--preset=`, `--region=`,
 `--cloud_count=` or `--clouds=off`):
 
 ```powershell
-./Godot_v4.4-stable_win64.exe --path . --script tools/capture_worldmap.gd -- --preset=closer --time_of_day=16 --out=debug/worldmap/captures/closer.png
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script tools/capture_worldmap.gd -- --preset=closer --time_of_day=16 --out=debug/worldmap/captures/closer.png
 ```
 
 Its own options are `--out=`, `--size=1280x720`, `--frames=`, `--show-hud` and

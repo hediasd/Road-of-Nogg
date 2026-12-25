@@ -3,7 +3,7 @@
 ##
 ## Needs a renderer. Run without --headless:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . \
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 \
 ##       --script checks/battle/capture_spent_shades.gd
 ##
 ## Frames land in `battle_output/spent_shades/`, which is gitignored.

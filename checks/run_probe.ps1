@@ -7,8 +7,8 @@ param(
 	[string]$GodotPath = './Godot_v4.4-stable_win64.exe',
 	[ValidateRange(1, [int]::MaxValue)]
 	[int]$TimeoutSeconds = 60,
-	## Launch with a window and the project's own renderer instead of --headless, for probes
-	## that read rendered pixels. Never add --rendering-method here: the world map is only
+	## Launch with the project's own renderer instead of --headless, for probes that read
+	## rendered pixels. The window stays off the user's screen (tools/godot_quiet.ps1). Never add --rendering-method here: the world map is only
 	## palette-exact on the project renderer, and probe_clouds fails under gl_compatibility.
 	[switch]$Renderer
 )
@@ -87,14 +87,17 @@ try {
 	}
 
 	$startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-	$startInfo.FileName = $resolvedGodotPath
+	$startInfo.FileName = if ($Renderer) { 'powershell.exe' } else { $resolvedGodotPath }
 	$startInfo.WorkingDirectory = $projectRoot
 	$startInfo.UseShellExecute = $false
 	$startInfo.CreateNoWindow = $true
 	$startInfo.RedirectStandardOutput = $true
 	$startInfo.RedirectStandardError = $true
 	$godotArguments = if ($Renderer) {
-		@('--path', '.', '--audio-driver', 'Dummy', '--script', $Script)
+		# Stopping the quiet launcher closes its Godot too, so the timeout below still holds.
+		$env:NOGG_QUIET_GODOT = $resolvedGodotPath
+		$env:NOGG_QUIET_TIMEOUT = $TimeoutSeconds
+		@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools/godot_quiet.ps1'), '--script', $Script)
 	} else {
 		@('--headless', '--path', '.', '--script', $Script)
 	}

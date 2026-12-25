@@ -9,7 +9,7 @@
 ##
 ## Needs a renderer, so it is not registered in a probe manifest:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . --script checks/battle/capture_arc_ui_sketches.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_arc_ui_sketches.gd
 
 extends SceneTree
 

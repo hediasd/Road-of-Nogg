@@ -6,7 +6,7 @@
 ## Needs a renderer, so it is not registered in a probe manifest -- run it
 ## directly, without --headless:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . --script checks/battle/capture_arc_prototype.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_arc_prototype.gd
 ##
 ## Images land in `battle_output/arc_prototype/`, which is gitignored.
 

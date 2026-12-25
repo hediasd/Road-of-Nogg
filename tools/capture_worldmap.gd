@@ -1,6 +1,6 @@
 ## Saves a picture of the world map, exactly as the debug scene shows it.
 ##
-##     ./Godot_v4.4-stable_win64.exe --path . --script tools/capture_worldmap.gd -- \
+##     powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script tools/capture_worldmap.gd -- \
 ##         --preset=closer --time_of_day=16 --cloud_count=8 --out=debug/worldmap/captures/x.png
 ##
 ## It opens `scenes/WorldMapDebugScene.tscn` rather than rebuilding the map itself, so every

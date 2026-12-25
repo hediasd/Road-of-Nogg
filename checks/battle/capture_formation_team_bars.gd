@@ -9,7 +9,7 @@
 ##
 ## Images land in `battle_output/formation_team_bars/` (gitignored). Needs a renderer:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . --script checks/battle/capture_formation_team_bars.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_team_bars.gd
 
 extends SceneTree
 

@@ -28,7 +28,7 @@
 ## The images land in `battle_output/formation_stage/`, which is gitignored. Needs a
 ## renderer, so it is not registered in a probe manifest:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . --script checks/battle/capture_formation_stage.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_stage.gd
 
 extends SceneTree
 

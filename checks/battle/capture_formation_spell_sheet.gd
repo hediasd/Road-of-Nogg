@@ -7,7 +7,7 @@
 ## `sheet_scroll.png`, the same a moment later, with the long texts scrolling.
 ## Needs a window.
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . --script res://checks/battle/capture_formation_spell_sheet.gd
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script res://checks/battle/capture_formation_spell_sheet.gd
 
 extends SceneTree
 

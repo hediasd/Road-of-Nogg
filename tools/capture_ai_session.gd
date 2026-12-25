@@ -9,7 +9,7 @@
 ## Needs a renderer, so it is not in a probe manifest and not part of the sweep.
 ## Run it directly, without --headless:
 ##
-##   ./Godot_v4.4-stable_win64.exe --path . \
+##   powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 \
 ##       --script tools/capture_ai_session.gd
 ##
 ## Frames land in `battle_output/ai_session/`, which is gitignored, and the

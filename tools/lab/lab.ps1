@@ -2,7 +2,8 @@
 ##
 ##   lab.ps1                        opens it on the last setup used
 ##   lab.ps1 -Case <name>           opens that case
-##   lab.ps1 -Case <name> -Shots    renders its pictures into battle_output/lab/<name>/ and quits
+##   lab.ps1 -Case <name> -Shots    renders its pictures into battle_output/lab/<name>/ and quits,
+##                                  without showing a window
 ##   lab.ps1 -List                  prints every case with its title
 ##
 ## A case is a file in tools/lab/cases/, named with or without .json; a path to one from
@@ -36,16 +37,22 @@ if ($Case -ne '' -and (Test-Path -LiteralPath $Case -PathType Leaf)) {
 	$Case = (Resolve-Path -LiteralPath $Case).ProviderPath
 }
 
-$arguments = @('--path', '.', '--fixed-fps', '60')
 if ($Shots) {
-	$arguments += @('--audio-driver', 'Dummy', '--resolution', '320x180')
+	$arguments = @('--fixed-fps', '60', '--resolution', '320x180', 'res://tools/lab/Lab.tscn', '--', '--from-command')
+	if ($Case -ne '') {
+		$arguments += '--case={0}' -f $Case
+	}
+	$arguments += '--shots'
+	if (-not $env:NOGG_QUIET_TIMEOUT) {
+		$env:NOGG_QUIET_TIMEOUT = 3600
+	}
+	& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools/godot_quiet.ps1') @arguments
+	exit $LASTEXITCODE
 }
-$arguments += @('res://tools/lab/Lab.tscn', '--', '--from-command')
+
+$arguments = @('--path', '.', '--fixed-fps', '60', 'res://tools/lab/Lab.tscn', '--', '--from-command')
 if ($Case -ne '') {
 	$arguments += '"--case={0}"' -f $Case
-}
-if ($Shots) {
-	$arguments += '--shots'
 }
 $process = Start-Process -FilePath (Join-Path $root 'Godot_v4.4-stable_win64.exe') -ArgumentList $arguments `
 	-WorkingDirectory $root -NoNewWindow -Wait -PassThru
