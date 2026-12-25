@@ -13,6 +13,7 @@ extends Node3D
 
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const Buildings = preload("res://worldmap/WorldMapBuildings.gd")
+const ShadowPartners = preload("res://worldmap/WorldMapShadowPartners.gd")
 const PIECE_SHADER = preload("res://assets/shaders/worldmap_piece.gdshader")
 
 ## One map pixel in world units, the tile law's constant.
@@ -24,11 +25,13 @@ const LIFT := 0.01
 const UV_INSET := 1.0 / 64.0
 
 const U_SHEET := "sheet"
+const U_FOG_AHEAD := "fog_ahead"
 ## What the ground was last told about distance and daylight. Read from its material, so the pieces
 ## cannot disagree with it.
 const SHARED_WITH_GROUND := [
 	Uniforms.U_FOG_START, Uniforms.U_FOG_END, Uniforms.U_FOG_CURVE, Uniforms.U_FOG_COLOR,
-	Uniforms.U_LIGHT_TINT, Uniforms.U_CURVATURE_K,
+	Uniforms.U_LIGHT_TINT, Uniforms.U_CURVATURE_K, U_FOG_AHEAD,
+	Uniforms.U_CLOUD_MASK, Uniforms.U_CLOUD_SHADOW_STRENGTH, Uniforms.U_REGION_ORIGIN, Uniforms.U_REGION_SIZE,
 ]
 
 var _material: ShaderMaterial
@@ -50,7 +53,9 @@ func build(pieces: Dictionary) -> void:
 	_sheetSize = Vector2(sheet.get_size())
 	_material = ShaderMaterial.new()
 	_material.shader = PIECE_SHADER
-	_material.set_shader_parameter(U_SHEET, ImageTexture.create_from_image(sheet))
+	var texture := ImageTexture.create_from_image(sheet)
+	_material.set_shader_parameter(U_SHEET, texture)
+	_material.set_shader_parameter(Uniforms.U_SHADOW_PARTNER, ShadowPartners.bake(texture))
 
 	for index in (pieces["path"] as Array).size():
 		var tile: Dictionary = pieces["path"][index]
@@ -68,12 +73,15 @@ func build(pieces: Dictionary) -> void:
 			Buildings.solid(sheet, building["frame"], building["fold"]), Vector2(rect.position)))
 
 
-## Takes over the ground's fog, daylight and curve. Call after every change to the ground's framing
+## Takes over the ground's fog, daylight, curve and cloud shadows. Call after every change to the ground's framing
 ## or lighting.
 func matchGround(ground: WorldMapGround) -> void:
 	var source := ground.material_override as ShaderMaterial
 	for uniform in SHARED_WITH_GROUND:
-		_material.set_shader_parameter(uniform, source.get_shader_parameter(uniform))
+		var value: Variant = source.get_shader_parameter(uniform)
+		# Null is a uniform the ground was never given: both then keep the same default.
+		if value != null:
+			_material.set_shader_parameter(uniform, value)
 	# The shader lowers a piece by the curve, which Godot's culling does not know about.
 	var curve := float(source.get_shader_parameter(Uniforms.U_CURVATURE_K))
 	var reach := float(source.get_shader_parameter(Uniforms.U_FOG_END)) * 2.0

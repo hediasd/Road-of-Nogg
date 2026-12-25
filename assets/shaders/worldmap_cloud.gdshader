@@ -27,6 +27,9 @@ uniform float fog_start = 21.0;
 uniform float fog_end = 116.0;
 uniform float fog_curve : hint_range(0.2, 4.0) = 1.4;
 uniform vec4 fog_color : source_color = vec4(0.812, 0.914, 0.961, 1.0);
+// The way the camera faces along the ground, X and Z. Straight ahead is the fixed yaw of every
+// scene that does not turn its camera; one that does sets this, or the haze stays to the north.
+uniform vec2 fog_ahead = vec2(0.0, -1.0);
 
 // The day's light, from WorldMapSun, so a cloud cannot disagree with the ground about what
 // time it is.
@@ -54,7 +57,7 @@ void vertex() {
 	// GROUND-PLANE forward distance, not view-space depth -- the difference is roughly 3x at
 	// this pitch, and every fog number in WorldMapFramingCatalog was derived against the
 	// former. Yaw is pinned and forward is -Z, so ground distance is the world-Z difference.
-	float depth = camera_world.z - base_world.z;
+	float depth = dot(base_world.xz - camera_world.xz, fog_ahead);
 	cloud_fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 
 	// The curve is taken at the GROUND POINT BENEATH the cloud, not at the cloud itself. Those

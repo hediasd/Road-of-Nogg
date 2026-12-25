@@ -73,9 +73,6 @@ func _box(rect: Rect2i, roof: int) -> void:
 	var back := front - roof * PIXEL
 	var top := Rect2i(rect.position, Vector2i(rect.size.x, roof))
 	_flat(top, rows * rise, rows)
-	# The camera never turns, so it could meet the back only from inside, through a window in the
-	# roof, where the drawing shows the ground.
-	var closed := _isWhole(top)
 	for row in rows:
 		var y := rect.position.y + roof + row
 		var high := (rows - row) * rise
@@ -90,9 +87,9 @@ func _box(rect: Rect2i, roof: int) -> void:
 			Vector3(x0, low, front), Vector3(x0, low, back))
 		_face(east, Vector3(x1, high, front), Vector3(x1, high, back),
 			Vector3(x1, low, back), Vector3(x1, low, front))
-		if closed:
-			_face(west, Vector3(x1, high, back), Vector3(x0, high, back),
-				Vector3(x0, low, back), Vector3(x1, low, back))
+		# Only from behind: from the front, a window in the roof shows the ground, as painted.
+		_face(west, Vector3(x1, high, back), Vector3(x0, high, back),
+			Vector3(x0, low, back), Vector3(x1, low, back), true)
 
 
 ## The pixel a box's side repeats in this row: the wall just inside the outline, or the outline
@@ -187,19 +184,13 @@ func _isPainted(pixel: Vector2i) -> bool:
 	return _sheet.get_pixelv(_drawing + pixel).a >= 0.5
 
 
-func _isWhole(rect: Rect2i) -> bool:
-	for y in range(rect.position.y, rect.end.y):
-		for x in range(rect.position.x, rect.end.x):
-			if not _isPainted(Vector2i(x, y)):
-				return false
-	return true
-
-
-## One pixel of the drawing as a face, or nothing where it is transparent.
-func _face(pixel: Vector2i, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+## One pixel of the drawing as a face, or nothing where it is transparent. A `oneSided` face is marked
+## in UV2, and the pieces' shader draws it only where a to d run clockwise.
+func _face(pixel: Vector2i, a: Vector3, b: Vector3, c: Vector3, d: Vector3, oneSided := false) -> void:
 	if not _isPainted(pixel):
 		return
 	var uv := (Vector2(_drawing + pixel) + Vector2(0.5, 0.5)) / Vector2(_sheet.get_size())
 	for corner: Vector3 in [a, b, c, a, c, d]:
 		_tool.set_uv(uv)
+		_tool.set_uv2(Vector2(1.0 if oneSided else 0.0, 0.0))
 		_tool.add_vertex(corner)

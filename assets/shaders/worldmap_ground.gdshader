@@ -41,6 +41,9 @@ uniform float fog_start = 21.0;
 uniform float fog_end = 116.0;
 uniform float fog_curve : hint_range(0.2, 4.0) = 1.4;
 uniform vec4 fog_color : source_color = vec4(0.812, 0.914, 0.961, 1.0);
+// The way the camera faces along the ground, X and Z. Straight ahead is the fixed yaw of every
+// scene that does not turn its camera; one that does sets this, or the haze stays to the north.
+uniform vec2 fog_ahead = vec2(0.0, -1.0);
 uniform vec4 void_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 // With a backdrop enabled the off-map area must show it rather than a void colour. The
 // plane is deliberately far larger than the region, so without this its fogged void sits in
@@ -455,10 +458,9 @@ void fragment() {
 	// is 21 units forward along the ground but 68 units along the camera's tilted forward
 	// axis. Every fog number in WorldMapFramingCatalog was derived against the former, so
 	// using `-VERTEX.z` here fogged the entire frame and compressed the gradient to half its
-	// range. Yaw is pinned to 0 and forward is -Z, so the ground distance is exactly the
-	// world-Z difference -- which also keeps the haze a horizontal band rather than bulging
+	// range. At the default `fog_ahead` it is exactly the world-Z difference -- which also keeps the haze a horizontal band rather than bulging
 	// at the screen edges.
-	float depth = CAMERA_POSITION_WORLD.z - world_position.z;
+	float depth = dot(world_position.xz - CAMERA_POSITION_WORLD.xz, fog_ahead);
 	float fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 
 	if (off_map && show_sky_beyond) { discard; }

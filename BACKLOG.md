@@ -318,9 +318,8 @@ still drawn flat into the ground. What is left of the look the user picked on
   around the summit (centre: middle of the top opaque row); in each row, pixels
   right of the left edge mirrored about that centre are shadow. Future mountain
   art will not paint this shadow, so the props must cast one onto the ground.
-- Buildings and mountains need the ground's cloud shadows, with the fixed shadow
-  partners of `data/worldmap/palette.json` (white walls go khaki). The buildings
-  already have its fog and day tint. Clouds are off on the world map today.
+- Raised mountains need the ground's cloud shadows, with the fixed shadow partners
+  of `data/worldmap/palette.json`, as the buildings already have.
 
 Not decided: whether palms, cacti and scrub become leaning cards too, and whether
 buildings cast a shadow. The prototype script was `debug/fold/fold_proto.gd`, which

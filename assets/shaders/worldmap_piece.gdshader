@@ -19,6 +19,18 @@ uniform float fog_start = 21.0;
 uniform float fog_end = 116.0;
 uniform float fog_curve : hint_range(0.2, 4.0) = 1.4;
 uniform vec4 fog_color : source_color = vec4(0.812, 0.914, 0.961, 1.0);
+// Which way the camera faces, as in the ground.
+uniform vec2 fog_ahead = vec2(0.0, -1.0);
+
+// The clouds' shadows, as the ground takes them: where one falls, a colour turns into its fixed
+// partner from the palette. A colour that is its own partner, like the path's, never changes.
+uniform sampler2D shadow_partner : source_color, hint_default_transparent, filter_nearest, repeat_disable;
+uniform sampler2D cloud_mask : hint_default_black, filter_nearest, repeat_disable;
+uniform float cloud_shadow_strength : hint_range(0.0, 1.0) = 0.0;
+uniform vec2 region_origin = vec2(0.0);
+uniform vec2 region_size = vec2(1.0);
+// The ground's own threshold.
+const float SHADOW_PARTNER_FROM = 0.25;
 uniform vec3 light_tint = vec3(1.0, 1.0, 1.0);
 uniform float curvature_k : hint_range(0.0, 0.02) = 0.0;
 
@@ -78,8 +90,15 @@ void fragment() {
 	vec4 texel = sample_whole(UV);
 	// Discarded rather than blended: hard edges, and the piece still writes depth.
 	if (texel.a < 0.5) { discard; }
+	// A back wall, marked in UV2, shows only from behind: never through a window in the roof.
+	if (UV2.x > 0.5 && !FRONT_FACING) { discard; }
+	vec2 on_map = (world_position.xz - region_origin) / region_size;
+	if (cloud_shadow_strength * texture(cloud_mask, on_map).r >= SHADOW_PARTNER_FROM) {
+		vec4 partner = texture(shadow_partner, UV);
+		texel.rgb = partner.a > 0.5 ? partner.rgb : texel.rgb;
+	}
 	// Distance along the ground, not view depth. See the ground shader.
-	float depth = CAMERA_POSITION_WORLD.z - world_position.z;
+	float depth = dot(world_position.xz - CAMERA_POSITION_WORLD.xz, fog_ahead);
 	float fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 	ALBEDO = to_linear(mix(to_gamma(texel.rgb * light_tint), to_gamma(fog_color.rgb * light_tint), fog));
 }

@@ -561,7 +561,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File checks/run_probe_sweep.ps1 -
 ```
 
 `probe_world_map_layout` checks the layout and how the ground is put together,
-and `probe_world_map_screen` checks the path and the buttons in the real scene.
+and `probe_world_map_screen` checks the path, the buttons, the buildings and the
+mouse in the real scene.
 `probe_embedded_battle` proves the battle scene's embedding contract on its
 own.
 

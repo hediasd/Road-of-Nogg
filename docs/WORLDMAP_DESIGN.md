@@ -116,6 +116,11 @@ both. Fixing yaw is also what allows roads and settlements to be composited into
 region PNG instead of existing as separate meshes. Orbit belongs to the battle camera;
 it is not coming here for parity.
 
+**The world map screen is the exception** (the user's request, 2026-12-25): there the mouse turns and
+tilts the camera. `WorldMapCameraRig` still places it facing north, and `WorldMapScreen.gd` then swings
+it around the point it looks at. Its buildings are solids, so they can be seen from any side; what is
+still flat on the ground (mountains, plants) turns with the ground.
+
 ### Editor views are beside the contract, not a relaxation of it
 
 `WorldMapEditorCamera` adds orbit, unclamped pan, a dolly zoom and a top-down orthographic mode.
@@ -195,8 +200,9 @@ ahead of the camera along the ground — and specifically *not* the view-space d
 camera's tilted forward axis. At pitch 60 those differ by about 3x: a fragment at the bottom
 of the frame is 21 units forward along the ground but 68 along the view axis. Every fog
 number was tuned against the former, so using view depth fogs the entire frame and halves
-the gradient's range. Yaw is pinned to 0, so the ground distance is exactly the world-Z
-difference. It is also planar rather than radial, because each screen row of this rig is a
+the gradient's range. With yaw at 0 the ground distance is exactly the world-Z difference. A
+scene that turns its camera sets the `fog_ahead` uniform to the way it faces along the ground,
+on the ground, the clouds and the pieces; the default is north. It is also planar rather than radial, because each screen row of this rig is a
 constant ground distance — planar depth keeps the haze a horizontal band instead of bulging at the screen
 edges. The void is *substituted* rather than blended so an off-map fragment never carries
 a smeared edge texel, and it is placed after fog so a fogged region edge stays soft while
@@ -1139,8 +1145,8 @@ part. No pixel is ever added: each face of the solid is one painted pixel in its
   bottom edge of `RECT`. A wall of `n` rows is `n x tan(60 degrees)` map pixels tall, because from 60
   degrees that looks `n` pixels high. The sides, which the drawing does not show, repeat the wall's
   second pixel from the outline, row by row, or the outline's where the second is transparent.
-  The back repeats the left side. A box with a transparent pixel in its roof gets no back: the camera
-  never turns, so it could only be seen from inside, through that gap.
+  The back repeats the left side and is drawn only from behind, so that from the front the ground
+  still shows through a gap in the roof.
 - `round`: a 12-sided tower as wide as `RECT`. The wall rows are bent round it with every column kept
   where it is, and the far half repeats them. The `ROOF` rows are the ring on top: each of its columns
   runs from rim to rim, from its first painted pixel to its last, so the round shape cuts no pixel
@@ -1157,6 +1163,18 @@ shows its floor.
 `worldmap/WorldMapBuildings.gd` makes the solids and knows nothing about single buildings.
 `probe_world_map_screen.gd` looks at every drawing with a `FOLD` from 60 degrees and compares it with
 the sheet; `capture_world_map_screen.gd` renders each beside the flat drawing.
+
+### Moving the camera, and the clouds
+
+On `WorldMapScreen.tscn` the left button drags the ground with the pointer, the right one turns and
+tilts, and the wheel zooms. The limits are constants at the top of `WorldMapScreen.gd`. The point the
+camera looks at never leaves the map.
+
+The clouds are the `temp2` set with the default framing's numbers (§12). They thin out as the camera
+comes down to their height, so a close view is clear and only their shadows are left. A building takes
+a cloud's shadow where the shadow lies on the ground under it, each colour turning into its `SHADOW`
+partner from `palette.json`. The path and the buttons are their own partners there, so they never do.
+A shadow on the sea ends where the map's ground picture ends.
 
 ### Mistakes
 

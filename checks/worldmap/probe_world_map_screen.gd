@@ -50,11 +50,67 @@ func _run() -> void:
 		_checkButtons(screen.pieces, layout["BUTTONS"])
 		_checkBuildings(screen.pieces, layout["PROPS"])
 		_checkSheet(screen.pieces)
+		await _checkMouse(screen)
 	print("")
 	print("probe_world_map_screen: %s" % ("PASS" if _failures == 0 else "%d FAILURE(S)" % _failures))
 	if _failures == 0:
 		print("WORLD MAP SCREEN OK")
 	quit(1 if _failures > 0 else 0)
+
+
+## 6. MOUSE. Dragging with the left button keeps the grabbed ground under the pointer, however the
+##    camera is turned; the right button turns and tilts; the wheel zooms, within its limits.
+func _checkMouse(screen: Node) -> void:
+	print("-- mouse and clouds --")
+	# Headless opens a tiny window, where a short drag would already cross the map.
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	var camera: Camera3D = screen.get_node("World/WorldMap/Camera")
+	var from := root.get_visible_rect().size * 0.5
+	for turn: float in [0.0, 260.0, 300.0]:
+		_drag(from, Vector2(turn, 40.0 if turn > 0.0 else 0.0), MOUSE_BUTTON_RIGHT)
+		await process_frame
+		var held: Vector2 = screen.groundAt(from)
+		var to := from + Vector2(37.0, -21.0)
+		_drag(from, to - from, MOUSE_BUTTON_LEFT)
+		await process_frame
+		_require(held.distance_to(screen.groundAt(to)) < 0.05, "the ground slid %.3f tiles off the pointer" % held.distance_to(screen.groundAt(to)))
+	_require(absf(camera.rotation.y) > 0.5, "the right button did not turn the camera")
+	_require(camera.rotation_degrees.x > -59.0, "the right button did not tilt the camera")
+	for notch: int in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var height := camera.position.y
+		_press(from, notch)
+		await process_frame
+		_require((camera.position.y < height) == (notch == MOUSE_BUTTON_WHEEL_UP), "the wheel zooms the wrong way")
+		for again in 40:
+			_press(from, notch)
+		await process_frame
+		_require(camera.position.y > 1.0 and camera.position.y < 80.0, "the zoom has no limit: %s" % camera.position.y)
+	_drag(from, Vector2(9000.0, 9000.0), MOUSE_BUTTON_LEFT)
+	await process_frame
+	var middle: Vector2 = screen.groundAt(from)
+	_require(Rect2(-0.1, -0.1, 16.2, 11.2).has_point(middle), "the map can be dragged out of sight: %s" % middle)
+	_require(screen.get_node("World/WorldMap/Clouds").visibleCount() > 0, "there are no clouds")
+
+
+func _press(at: Vector2, button: MouseButton, pressed := true) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	root.push_input(event, true)
+
+
+func _drag(from: Vector2, by: Vector2, button: MouseButton) -> void:
+	_press(from, button)
+	var event := InputEventMouseMotion.new()
+	event.position = from + by
+	event.global_position = from + by
+	event.relative = by
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+	root.push_input(event, true)
+	_press(from + by, button, false)
 
 
 func _checkPath(pieces: Node3D, expected: Array) -> void:
@@ -134,12 +190,16 @@ func _checkSolid(id: String, mesh: Mesh, piece: String, pivot: Vector2) -> void:
 	var arrays := mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var backs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	var faces: Array[Dictionary] = []
 	for start in range(0, points.size(), 3):
 		var pixel := Vector2i((uvs[start] * Vector2(_sheet.get_size())).floor())
 		_require(uvs[start] == uvs[start + 1] and uvs[start] == uvs[start + 2]
 			and frame.has_point(pixel) and _sheet.get_pixelv(pixel).a == 1.0,
 			"%s: a face shows %s of the sheet, not one painted pixel of its drawing" % [id, pixel])
+		# A back wall is drawn only from behind.
+		if backs[start].x > 0.5:
+			continue
 		var corners := points.slice(start, start + 3)
 		var flat := PackedVector2Array()
 		for corner in corners:

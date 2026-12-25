@@ -7,6 +7,7 @@
 ##   button_close.png   close up on the first button
 ##   town_close.png     close up on the town
 ##   town_low.png       the same, camera tilted down to 40 degrees
+##   turned_*, tilted_lowest, zoomed_*   what turning, tilting and zooming with the mouse can show
 ##   compare_<piece>.png   every drawing with a FOLD from the default camera, enlarged: laid flat on
 ##                      the left, stood up on the right
 ##   tilted_<piece>.png    the same from 40 degrees
@@ -42,6 +43,16 @@ const TOWN_DISTANCE := 11.0
 ## Plain sand to compare on, in map pixels, and the angle of view that enlarges it. The camera stays
 ## where it is, so the perspective is the game's.
 const COMPARE_AT := Vector2i(88, 126)
+## Pictures of what the mouse can make of the view: name, point looked at, turn, tilt and distance.
+const VIEWS := [
+	["turned_town_back", TOWN, 180.0, 45.0, 12.0],
+	["turned_town_side", TOWN, 90.0, 40.0, 12.0],
+	["turned_map", Vector2(8.0, 5.5), 135.0, 50.0, 34.0],
+	["tilted_lowest", Vector2(8.0, 5.5), 30.0, 25.0, 34.0],
+	["zoomed_out", Vector2(8.0, 5.5), 0.0, 60.0, 48.0],
+	["zoomed_out_low", Vector2(8.0, 5.5), 200.0, 25.0, 48.0],
+	["zoomed_in", TOWN, 20.0, 60.0, 9.0],
+]
 const COMPARE_FOV := 3.4
 const PANS := [Vector2.ZERO, Vector2(0.13, 0.07), Vector2(-0.31, 0.45), Vector2(1.77, -1.21), Vector2(-2.4, 2.03)]
 
@@ -79,6 +90,18 @@ func _run() -> void:
 	screen.setFraming(_seenFrom(_framings["default"], LOW_PITCH, TOWN_DISTANCE), TOWN)
 	await _save("town_low")
 
+	for view: Array in VIEWS:
+		screen.setFraming(screen.defaultFraming(), view[1])
+		screen._yaw = deg_to_rad(view[2])
+		screen._pitch = view[3]
+		screen._distance = view[4]
+		screen._applyView()
+		await _save(view[0])
+
+	# Clouds would cover what is measured from here on.
+	screen._clouds.visible = false
+	for name: String in _framings:
+		_framings[name][Uniforms.K_CLOUD_SHADOW] = 0.0
 	await _measureFlicker(screen)
 	await _measureMatch(screen)
 	await _compareDrawings(screen)
