@@ -200,6 +200,12 @@ can do all three. Confirmed 2026-09-29.
   painted by a script, no shape drawn or computed, no bitmap typed as text, no
   art file kept elsewhere. When something needs art that does not exist, ask
   the user for it, or propose a tile and add it to the sheet on their word.
+  - **Never build art without asking approval first.** Use the user's drawing as they
+    drew it. Making a new piece, or completing, recolouring, mirroring, splitting or
+    simplifying an existing one, on a sheet or in code, needs their yes to that exact
+    piece, with a picture of it beside the original. A general permission to edit a
+    sheet is not that yes. The user set this on 2026-12-25, after an agent replaced
+    their level button with parts of its own.
   - **Code decides how art behaves**, and may be as modern as it likes there:
     placing, moving, timing, tinting, masking, blending, lighting and shaders
     working on asset pixels. The look is SNES and PSX, the behaviour need not
