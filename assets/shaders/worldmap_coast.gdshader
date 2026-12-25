@@ -2,7 +2,8 @@
 // where the land meets the sea by worldmap/WorldMapCoast.gd.
 //
 // UV is in PIXELS OF THE PIECE, not in parts of the sheet. The sheet is cut into columns of 8 px
-// tiles, and `columns` says which two stand side by side now, so one mesh plays the whole animation.
+// tiles, and `frames` says which two stand side by side in each frame. UV2.x is how many frames this
+// part of the coast is behind, so that a wave can travel along the shore.
 //
 // FOG, DAY TINT, CURVE AND CLOUD SHADOWS ARE THE GROUND'S, transcribed from worldmap_piece.gdshader,
 // which has them from worldmap_ground.gdshader. If the ground's change, these must change too.
@@ -12,7 +13,9 @@ render_mode unshaded, cull_disabled, depth_draw_opaque, shadows_disabled;
 
 uniform sampler2D sheet : source_color, filter_nearest, repeat_disable;
 const int TILE = 8;
-uniform ivec2 columns = ivec2(0, 1);
+uniform vec2 frames[32];
+uniform int frame_count = 1;
+uniform int frame = 0;
 
 uniform float fog_start = 21.0;
 uniform float fog_end = 116.0;
@@ -52,6 +55,8 @@ void vertex() {
 
 void fragment() {
 	ivec2 texel_at = clamp(ivec2(floor(UV)), ivec2(0), ivec2(TILE * 2 - 1));
+	int behind = int(round(UV2.x)) % frame_count;
+	ivec2 columns = ivec2(frames[(frame + frame_count - behind) % frame_count]);
 	texel_at.x = texel_at.x < TILE ? columns.x * TILE + texel_at.x : columns.y * TILE + texel_at.x - TILE;
 	vec3 colour = texelFetch(sheet, texel_at, 0).rgb;
 	vec2 on_map = (world_position.xz - region_origin) / region_size;

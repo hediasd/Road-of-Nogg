@@ -330,6 +330,8 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 	var arrays := coast.mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var late: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var behind := {}
 	var rows := {}
 	for start in range(0, points.size(), 6):
 		var from := Vector2(points[start].x, points[start].z) / PIXEL
@@ -344,11 +346,13 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 				_require(Rect2i(0, 0, 16, 16).has_point(shown), "%s shows %s, off the tile" % [pixel, shown])
 				_require(not rows.has(pixel), "%s is laid twice" % pixel)
 				rows[pixel] = shown.y
+				behind[pixel] = late[start].x
 	print("-- a coast of %d px --" % rows.size())
 	for pixel: Vector2i in rows:
 		_require((rows[pixel] < 8) == _isLand(ground, pixel), "%s shows row %d of the tile on the wrong side of the shore" % [pixel, rows[pixel]])
 		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 			_require(absi(rows[pixel] - rows.get(pixel + step, rows[pixel])) <= 1, "the waves break between %s and %s" % [pixel, pixel + step])
+			_require(absf(behind[pixel] - behind.get(pixel + step, behind[pixel])) <= 1.0, "%s and %s are frames apart" % [pixel, pixel + step])
 	var bare := 0
 	for y in ground.get_height():
 		for x in ground.get_width():
@@ -367,13 +371,14 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 	var at := 0.0
 	for index in (waves["FRAMES"] as Array).size():
 		var columns := Vector2i(waves["FRAMES"][index][0], waves["FRAMES"][index][1])
+		_require(Vector2i(coast.material_override.get_shader_parameter("frames")[index]) == columns, "frame %d shows other columns" % index)
 		used[columns.x] = true
 		used[columns.y] = true
 		_require(absi(_foamTop(sheet, columns.x) - _foamTop(sheet, columns.y)) <= 1, "the foam breaks within frame %d" % index)
 		for moment: float in [at + 0.001, at + lasts - 0.001, at + lasts - 0.001 + loop]:
 			coast.showAt(moment)
-			_require(coast.material_override.get_shader_parameter("columns") == columns, "after %.3f s columns %s show, not %s" % [
-				moment, coast.material_override.get_shader_parameter("columns"), columns])
+			_require(coast.material_override.get_shader_parameter("frame") == index, "after %.3f s frame %s shows, not %d" % [
+				moment, coast.material_override.get_shader_parameter("frame"), index])
 		at += lasts
 	_require(used.size() == sheet.get_width() / 8, "%d of the sheet's %d columns are never shown" % [
 		sheet.get_width() / 8 - used.size(), sheet.get_width() / 8])

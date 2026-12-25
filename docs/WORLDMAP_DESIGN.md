@@ -1110,6 +1110,8 @@ for any region, so ground, props, shadow partners and palette need no special ca
   corner by corner, with the land on its right. Every side is straight and at least 16 px long. A line
   may run along the edge of the map: half of the waves then lie past it. A river mouth is a gap between
   two lines.
+  With `TRAVEL_PX` the wave runs along each line: the tiles are one frame later for every so many
+  pixels of shore, at least 32. Without it, or at 0, the whole coast shows the same frame.
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`
@@ -1158,8 +1160,8 @@ In the square around a corner each pixel takes the side that has it further out 
 sticks out, and the side that has it further up the land where the sea cuts in. So one line of foam
 goes round, and no corner had to be drawn.
 
-All tiles show the same frame. A delay from tile to tile looks livelier, but breaks the foam by up to
-4 pixels where two tiles meet.
+Neighbouring tiles may be one frame apart, never more. While each frame moves the foam by one row, the
+foam then still joins, with a step of at most two rows. The two sides of a corner show the same frame.
 
 ### Standing a drawing up
 

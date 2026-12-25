@@ -2,10 +2,13 @@
 ## meets the sea and lying flat on the ground.
 ##
 ## The tile is painted with land at the top and sea at the bottom, and the coastline runs through its
-## middle. It is only ever turned, never mirrored, and every tile shows the same frame, because the
-## foam of two neighbours must meet. The sheet is cut into columns of 8 px tiles; a frame names the two
+## middle. It is only ever turned, never mirrored. The sheet is cut into columns of 8 px tiles; a frame names the two
 ## that stand side by side, so frames can share one. Every frame lasts equally long: the pace of the
 ## waves is in the painting, never in the code or the data.
+##
+## TRAVEL. With `travel_px` above 0 the wave runs along each line: for every so many pixels of shore
+## the tiles are one frame later. Neighbours are then never more than one frame apart, and both sides of
+## a corner show the same one.
 ##
 ## CORNERS. Two sides meet in a square of one tile around the corner. Where the land sticks out, each
 ## pixel there takes the side that has it further out at sea. Where the sea cuts in, the side that has
@@ -24,7 +27,9 @@ const COAST_SHADER = preload("res://assets/shaders/worldmap_coast.gdshader")
 const TILE := Uniforms.TILE_PIXELS
 ## From the coastline to either edge of the tile.
 const HALF := TILE / 2
-const U_COLUMNS := "columns"
+const U_FRAME := "frame"
+## As many as the shader has room for.
+const MOST_FRAMES := 32
 
 var _material: ShaderMaterial
 ## The two columns each frame shows.
@@ -39,6 +44,12 @@ func build(coast: Dictionary) -> void:
 	_frameSeconds = coast["frame_ms"] / 1000.0
 	_material = ShaderMaterial.new()
 	_material.shader = COAST_SHADER
+	var columns := PackedVector2Array()
+	for pair in _frames:
+		columns.append(Vector2(pair))
+	columns.resize(MOST_FRAMES)
+	_material.set_shader_parameter("frames", columns)
+	_material.set_shader_parameter("frame_count", _frames.size())
 	var texture := ImageTexture.create_from_image(coast["sheet"])
 	_material.set_shader_parameter(PiecesScript.U_SHEET, texture)
 	_material.set_shader_parameter(Uniforms.U_SHADOW_PARTNER, ShadowPartners.bake(texture))
@@ -49,7 +60,8 @@ func build(coast: Dictionary) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for run in runs(coast["lines"]):
-		_addRun(tool, run)
+		var travel: int = coast["travel_px"]
+		_addRun(tool, run, int(run["walked"]) / travel if travel > 0 else 0)
 	mesh = tool.commit()
 	showAt(0.0)
 
@@ -67,7 +79,7 @@ func _process(delta: float) -> void:
 ## Shows the waves as they are this long after they began.
 func showAt(seconds: float) -> void:
 	_seconds = fposmod(seconds, _frameSeconds * _frames.size())
-	_material.set_shader_parameter(U_COLUMNS, _frames[frameAt(_seconds)])
+	_material.set_shader_parameter(U_FRAME, frameAt(_seconds))
 
 
 ## Which frame shows at a time within the loop.
@@ -76,15 +88,20 @@ func frameAt(seconds: float) -> int:
 
 
 ## The coast as rectangles that each lie within one tile: `rect` (Rect2i in map pixels; half of the
-## outer coast lies past the map's edge), `out` (Vector2i, the way to the sea) and `line` (a point of
-## the coastline this rectangle belongs to). No two overlap.
+## outer coast lies past the map's edge), `out` (Vector2i, the way to the sea), `line` (a point of
+## the coastline this rectangle belongs to) and `walked` (float, how far along its line it lies). No two
+## overlap.
 static func runs(lines: Array) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for line: Array in lines:
+		var walked := 0.0
 		for index in line.size() - 1:
 			var from: Vector2i = line[index]
 			var to: Vector2i = line[index + 1]
 			var along := (to - from).sign()
+			var start := Vector2(from)
+			var length := Vector2(to - from).length()
+			var first := found.size()
 			var out := seaward(along)
 			var turns := index < line.size() - 2
 			# The squares at the corners are laid on their own.
@@ -95,9 +112,15 @@ static func runs(lines: Array) -> Array[Dictionary]:
 			var sides := out.abs() * HALF
 			_cut(Rect2i(from, Vector2i.ZERO).expand(to).grow_individual(sides.x, sides.y, sides.x, sides.y),
 				out, from, found)
+			for run in found.slice(first):
+				run["walked"] = walked + (Rect2(run["rect"]).get_center() - start).dot(Vector2(along))
+			walked += length
+			first = found.size()
 			if turns:
 				var corner: Vector2i = line[index + 1]
 				_corner(corner, out, seaward((line[index + 2] - corner).sign()), found)
+				for run in found.slice(first):
+					run["walked"] = walked
 	return found
 
 
@@ -140,7 +163,7 @@ static func _cut(rect: Rect2i, out: Vector2i, line: Vector2i, found: Array[Dicti
 		at[axis] = end[axis]
 
 
-static func _addRun(tool: SurfaceTool, run: Dictionary) -> void:
+static func _addRun(tool: SurfaceTool, run: Dictionary, behind: int) -> void:
 	var rect := Rect2(run["rect"])
 	var a := onTile(rect.position, run["out"], run["line"])
 	var c := onTile(rect.end, run["out"], run["line"])
@@ -150,4 +173,5 @@ static func _addRun(tool: SurfaceTool, run: Dictionary) -> void:
 	for share: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 		var at := rect.position + rect.size * share
 		tool.set_uv(onTile(at, run["out"], run["line"]).clamp(inside.position, inside.end) - tileStart)
+		tool.set_uv2(Vector2(behind, 0.0))
 		tool.add_vertex(Vector3(at.x, 0.0, at.y) * PiecesScript.PIXEL)
