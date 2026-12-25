@@ -73,7 +73,7 @@ func _checkRegion() -> void:
 						"the path's dot at %s is in the ground" % [tile["rect"].position + Vector2i(x, y)])
 	_require(dots > 0, "the path tiles are empty")
 	for button: Dictionary in pieces["buttons"]:
-		var disc := sheet.get_pixelv(button["top"].get_center())
+		var disc := sheet.get_pixelv(button["frame"].get_center())
 		_require(disc.a > 0.0 and ground.get_pixelv(Vector2i(button["centre"])) != disc,
 			"button '%s' is in the ground" % button["id"])
 	if _failures == 0:
@@ -117,7 +117,8 @@ func _checkRefused() -> void:
 	var cases := [
 		["an unknown prop", "no piece 'desert.castle'", func(l): l["PROPS"][0]["PIECE"] = "desert.castle"],
 		["an unknown path piece", "no piece 'desert.decal.nothing.0'", func(l): l["PATH"][0]["PIECE"] = "desert.decal.nothing.0"],
-		["an unknown button top", "no piece 'desert.lid'", func(l): l["BUTTONS"][0]["TOP"] = "desert.lid"],
+		["an unknown button", "no piece 'desert.lid'", func(l): l["BUTTONS"][0]["PIECE"] = "desert.lid"],
+		["a button with no FOLD", "'desert.rock' has no FOLD", func(l): l["BUTTONS"][0]["PIECE"] = "desert.rock"],
 		["a ground tile the sheet lacks", "no piece 'desert.ground.999'", func(l): _setCel(l, "999a")],
 		["a quarter that does not exist", "a quarter a, b, c or d", func(l): _setCel(l, "000e")],
 		["a missing cel", "GROUND row 3 has 31 cels", func(l): _setCel(l, "")],
@@ -135,15 +136,27 @@ func _checkRefused() -> void:
 		(case[2] as Callable).call(layout)
 		_expect(_write("bad.json", layout), case[1], case[0])
 
-	# The descriptor pointing off its own sheet.
-	var descriptor := _json(DESCRIPTOR)
-	for entry: Dictionary in descriptor["ENTRIES"]:
-		if entry["ID"] == "desert.ground.000":
-			entry["CELL"] = [16, 0]
-	_write("off.json", descriptor)
-	var off := _json(LAYOUT)
-	off["SHEET"] = SCRATCH.path_join("off.json")
-	_expect(_write("bad.json", off), "outside the sheet", "a cel outside the sheet")
+	# The descriptor pointing off its own sheet, or folding a drawing wrongly.
+	var descriptors := [
+		["a cel outside the sheet", "outside the sheet", "desert.ground.000", func(e): e["CELL"] = [16, 0]],
+		["a fold that leaves out a pixel", "pixel (0, 6) in 0 parts", "desert.road_stop",
+			func(e): e["FOLD"] = e["FOLD"].filter(func(part): return part["RECT"] != [0.0, 6.0, 1.0, 1.0])],
+		["a fold that shows a pixel twice", "pixel (0, 6) in 2 parts", "desert.road_stop",
+			func(e): e["FOLD"].append({"SHAPE": "flat", "RECT": [0, 6, 1, 1]})],
+		["a fold beside its drawing", "outside the drawing", "desert.road_stop",
+			func(e): e["FOLD"][0]["RECT"] = [8, 0, 1, 5]],
+		["an unknown shape", "needs a SHAPE", "desert.road_stop", func(e): e["FOLD"][0]["SHAPE"] = "dome"],
+		["a box that is all roof", "one of wall", "desert.road_stop", func(e): e["FOLD"][0]["ROOF"] = 5],
+	]
+	for case: Array in descriptors:
+		var descriptor := _json(DESCRIPTOR)
+		for entry: Dictionary in descriptor["ENTRIES"]:
+			if entry["ID"] == case[2]:
+				(case[3] as Callable).call(entry)
+		_write("off.json", descriptor)
+		var off := _json(LAYOUT)
+		off["SHEET"] = SCRATCH.path_join("off.json")
+		_expect(_write("bad.json", off), case[1], case[0])
 
 	# Through the catalog, the way a scene meets it: no region at all.
 	var bad := _json(LAYOUT)
@@ -154,7 +167,7 @@ func _checkRefused() -> void:
 	_require(RegionCatalog.loadRegion("bad").is_empty(), "the catalog returned a region for a bad layout")
 	RegionCatalog.reloadCatalog()
 	if _failures == before:
-		print("  ok    %d broken layouts refused, each with its reason" % (cases.size() + 2))
+		print("  ok    %d broken layouts refused, each with its reason" % (cases.size() + descriptors.size() + 1))
 
 
 func _expect(path: String, reason: String, what: String) -> void:

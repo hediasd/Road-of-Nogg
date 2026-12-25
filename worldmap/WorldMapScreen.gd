@@ -23,9 +23,6 @@ const FRAMING_OVERRIDES := {
 	Uniforms.K_CLOUDS: Uniforms.CLOUDS_OFF,
 }
 
-## Set before entering the tree to compare other heights.
-var buttonHeightPx: int = PiecesScript.BUTTON_HEIGHT_PX
-
 ## The path and the level buttons. Null when the region could not be loaded.
 var pieces: PiecesScript
 
@@ -50,7 +47,7 @@ func _ready() -> void:
 	pieces = PiecesScript.new()
 	pieces.name = "Pieces"
 	$World/WorldMap.add_child(pieces)
-	pieces.build(region["pieces"], buttonHeightPx)
+	pieces.build(region["pieces"])
 	setFraming(framing, _ground.regionRect().get_center())
 	get_viewport().size_changed.connect(_fitBuffer)
 

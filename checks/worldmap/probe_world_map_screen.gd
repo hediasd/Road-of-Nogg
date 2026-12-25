@@ -4,9 +4,9 @@
 ##  1. SCREEN. The scene loads and shows only the map: no panel or other window.
 ##  2. PATH. One flat tile per PATH entry of the layout file, at its position, just above the
 ##     ground and lower than the buttons, and textured with its own frame of the sheet.
-##  3. BUTTONS. The layout's four, each found by its ID, standing on the ground at its CENTRE, two
-##     map pixels high and one frame wide. Lid and side stay inside their frames, and the lid
-##     covers no transparent pixel.
+##  3. BUTTONS. The layout's four, each found by its ID, standing on the ground at its CENTRE. Seen
+##     from the tilt the art is painted for, each shows its drawing on the sheet, every painted
+##     pixel in its place and nothing else.
 ##  4. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
 
 extends SceneTree
@@ -17,6 +17,8 @@ const LAYOUT := "res://data/worldmap/maps/world_map.json"
 const DESCRIPTOR := "res://data/worldmap/biomes/desert.json"
 const SHEET := "res://assets/worldmap/biomes/desert.png"
 const PIXEL := 1.0 / 16.0
+## How tall a wall stands per painted row, in map pixels: tan(60 degrees), the art's own tilt.
+const RISE := 1.7320508
 
 var _failures := 0
 var _entries := {}
@@ -63,7 +65,7 @@ func _checkPath(pieces: Node3D, expected: Array) -> void:
 		_require(_near(Vector2(box.position.x, box.position.z), Vector2(at[0], at[1]) * PIXEL)
 				and _near(Vector2(box.size.x, box.size.z), Vector2(frame.size) * PIXEL),
 			"path tile %d covers %s" % [index, box])
-		_require(is_zero_approx(box.size.y) and box.position.y > 0.0 and box.position.y < PIXEL * 0.5,
+		_require(is_zero_approx(box.size.y) and _onGround(box.position.y),
 			"path tile %d is not flat just above the ground: %s" % [index, box])
 		_require(_uvBox(node, 0, 6).grow(0.05).encloses(Rect2(frame)) and Rect2(frame).encloses(_uvBox(node, 0, 6)),
 			"path tile %d shows %s of the sheet, not %s" % [index, _uvBox(node, 0, 6), frame])
@@ -78,41 +80,65 @@ func _checkButtons(pieces: Node3D, expected: Array) -> void:
 		var node: MeshInstance3D = pieces.button(id)
 		if not _require(node != null, "there is no button '%s'" % id):
 			continue
-		var top := _frame(wanted["TOP"])
-		var side := _frame(wanted["SIDE"])
+		_require(wanted["PIECE"] == "desert.road_stop", "%s is made of %s" % [id, wanted["PIECE"]])
 		var centre := Vector2(wanted["CENTRE"][0], wanted["CENTRE"][1]) * PIXEL
 		_require(_near(Vector2(node.global_position.x, node.global_position.z), centre)
-			and is_zero_approx(node.global_position.y), "%s stands at %s" % [id, node.global_position])
+			and _onGround(node.global_position.y), "%s stands at %s" % [id, node.global_position])
 		var box := node.global_transform * node.mesh.get_aabb()
-		_require(_near(Vector2(box.get_center().x, box.get_center().z), centre)
-				and _near(Vector2(box.size.x, box.size.z), Vector2(top.size) * PIXEL)
-				and is_zero_approx(box.position.y) and is_equal_approx(box.size.y, 2.0 * PIXEL),
-			"%s covers %s" % [id, box])
-		# Per side: three vertices of lid, then six of wall.
-		var points: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		if not _require(points.size() == 12 * 9, "%s is not a 12-sided solid with a lid" % id):
-			continue
-		for face in 12:
-			var lid := _uvBox(node, face * 9, 3)
-			var wall := _uvBox(node, face * 9 + 3, 6)
-			_require(Rect2(top).encloses(lid), "%s: lid reaches %s, outside %s" % [id, lid, top])
-			_require(Rect2(side).encloses(wall), "%s: side reaches %s, outside %s" % [id, wall, side])
-		_checkLidIsWhole(id, node, top)
+		_require(_onGround(box.position.y) and is_equal_approx(box.size.y, RISE * PIXEL)
+				and is_equal_approx(box.size.x, 8.0 * PIXEL), "%s covers %s" % [id, box])
+		_checkSolid(id, node, _frame(wanted["PIECE"]), Vector2(4.0, 4.0))
 
 
-## Every sheet pixel the lid shows any of must be painted. Walks each pixel's own small grid, since
-## a corner of the lid can cut across one.
-func _checkLidIsWhole(id: String, node: MeshInstance3D, top: Rect2i) -> void:
-	var outline := PackedVector2Array()
-	for face in 12:
-		outline.append(_uvs(node, face * 9 + 1, 1)[0])
-	var holes := {}
-	for y in top.size.y * 16:
-		for x in top.size.x * 16:
-			var at := Vector2(top.position) + (Vector2(x, y) + Vector2(0.5, 0.5)) / 16.0
-			if Geometry2D.is_point_in_polygon(at, outline) and _sheet.get_pixelv(Vector2i(at)).a < 0.5:
-				holes[Vector2i(at)] = true
-	_require(holes.is_empty(), "%s: the lid has holes, the sheet is transparent at %s" % [id, holes.keys()])
+## A solid seen from the art's own tilt must be its drawing, pixel for pixel. Every face must be one
+## painted pixel of the drawing. Through the middle of each cell of the drawing a line of sight must
+## meet that cell's pixel first, or nothing where the drawing is transparent.
+func _checkSolid(id: String, node: MeshInstance3D, frame: Rect2i, pivot: Vector2) -> void:
+	var points: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var uvs := _uvs(node, 0, points.size())
+	var seen := {}
+	var nearest := {}
+	for start in range(0, points.size(), 3):
+		var pixel := Vector2i(uvs[start].floor())
+		_require(uvs[start] == uvs[start + 1] and uvs[start] == uvs[start + 2]
+			and frame.has_point(pixel) and _sheet.get_pixelv(pixel).a == 1.0,
+			"%s: a face shows %s of the sheet, not one painted pixel of its drawing" % [id, uvs[start]])
+		var flat := PackedVector2Array()
+		var corners := points.slice(start, start + 3)
+		for corner in corners:
+			flat.append(Vector2(corner.x, corner.z - corner.y / RISE) / PIXEL + pivot)
+		for y in frame.size.y:
+			for x in frame.size.x:
+				# Off the middle, which lies on the edge between a face's two triangles.
+				var at := Vector2(x + 0.5, y + 0.4)
+				var weights := _weights(at, flat)
+				if minf(weights.x, minf(weights.y, weights.z)) < 0.0:
+					continue
+				var hit: Vector3 = corners[0] * weights.x + corners[1] * weights.y + corners[2] * weights.z
+				var towards := hit.y * RISE + hit.z
+				var cell := Vector2i(x, y)
+				if towards > nearest.get(cell, -INF):
+					nearest[cell] = towards
+					seen[cell] = pixel - frame.position
+	for y in frame.size.y:
+		for x in frame.size.x:
+			var cell := Vector2i(x, y)
+			var painted := _sheet.get_pixelv(frame.position + cell).a > 0.0
+			_require(seen.get(cell) == (cell if painted else null),
+				"%s: pixel %s of the drawing shows %s" % [id, cell, seen.get(cell)])
+
+
+## `at` as a mix of a triangle's corners; one is negative when it lies outside. A triangle seen edge
+## on has no inside.
+func _weights(at: Vector2, corners: PackedVector2Array) -> Vector3:
+	var u := corners[1] - corners[0]
+	var v := corners[2] - corners[0]
+	var area := u.cross(v)
+	if absf(area) < 0.0001:
+		return Vector3(-1.0, -1.0, -1.0)
+	var b := (at - corners[0]).cross(v) / area
+	var c := u.cross(at - corners[0]) / area
+	return Vector3(1.0 - b - c, b, c)
 
 
 func _checkSheet(pieces: Node3D) -> void:
@@ -149,6 +175,11 @@ func _uvBox(node: MeshInstance3D, from: int, count: int) -> Rect2:
 	for uv in uvs:
 		box = box.expand(uv)
 	return box
+
+
+## Lifted off the ground just enough to be drawn over it, far less than half a map pixel.
+func _onGround(height: float) -> bool:
+	return height > 0.0 and height < PIXEL * 0.25
 
 
 func _near(a: Vector2, b: Vector2) -> bool:

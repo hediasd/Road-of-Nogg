@@ -87,9 +87,9 @@
 		{"PIECE": "desert.decal.road_dots.0", "AT": [149, 88]}
 	],
 	"BUTTONS": [
-		{"ID": "button_1", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [25, 97]},
-		{"ID": "button_2", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [25, 33]},
-		{"ID": "button_3", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [161, 33]},
-		{"ID": "button_4", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [161, 113]}
+		{"ID": "button_1", "PIECE": "desert.road_stop", "CENTRE": [25, 97]},
+		{"ID": "button_2", "PIECE": "desert.road_stop", "CENTRE": [25, 33]},
+		{"ID": "button_3", "PIECE": "desert.road_stop", "CENTRE": [161, 33]},
+		{"ID": "button_4", "PIECE": "desert.road_stop", "CENTRE": [161, 113]}
 	]
 }

@@ -42,16 +42,16 @@ first, with its shadow partner.
 **Adding a piece:** paint it in free cells on a transparent background, without moving
 anything, and add an entry to `desert.json`. A piece made on the sheet has no place in
 the source map, so instead of `SOURCE` its entry has `MADE_FROM`, the `ID` of the
-entry it was made from:
+entry it was made from. No entry uses it at present.
 
-```json
-{"ID":"desert.road_stop_top","KIND":"prop","LABEL":"road_stop_top","CELL":[14,23],"SPAN":[1,1],"MADE_FROM":"desert.road_stop","FRAME":[229,376,8,8],"FOOT":[3,7]}
-```
+Never add a piece Henri has not painted or asked for. The level button was once split
+into two extra pieces, a closed top and a strip of rim, and he had them removed: the
+solid is built from his drawing, `desert.road_stop`, alone.
 
-The level button is split this way, for drawing it as a solid object.
-`desert.road_stop_top` is the painted disc closed into a full circle, without the rim.
-`desert.road_stop_side` is an 8x2 strip of the rim's colour. The painted button they
-come from, `desert.road_stop`, stays on the sheet.
+**Standing a drawing up:** an entry's `FOLD` says which of its pixels lie flat and which
+stand, for drawing it as a solid. See section 14 of `docs/WORLDMAP_DESIGN.md`. It counts
+pixels from the drawing's top left corner, so after a repaint that moves a roof or a wall,
+measure it again.
 
 Any script that adds to the sheet compares the file's hash with the one it read right
 before writing, because Henri may have it open. Afterwards, check that only the new

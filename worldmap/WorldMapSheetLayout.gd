@@ -17,6 +17,8 @@ const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const FORMAT_VERSION := 1
 const TILE := Uniforms.TILE_PIXELS
 const CEL := Uniforms.CEL_PIXELS
+## What a part of a FOLD can be.
+const SHAPES := ["box", "flat"]
 ## The quarters of a ground tile as a cel names them: "012c" is the bottom-left of ground tile 012.
 const QUARTERS := {
 	"a": Vector2i(0, 0), "b": Vector2i(1, 0),
@@ -33,8 +35,9 @@ const QUARTERS := {
 ##   - `sheet_path`: where it is.
 ##   - `path`: one Dictionary per path tile, in layout order: `piece` (its ID), `frame` (Rect2i on
 ##     the sheet) and `rect` (Rect2i on the map, same size).
-##   - `buttons`: one per level button, in layout order: `id`, `top` and `side` (Rect2i on the
-##     sheet) and `centre` (Vector2, map pixels; a whole number is the edge between two pixels).
+##   - `buttons`: one per level button, in layout order: `id`, `frame` (Rect2i on the sheet),
+##     `fold` (how that drawing becomes a solid, see `_foldOf`) and `centre` (Vector2, map pixels;
+##     a whole number is the edge between two pixels).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -195,13 +198,54 @@ static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i
 		if id.is_empty() or ids.has(id):
 			errors.append("%s: ID is missing or used twice" % where)
 		ids[id] = true
-		var top := _frameOf(str(item.get("TOP", "")), ["prop"], where, sheet, errors)
-		var side := _frameOf(str(item.get("SIDE", "")), ["prop"], where, sheet, errors)
+		var piece := str(item.get("PIECE", ""))
+		var frame := _frameOf(piece, ["prop"], where, sheet, errors)
+		var fold: Array[Dictionary] = []
+		if frame.has_area():
+			if not sheet["entries"][piece].has("FOLD"):
+				errors.append("%s: '%s' has no FOLD, so it cannot stand up" % [where, piece])
+			fold = _foldOf(piece, frame, where, sheet, errors)
 		var centre := _pair(item.get("CENTRE"))
 		if not _isPair(item.get("CENTRE")) or not Rect2i(Vector2i.ZERO, mapPx).has_point(centre):
 			errors.append("%s: CENTRE must be two whole numbers inside the %s px map" % [where, mapPx])
-		placed.append({"id": id, "top": top, "side": side, "centre": Vector2(centre)})
+		placed.append({"id": id, "frame": frame, "fold": fold, "centre": Vector2(centre)})
 	return placed
+
+
+## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof}` per part, `rect` in the
+## drawing's own pixels. The shapes are described in `docs/WORLDMAP_DESIGN.md` §14. Every painted
+## pixel must belong to exactly one part, or the solid would lose or repeat some of the drawing.
+static func _foldOf(id: String, frame: Rect2i, where: String, sheet: Dictionary,
+		errors: PackedStringArray) -> Array[Dictionary]:
+	var fold: Array[Dictionary] = []
+	var image: Image = sheet["image"]
+	var owners := {}
+	for raw: Dictionary in sheet["entries"][id].get("FOLD", []):
+		var shape := str(raw.get("SHAPE", ""))
+		var box: Array = raw.get("RECT", [])
+		var part := "%s: '%s' part %d" % [where, id, fold.size()]
+		if not SHAPES.has(shape) or box.size() != 4:
+			errors.append("%s needs a SHAPE of %s and a RECT" % [part, SHAPES])
+			return []
+		var rect := Rect2i(int(box[0]), int(box[1]), int(box[2]), int(box[3]))
+		var roof := int(raw.get("ROOF", 0))
+		if not rect.has_area() or not Rect2i(Vector2i.ZERO, frame.size).encloses(rect):
+			errors.append("%s: RECT %s lies outside the drawing" % [part, rect])
+			return []
+		if shape != "flat" and (roof < 1 or roof >= rect.size.y):
+			errors.append("%s: ROOF must leave at least one row of roof and one of wall" % part)
+		for y in range(rect.position.y, rect.end.y):
+			for x in range(rect.position.x, rect.end.x):
+				owners[Vector2i(x, y)] = int(owners.get(Vector2i(x, y), 0)) + 1
+		fold.append({"shape": shape, "rect": rect, "roof": roof})
+	if not fold.is_empty():
+		for y in frame.size.y:
+			for x in frame.size.x:
+				var at := Vector2i(x, y)
+				if image.get_pixelv(frame.position + at).a > 0.0 and int(owners.get(at, 0)) != 1:
+					errors.append("%s: '%s' has its pixel %s in %d parts, not one" % [
+						where, id, at, owners.get(at, 0)])
+	return fold
 
 
 ## Where a piece is on the sheet, or an empty Rect2i with the reason in `errors`.

@@ -1,11 +1,10 @@
-## Pictures of the world map screen, at button heights of 1, 2 and 3 map pixels, and measurements
-## only a rendered frame can answer.
+## Pictures of the world map screen, and measurements only a rendered frame can answer.
 ##
-## For each height, at 1280x720 in `debug/wm_rework/` (gitignored):
+## At 1280x720 in `debug/wm_rework/raised/` (gitignored):
 ##
-##   button_<n>px_default.png   the map as the game opens on it
-##   button_<n>px_low.png       the same distance, camera tilted down to 40 degrees
-##   button_<n>px_close.png     close up on the first button
+##   map_default.png    the map as the game opens on it
+##   map_low.png        the same distance, camera tilted down to 40 degrees
+##   button_close.png   close up on the first button
 ##
 ## It then prints, from the small internal picture before it is enlarged:
 ##
@@ -23,9 +22,8 @@ extends SceneTree
 
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const SCENE := "res://scenes/WorldMapScreen.tscn"
-const OUT_DIR := "res://debug/wm_rework"
+const OUT_DIR := "res://debug/wm_rework/raised"
 const VIEW := Vector2i(1280, 720)
-const HEIGHTS := [1, 2, 3]
 const LOW_PITCH := 40.0
 const CLOSE_DISTANCE := 7.0
 const PANS := [Vector2.ZERO, Vector2(0.13, 0.07), Vector2(-0.31, 0.45), Vector2(1.77, -1.21), Vector2(-2.4, 2.03)]
@@ -48,21 +46,18 @@ func _run() -> void:
 	root.size = VIEW
 	DirAccess.make_dir_recursive_absolute(OUT_DIR)
 	await process_frame
-	for height: int in HEIGHTS:
-		var screen := _open(height)
-		if screen.pieces == null:
-			printerr("the world map did not load")
-			quit(1)
-			return
-		await _save("button_%dpx_default" % height)
-		screen.setFraming(_framings["low"], _middle)
-		await _save("button_%dpx_low" % height)
-		var first: Vector3 = screen.pieces.button(screen.pieces.buttonIDs()[0]).position
-		screen.setFraming(_framings["close"], Vector2(first.x, first.z))
-		await _save("button_%dpx_close" % height)
-		screen.free()
+	var screen := _open()
+	if screen.pieces == null:
+		printerr("the world map did not load")
+		quit(1)
+		return
+	await _save("map_default")
+	screen.setFraming(_framings["low"], _middle)
+	await _save("map_low")
+	var first: Vector3 = screen.pieces.button(screen.pieces.buttonIDs()[0]).position
+	screen.setFraming(_framings["close"], Vector2(first.x, first.z))
+	await _save("button_close")
 
-	var screen := _open(HEIGHTS[1])
 	await _measureFlicker(screen)
 	await _measureMatch(screen)
 	if _failures == 0:
@@ -70,9 +65,8 @@ func _run() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
-func _open(height: int) -> Node:
+func _open() -> Node:
 	var screen: Node = load(SCENE).instantiate()
-	screen.buttonHeightPx = height
 	root.add_child(screen)
 	var usual: Dictionary = screen.defaultFraming()
 	var distance: float = usual[Uniforms.K_HEIGHT] / sin(deg_to_rad(usual[Uniforms.K_PITCH]))

@@ -1088,7 +1088,7 @@ for any region, so ground, props, shadow partners and palette need no special ca
 	"DECALS": [{"PIECE": "desert.decal.dunes.0", "AT": [0, 112]}],
 	"PROPS": [{"PIECE": "desert.rock", "AT": [52, 16]}],
 	"PATH": [{"PIECE": "desert.decal.road_dots.2", "AT": [32, 93]}],
-	"BUTTONS": [{"ID": "button_1", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [25, 97]}]
+	"BUTTONS": [{"ID": "button_1", "PIECE": "desert.road_stop", "CENTRE": [25, 97]}]
 }
 ```
 
@@ -1102,8 +1102,8 @@ for any region, so ground, props, shadow partners and palette need no special ca
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number.
-- `BUTTONS` are round and stand on `CENTRE`. A whole number there is the edge between two pixels:
-  an 8 px disc centred on 25 covers pixels 21 to 28. `ID` is how code finds a button. It is a
+- `BUTTONS` stand on `CENTRE`. A whole number there is the edge between two pixels: an 8 px
+  drawing centred on 25 covers pixels 21 to 28. Its `PIECE` must have a `FOLD` (below). `ID` is how code finds a button. It is a
   working label, not a name shown to the player.
 
 Since the layout names ground tiles by number, do not renumber the entries in `desert.json`.
@@ -1111,8 +1111,8 @@ Since the layout names ground tiles by number, do not renumber the entries in `d
 ### What the caller draws
 
 Path and buttons are not in the ground picture. A `layout` region's record has one extra key,
-`pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `top` and `side`
-frames on the sheet, `centre` on the map), and `sheet`, the sheet's image from the same read.
+`pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `frame` on the
+sheet, `fold`, `centre` on the map), and `sheet`, the sheet's image from the same read.
 
 Make the pieces' texture from that `sheet` image rather than loading the PNG as a resource. Both
 the ground and the pieces then show the same save. The imported copy only follows the file while
@@ -1122,8 +1122,29 @@ a 3D material uses it.
 A change saved to the sheet is on the map the next time it loads. An exported game has no loose
 PNG and uses the imported copy.
 
+### Standing a drawing up
+
+A drawing is painted as it looks from the default camera, 60 degrees above the ground. Its entry in
+the sheet's descriptor can say how to make a solid of it that still looks exactly like that:
+
+```json
+"FOLD": [{"SHAPE": "box", "RECT": [2, 0, 4, 8], "ROOF": 7}, {"SHAPE": "flat", "RECT": [0, 6, 1, 1]}]
+```
+
+`RECT` is `[x, y, width, height]` in the drawing's own pixels. Every painted pixel lies in exactly one
+part. No pixel is ever added: each face of the solid is one painted pixel in its own colour.
+
+- `box`: the top `ROOF` rows lie flat as the roof, the rows below stand as the front wall at the
+  bottom edge of `RECT`. A wall of `n` rows is `n x tan(60 degrees)` map pixels tall, because from 60
+  degrees that looks `n` pixels high. Sides and back, which the drawing does not show, repeat the
+  wall's second pixel from the outline, row by row (the only pixel, in a box one pixel wide).
+- `flat`: the pixels lie on the ground.
+
+The level button is five boxes side by side, one per step of its outline. Its cream top lies one row
+of rim above the ground. The four yellow-orange pixels below the rim lie flat at its foot.
+
 ### Mistakes
 
 An unknown piece, a cel off the sheet, a missing cel, a row of the wrong length, a transparent
-pixel in the ground or a piece outside the map gives no region, and one warning that lists
+pixel in the ground, a piece outside the map or a `FOLD` that loses a pixel gives no region, and one warning that lists
 everything wrong in the file. `probe_world_map_layout.gd` breaks a layout in each of these ways.
