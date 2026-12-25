@@ -1,0 +1,6 @@
+{
+	"probes": [
+		{"script": "res://checks/battle/probe_formation_motion.gd", "marker": "FORMATION_MOTION_OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/vfx/probe_effect_poses.gd", "marker": "EFFECT_POSES_OK", "timeout": 180, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}
