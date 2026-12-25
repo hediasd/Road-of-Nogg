@@ -31,8 +31,6 @@ const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const FLASH_COLOR := Color(1.0, 0.92, 0.55)
 
 ## Motion, in seconds and world units.
-const STEP_FORWARD := 0.3
-const STEP_TIME := 0.14
 const WALK_TIME := 0.22
 const LUNGE := 0.3
 const LUNGE_TIME := 0.10
@@ -113,15 +111,15 @@ func clear() -> void:
 		number.queue_free()
 
 
-## Stands a unit on its tile, or stepped forward from it as on its own turn. It needs the
+## Stands a unit on the middle of its tile. It needs the
 ## keys `id`, `team` and `tile` of a `FormationRules` entry, `behaviour` for a turret, and
 ## whatever `build` reads.
-func put(entry: Dictionary, ahead: bool = false) -> void:
+func put(entry: Dictionary) -> void:
 	var id := int(entry["id"])
 	var unit: Dictionary = _build.call(entry)
 	unit.merge({"entry": entry, "tile": entry["tile"], "motion": null})
 	units[id] = unit
-	unit["rest"] = forward(id) if ahead else home(id)
+	unit["rest"] = home(id)
 	root(id).position = unit["rest"]
 	_arena.add_child(root(id))
 
@@ -130,23 +128,9 @@ func root(id: int) -> Node3D:
 	return units[id]["root"] as Node3D
 
 
-## Where the unit stands between turns.
+## Where the unit stands, on its own turn too: the marks tell whose turn it is.
 func home(id: int) -> Vector3:
 	return _stage.tile_position(_team(id), units[id]["tile"])
-
-
-## Where the unit stands on its own turn: a little toward the enemy. A turret
-## stays put.
-func forward(id: int) -> Vector3:
-	if _is_turret(id):
-		return home(id)
-	return home(id) + _stage.toward_enemy(_team(id)) * STEP_FORWARD
-
-
-## Steps the unit up for its turn, or back after it, and waits for it.
-func step(id: int, ahead: bool) -> void:
-	_slide(id, forward(id) if ahead else home(id), STEP_TIME)
-	await _pause(STEP_TIME)
 
 
 ## The point just above a unit's head, in screen pixels.
@@ -270,7 +254,7 @@ func _show(event: Dictionary, nth: int, fighters: Array) -> void:
 			_slide(target, home(target), PUSH_TIME)
 		RulesScript.EVENT_MOVE:
 			units[target]["tile"] = event["to"]
-			_slide(target, forward(target), WALK_TIME)
+			_slide(target, home(target), WALK_TIME)
 		RulesScript.EVENT_SUMMON:
 			for entry: Dictionary in fighters:
 				if int(entry["id"]) == target:

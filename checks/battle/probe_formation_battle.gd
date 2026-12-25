@@ -8,7 +8,7 @@
 ##    to, and every foe it can strike, is in view under the prompt.
 ## 3. AREA. A shape is aimed by key and by mouse, lands on the tiles shown, and one
 ##    that is not aimed waits for a confirmation. Every tile it can be aimed at is in
-##    view under the prompt.
+##    view under the prompt, with the camera's perspective and without.
 ## 4. AUTO. Switched on while aiming, through Options and off again; nobody ever
 ##    acts twice in a round.
 ## 5. SUMMONS. With an injected spell table a turret and a monster appear, get a
@@ -131,7 +131,7 @@ func _check_tiles(expected: Dictionary) -> void:
 		_require(entry["tile"] == expected[id], "%s stands on %s" % [entry["label"], entry["tile"]])
 		var ground: Dictionary = {"team": entry["team"], "tile": entry["tile"]}
 		var stands: Vector3 = _scene._stage.tile_position(int(entry["team"]), entry["tile"])
-		_require((_scene.playback.root(id) as Node3D).position.distance_to(stands) <= Playback.STEP_FORWARD + 0.01,
+		_require((_scene.playback.root(id) as Node3D).position.distance_to(stands) <= 0.01,
 			"%s's sprite is not on %s" % [entry["label"], ground])
 
 
@@ -161,7 +161,7 @@ func _check_turn() -> void:
 	await _until(Battle.PHASE_COMMAND)
 	_require(_tile(3) == Vector2i(0, 1) and _scene._menu.disabled.has(2) and _scene._menu.index() == 0,
 		"after a step: %s, dim %s" % [_tile(3), _scene._menu.disabled])
-	_require((_scene.playback.root(3) as Node3D).position.distance_to(_scene.playback.forward(3)) < 0.05, "the sprite did not walk")
+	_require((_scene.playback.root(3) as Node3D).position.distance_to(_scene.playback.home(3)) < 0.05, "the sprite did not walk")
 	_key(KEY_DOWN)
 	_key(KEY_ENTER)
 	_require(_scene._phase == Battle.PHASE_COMMAND, "a dim Move opens")
@@ -240,6 +240,7 @@ func _check_area() -> void:
 	# By mouse: the tile under the pointer, or the fighter whose sprite is in front of it.
 	await _settle()
 	_check_in_view(1, Grid.all_tiles(), "the tiles to aim at")
+	await _check_flat_camera()
 	for tile in Grid.all_tiles():
 		var point := _tile_point(1, tile)
 		_point(point)
@@ -544,7 +545,7 @@ func _check_still() -> void:
 		and not _scene._menu.visible, "a still board has a turn")
 	var playback = _scene.playback
 	for id: int in playback.units:
-		_require(playback.root(id).position == (playback.forward(id) if id == 1 else playback.home(id)),
+		_require(playback.root(id).position == playback.home(id),
 			"unit %d does not stand where it should" % id)
 
 	# An event of every kind, most of which no rule would allow here.
@@ -607,7 +608,7 @@ func _check_still() -> void:
 	var real: Array = await _scene.act(1, "Falling Ceiling", Vector2i(1, 2))
 	_require(not real.is_empty() and _last()["events"] == real and _scene._phase == Battle.PHASE_STILL
 		and _scene.rules.current_id == 1, "an action on a still board does not play, or starts a turn")
-	_require(playback.root(1).position.distance_to(playback.home(1)) < 0.001, "the actor does not step back")
+	_require(playback.root(1).position.distance_to(playback.home(1)) < 0.001, "the actor does not return to its tile")
 	_log.clear()
 	_require(_scene.stand(roster, 1), "a roster cannot be stood up again")
 	_scene.rules.stand_ready(1)
@@ -942,6 +943,21 @@ func _open_spell(spell_name: String) -> void:
 		for row in 8:
 			_key(KEY_UP)
 	_require(false, "no %s in the window" % spell_name)
+
+
+## P takes the camera's perspective away: the same tiles are in view and found, and a sprite's
+## pixel is a whole number of screen pixels. A second P gives it back.
+func _check_flat_camera() -> void:
+	var cam: Camera3D = _scene._stage.camera()
+	_key(KEY_P)
+	_require(cam.projection == Camera3D.PROJECTION_ORTHOGONAL, "P does not flatten the camera")
+	await create_timer(2.5).timeout
+	_check_in_view(1, Grid.all_tiles(), "the tiles to aim at, without perspective")
+	var scale := root.get_visible_rect().size.y * Battle.SPRITE_PIXEL_SIZE / cam.size
+	_require(absf(scale - roundf(scale)) < 0.01 and scale > 0.9, "a sprite's pixel is %.3f screen pixels" % scale)
+	_key(KEY_P)
+	_require(cam.projection == Camera3D.PROJECTION_PERSPECTIVE, "a second P leaves the camera flat")
+	await create_timer(2.5).timeout
 
 
 ## The camera's entrance and lean come to rest.

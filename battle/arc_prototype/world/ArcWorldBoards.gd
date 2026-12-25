@@ -314,6 +314,8 @@ func _hud_scale() -> float:
 
 ## World size of one card art pixel for a board at `point`'s depth.
 func _pixel_at(point: Vector3) -> float:
+	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return _camera.size / get_viewport().get_visible_rect().size.y * _hud_scale()
 	var depth := (point - _camera.global_position).dot(-_camera.global_transform.basis.z)
 	var per_screen_px := 2.0 * depth * tan(deg_to_rad(_camera.fov) * 0.5) \
 		/ get_viewport().get_visible_rect().size.y

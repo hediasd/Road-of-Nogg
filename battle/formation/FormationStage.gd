@@ -59,6 +59,16 @@ const NUMBER_ROOM := 0.24
 ## lag behind the turning orbit and lean never carries a framed point out of it.
 const FRAME_SLACK := 0.01
 
+## With `orthogonal`, nothing gets smaller with distance, and the camera's distance only says
+## how much it shows. It then comes no closer than ORTHOGONAL_HEIGHT units from the top of the
+## screen to the bottom, and shows a sprite's pixel, ART_PIXEL units large, as a whole number
+## of screen pixels: 4 at 1280x720 from the closest. The number falls when the framed points
+## need the room, and rises only for a new framing, so the orbit never makes it flicker.
+const ORTHOGONAL_HEIGHT := 5.4
+const ART_PIXEL := 0.03
+## How far back the camera stands then, so nothing on the board is behind it.
+const ORTHOGONAL_BACK := 30.0
+
 ## The orbit: yaw around the look point and a slight tilt, on two layers.
 ##   - an entrance per battle: a damped spring from ORBIT_ENTRANCE_YAW down to rest, which
 ##     swings past rest once before settling;
@@ -108,7 +118,16 @@ var orbit_enabled := true
 ## The nearest the camera comes to its look point; checks set it to render other distances.
 var closest := CAMERA_CLOSEST
 
+## Whether the camera is without perspective.
+var orthogonal := false:
+	set(value):
+		orthogonal = value
+		_art_scale = 0
+		_camera.projection = Camera3D.PROJECTION_ORTHOGONAL if value else Camera3D.PROJECTION_PERSPECTIVE
+
 var _camera: Camera3D
+## Screen pixels to a sprite's pixel in the present framing, when orthogonal. 0: not chosen.
+var _art_scale := 0
 ## The board's own frame: +x toward team B, +z toward the near lanes.
 var _board: Node3D
 var _marks: MeshInstance3D
@@ -240,6 +259,8 @@ func set_frame(tiles: Array, box: Rect2) -> void:
 				Vector2(rect.position.x, rect.end.y)]:
 			points.append(_board.transform * Vector3(corner.x, 0.0, corner.y))
 		points.append(tile_position(team, entry["tile"]) + Vector3.UP * float(entry.get("head", HEAD_ROOM)))
+	if points != _frame_points or box != _frame_box:
+		_art_scale = 0
 	_frame_points = points
 	_frame_box = box
 
@@ -285,7 +306,9 @@ static func lean_goal(focus: Variant) -> float:
 ## any pose.
 func place_camera(yaw: float, pitch: float, look: Vector3, distance: float) -> void:
 	var basis := view_basis(yaw, pitch)
-	_camera.transform = Transform3D(basis, look + basis.z * distance)
+	_camera.transform = Transform3D(basis, look + basis.z * (ORTHOGONAL_BACK if orthogonal else distance))
+	if orthogonal:
+		_camera.size = distance * 2.0 * tan(deg_to_rad(CAMERA_FOV) * 0.5)
 
 
 ## Holds the camera at an orbit pose and a lean yaw, settled on the framing.
@@ -328,6 +351,8 @@ func frame_goal(yaw: float, pitch: float) -> Dictionary:
 	var x1 := (box.end.x / view.x * 2.0 - 1.0) * tan_h
 	var y0 := (1.0 - box.end.y / view.y * 2.0) * tan_v
 	var y1 := (1.0 - box.position.y / view.y * 2.0) * tan_v
+	if orthogonal:
+		return _orthogonal_goal(basis, view, Vector2(x0, x1), Vector2(y0, y1))
 	# For a camera at the stage's origin, stepped `s` forward: the sideways offset must lie in
 	# [low_x + x1 s, high_x + x0 s], the upward one in [low_y + y1 s, high_y + y0 s].
 	var to_view := basis.transposed()
@@ -358,6 +383,26 @@ func frame_goal(yaw: float, pitch: float) -> Dictionary:
 		camera_at = at_step.call(step)
 		distance = -camera_at.y / forward.y
 	return {"look": camera_at + forward * distance, "distance": distance}
+
+
+## `frame_goal` without perspective. The camera shows at every depth what the lens would show
+## `distance` units away, so `across` and `up`, the box's bounds at one unit, grow with it.
+func _orthogonal_goal(basis: Basis, view: Vector2, across: Vector2, up: Vector2) -> Dictionary:
+	var to_view := basis.transposed()
+	var low := Vector2(INF, INF)
+	var high := -low
+	for point in _frame_points:
+		var q := to_view * point
+		low = low.min(Vector2(q.x, q.y))
+		high = high.max(Vector2(q.x, q.y))
+	var tall := 2.0 * tan(deg_to_rad(CAMERA_FOV) * 0.5)
+	var needed := maxf((high.x - low.x) / (across.y - across.x), (high.y - low.y) / (up.y - up.x)) * tall
+	var fits := maxi(1, floori(view.y * ART_PIXEL / maxf(needed, ORTHOGONAL_HEIGHT) + 0.001))
+	_art_scale = fits if _art_scale == 0 else mini(_art_scale, fits)
+	var distance := view.y * ART_PIXEL / _art_scale / tall
+	var middle := (low + high - Vector2(across.x + across.y, up.x + up.y) * distance) * 0.5
+	var camera_at := basis * Vector3(middle.x, middle.y, 0.0)
+	return {"look": camera_at + basis.z * (-camera_at.y / basis.z.y), "distance": distance}
 
 
 func _view_size() -> Vector2:

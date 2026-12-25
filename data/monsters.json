@@ -1124,8 +1124,8 @@
 			"ice",
 			"darkness"
 		],
-		"RACE": "Helvengesk",
-		"FAMILY": "Snofros",
+		"RACE": "Shadogus",
+		"FAMILY": "Dark Mage",
 		"ARCHETYPE": "controller",
 		"BRAIN": "MageBrain",
 		"SPELLS": [
@@ -1190,7 +1190,7 @@
 			"wood",
 			"earth"
 		],
-		"RACE": "Lizardon",
+		"RACE": "Terrorugon",
 		"FAMILY": "TBC",
 		"ARCHETYPE": "defender",
 		"BRAIN": "TacticalBrain",

@@ -31,8 +31,9 @@
 ## Keys: arrows, Enter/Space and Esc; the mouse points, clicks and, with the right
 ## button, goes back. Esc on the main menu takes the step back, and gives the
 ## team back to the player while it is on Auto. A switches Auto, R returns to team
-## selection, O stops the camera's orbit, F1 shows the keys. Run from the project, F9
-## saves the moment for the Lab (`tools/lab/`), which reopens it.
+## selection, O stops the camera's orbit, P takes its perspective away or gives it
+## back, F1 shows the keys. Run from the project, F9 saves the moment for the Lab
+## (`tools/lab/`), which reopens it.
 
 extends Node
 
@@ -95,7 +96,8 @@ const OPTION_ROWS := [
 const ORDER_VALUES := [AIScript.ORDER_ANY, AIScript.ORDER_WEAKEST, AIScript.ORDER_STRONGEST]
 
 ## Every sprite stands at the size it was drawn: all share one pixel size, and none is ever
-## resampled.
+## resampled. It turns its face to the camera, up and down too, about its feet, so it looks
+## as tall as it was drawn.
 const SPRITE_PIXEL_SIZE := 0.03
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.45)
 
@@ -270,7 +272,7 @@ func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
 	var sprites := {}
 	for entry: Dictionary in rules.fighters:
 		var id := int(entry["id"])
-		playback.put(entry, id == actor)
+		playback.put(entry)
 		playback.root(id).visible = rules.is_alive(id)
 		sprites[id] = (playback.units[id]["sprite"] as Sprite3D).texture
 	_show_charges()
@@ -307,21 +309,17 @@ func _next_turn(generation: int) -> void:
 		_refresh_marks()
 		_set_prompt("%s wins. Enter: choose a team." % ("Your team" if winner == TEAM_A else "The enemy"))
 		return
-	if await _begin_turn():
-		_ask(rules.current_id, generation)
+	_begin_turn()
+	_ask(rules.current_id, generation)
 
 
-## The next unit has its turn and steps forward. Returns false when the battle was left
-## meanwhile.
-func _begin_turn() -> bool:
-	var generation := _generation
+## The next unit has its turn.
+func _begin_turn() -> void:
 	_actor = rules.begin_turn()
 	_show_charges()
 	# Again, since a Defend ends as its turn begins.
 	_boards.sync(rules.fighters)
 	_refresh_marks()
-	await playback.step(_actor, true)
-	return generation == _generation
 
 
 ## Whether a unit has begun its turn and not acted yet.
@@ -384,7 +382,6 @@ func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
 	if await _play_out(actor, action, events, landing, rules.fighters):
 		_show_charges()
 		_boards.sync(rules.fighters)
-		await playback.step(actor, false)
 	return events
 
 
@@ -392,7 +389,7 @@ func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
 func take(command: Dictionary) -> void:
 	match command["do"]:
 		"turn":
-			await _begin_turn()
+			_begin_turn()
 		"move":
 			await _walk(rules.move(command["id"], command["tile"]))
 		"undo":
@@ -425,8 +422,7 @@ func play(actor: int, action: String, events: Array, landing: Dictionary = {},
 		landing = _landing_of(actor, events)
 	_actor = actor
 	_announce(actor, action, landing)
-	if await _play_out(actor, action, events, landing, fighters):
-		await playback.step(actor, false)
+	await _play_out(actor, action, events, landing, fighters)
 
 
 ## Tells the action on the prompt, and the camera where it lands. Comes before the rules
@@ -573,15 +569,16 @@ func _build_unit(entry: Dictionary) -> Dictionary:
 	sprite.name = "Sprite"
 	sprite.texture = ImageTexture.create_from_image(art)
 	sprite.pixel_size = SPRITE_PIXEL_SIZE
-	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sprite.offset.y = art.get_height() * 0.5
 	sprite.shaded = false
 	# Opaque prepass rather than discard: sprites still sort cleanly against each
 	# other, and the knock-out fade can actually fade.
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	var height := float(art.get_height()) * SPRITE_PIXEL_SIZE
+	# Of something upright that looks as tall to the camera, which looks down on it.
+	var height := art.get_height() * SPRITE_PIXEL_SIZE / cos(deg_to_rad(StageScript.CAMERA_PITCH_DEGREES))
 	var width := float(art.get_width()) * SPRITE_PIXEL_SIZE
-	sprite.position.y = height * 0.5
 	root.add_child(sprite)
 	var out := {"root": root, "sprite": sprite, "height": height}
 	if source.has("idle"):
@@ -756,7 +753,7 @@ func _build_ui() -> void:
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 2)
 	_help.visible = false
-	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   %sF1 hide this" \
+	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   P flat camera   %sF1 hide this" \
 		% ("F9 save this moment   " if _runs_from_project() else "")
 	ui.add_child(_help)
 
@@ -1381,6 +1378,8 @@ func _battle_key(key: Key) -> bool:
 		_help.visible = not _help.visible
 	elif key == KEY_O:
 		_stage.orbit_enabled = not _stage.orbit_enabled
+	elif key == KEY_P:
+		_stage.orthogonal = not _stage.orthogonal
 	elif _phase in [PHASE_SELECT, PHASE_STILL]:
 		return false
 	elif key == KEY_A:
