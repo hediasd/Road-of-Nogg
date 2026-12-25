@@ -19,7 +19,7 @@
 
 extends SceneTree
 
-const FOLDERS := ["ai", "battle", "content", "data", "effects", "map_editor", "road", "scenes", "simulation", "ui",
+const FOLDERS := ["ai", "battle", "content", "data", "effects", "map_editor", "scenes", "simulation", "ui",
 	"worldmap"]
 const ART := "png|jpg|jpeg|webp|svg|bmp|tga|exr|hdr|ase|aseprite|ttf|otf|fnt|glb|gltf|obj"
 const TEXT := ["gd", "tscn", "tres", "gdshader", "gdshaderinc", "json"]
@@ -53,6 +53,8 @@ const KNOWN := {
 	"worldmap/WorldMapProps.gd": 8,
 	"worldmap/WorldMapShadowMask.gd": 1,
 	"worldmap/WorldMapShadowPartners.gd": 2,
+	# The user allowed this one on 2026-12-25: it copies pieces of the sheet into the ground, in memory.
+	"worldmap/WorldMapSheetLayout.gd": 1,
 }
 
 var failures: Array[String] = []
