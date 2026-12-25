@@ -2,9 +2,10 @@
 ##
 ## 1. SPELLS. Every spell the pool's monsters know, cast from either side at the aim that
 ##    catches most. It has the effect the catalog gives it, on the caster's spot. The effect
-##    is told of exactly the tiles the rules say it lands on, the empty ones too, and at the
-##    impact its cubes are over those tiles. The first event begins within one frame of the
-##    impact. The Lab has a case of it with pictures before, on and after that.
+##    is told of exactly the tiles the rules say it lands on, the empty ones too. At the
+##    impact a cube is over those tiles, and the others are too or on the way between them
+##    and the caster. The first event begins within one frame of the impact. The Lab has a
+##    case of it with pictures before, on and after that.
 ## 2. NONE. Punch, Defend and Wait have no effect, nor has a name that is not a spell.
 ## 3. TIME. An effect stands still while time does.
 ## 4. LEAVING. A battle left in the middle of a cast keeps nothing of it, and nothing more
@@ -13,6 +14,11 @@
 ##    down when they are over, and a battle on Auto keeps to that.
 ##
 ## It prints the seconds from the cast to the first event of every spell.
+##
+## Every frame has to last the same, or a busy machine would skip past the moment a check
+## looks at. Only the command line can ask Godot for that, so this script runs itself a
+## second time with `--inner` for the five above, and reads what that run printed. An error
+## printed there is a failure too.
 
 extends SceneTree
 
@@ -22,20 +28,21 @@ const Grid = preload("res://battle/formation/FormationGrid.gd")
 const Catalog = preload("res://effects/SpellVfxCatalog.gd")
 const Spells = preload("res://content/SpellReferences.gd")
 const LabCase = preload("res://tools/lab/LabCase.gd")
+const Paths = preload("res://battle/BattleOutputPaths.gd")
 
 const SCENE := "res://scenes/FormationBattle.tscn"
 const MARKER_OK := "FORMATION_EFFECTS_OK"
 const MARKER_FAIL := "FORMATION_EFFECTS_FAILURE"
-const SPEED := 8.0
+const INNER := "--inner"
+const INNER_DONE := "FORMATION_EFFECTS_INNER_DONE"
+## Seconds the inner run may take; the manifest allows a little more.
+const INNER_LIMIT := 110
+const FPS := 30
 ## The spell's caster: the first of the roster.
 const CASTER := 0
-## How far off the tiles a cube may be at the impact, in tiles. The impact of a volley is its
-## first cube's, with the others still on the way.
-const OVERSHOOT := 0.4
-## Its cubes are on their way back to the caster at the impact.
-const COMES_BACK := ["cube_siphon"]
-## Cubes smaller than this, in tiles, are dust.
-const DUST := 0.08
+## How far past a tile's edge still counts as on it, in tiles. A stone thrown at a body as
+## wide as its tile stops right at the edge.
+const EDGE := 0.05
 ## One of every kind of effect: cubes, a ritual and the sparkles.
 const KINDS := ["Pyre Blast", "Roses at Summers End", "Shine"]
 const AUTO_ACTIONS := 14
@@ -48,12 +55,41 @@ var _effects
 
 
 func _init() -> void:
-	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	process_frame.connect(_run_inner if OS.get_cmdline_user_args().has(INNER) else _run_outer, CONNECT_ONE_SHOT)
 
 
-func _run() -> void:
+func _run_outer() -> void:
+	var log_path := ProjectSettings.globalize_path(Paths.pathFor(Paths.LAB, "probe_effects_%d.log" % OS.get_process_id()))
+	Paths.ensureParent(log_path)
+	var pid := OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"),
+		"--fixed-fps", str(FPS), "--log-file", log_path, "--script", "res://checks/battle/probe_formation_effects.gd",
+		"--", INNER])
+	var waited := 0
+	while OS.is_process_running(pid) and waited < INNER_LIMIT * 10:
+		waited += 1
+		OS.delay_msec(100)
+	if OS.is_process_running(pid):
+		OS.kill(pid)
+		failures.append("the inner run took more than %d s" % INNER_LIMIT)
+	var told := FileAccess.get_file_as_string(log_path)
+	DirAccess.remove_absolute(log_path)
+	_require(told.contains(INNER_DONE), "the inner run did not get to its end")
+	for line in told.split("\n"):
+		if line.begins_with(MARKER_FAIL):
+			failures.append(line.trim_prefix(MARKER_FAIL + ": ").strip_edges())
+		elif line.contains("ERROR:"):
+			failures.append("it printed %s" % line.strip_edges())
+		elif line.begins_with("FORMATION_EFFECTS "):
+			print(line.strip_edges())
+	if failures.is_empty():
+		print(MARKER_OK)
+	for failure in failures:
+		printerr("%s: %s" % [MARKER_FAIL, failure])
+	quit(0 if failures.is_empty() else 1)
+
+
+func _run_inner() -> void:
 	root.size = Vector2i(1280, 720)
-	Engine.time_scale = SPEED
 	_scene = (load(SCENE) as PackedScene).instantiate()
 	root.add_child(_scene)
 	_effects = _scene.playback.effects
@@ -64,11 +100,10 @@ func _run() -> void:
 	await _check_leaving()
 	await _check_crowd()
 	await _check_auto()
-	if failures.is_empty():
-		print(MARKER_OK)
 	for failure in failures:
-		printerr("%s: %s" % [MARKER_FAIL, failure])
-	quit(0 if failures.is_empty() else 1)
+		print("%s: %s" % [MARKER_FAIL, failure])
+	print(INNER_DONE)
+	quit()
 
 
 # --- 1 ---
@@ -104,15 +139,16 @@ func _check_spell(slot: int, spell: String, team: int) -> float:
 	var aim: Variant = _best_aim(spell)
 	var landing: Dictionary = _scene.rules.affected(CASTER, spell, aim)
 	var stands: Vector3 = _scene._arena.global_transform * _scene.playback.units[CASTER]["rest"]
-	# Of the first event: how long the effect had played, how far off its cubes were, and how
-	# long that frame was.
+	# How long the effect had played at the first event, and at the impact itself how far off
+	# its cubes are.
 	var first: Array[float] = []
 	var note := func(_event: Dictionary, _seconds: float) -> void:
 		if first.is_empty() and _effects.playing().size() == 1:
 			var now: Dictionary = _effects.playing()[0]
 			first.append(now["effect"].get_elapsed_time())
-			first.append(_overshoot(now, landing))
-			first.append(root.get_process_delta_time())
+			if now["effect"].has_method("get_pose_buffer"):
+				now["effect"].seek_normalized(now["hold"] / now["effect"].get_total_duration())
+				first.append_array(_off(now, landing))
 	_scene.playback.started.connect(note)
 	_scene.act(CASTER, spell, aim)
 	var hold := 0.0
@@ -130,10 +166,11 @@ func _check_spell(slot: int, spell: String, team: int) -> float:
 			await process_frame
 		_require(not first.is_empty(), "%s: nothing happens while the effect plays" % who)
 		if not first.is_empty():
-			_require(first[0] >= hold - 0.001 and first[0] <= hold + first[2] + 0.001,
+			_require(first[0] >= hold - 0.001 and first[0] <= hold + 1.0 / FPS + 0.001,
 				"%s: the first event begins at %.3f s, the impact is at %.3f" % [who, first[0], hold])
-			_require(live["profile"] in COMES_BACK or first[1] <= OVERSHOOT,
-				"%s: a cube is %.2f tiles off the tiles at the impact" % [who, first[1]])
+		if first.size() > 1:
+			_require(first[1] <= EDGE, "%s: no cube is nearer than %.2f to the tiles at the impact" % [who, first[1]])
+			_require(first[2] <= EDGE, "%s: a cube is %.2f off the tiles and the way there at the impact" % [who, first[2]])
 	_scene.playback.started.disconnect(note)
 	return hold
 
@@ -152,23 +189,33 @@ func _check_footprint(who: String, live: Dictionary, landing: Dictionary) -> voi
 					"%s: tile %s of side %d is %s its area" % [who, tile, team, "outside" if hit else "in"])
 
 
-## How far beyond the tiles the farthest cube is, in tiles; 0 for an effect without cubes on
-## the tiles.
-func _overshoot(live: Dictionary, landing: Dictionary) -> float:
-	if not live["effect"].has_method("get_pose_buffer"):
-		return 0.0
+## How far the nearest cube is from the tiles, and how far the farthest is from both them and
+## the straight ways to them from the caster. In tiles from the edge; below 0 is inside.
+func _off(live: Dictionary, landing: Dictionary) -> Array[float]:
 	var poses = live["effect"].get_pose_buffer()
 	var back: Transform3D = (live["told"] as Transform3D).affine_inverse()
-	var out := 0.0
+	var caster := _flat(_scene.playback.units[CASTER]["rest"])
+	var out: Array[float] = [INF, -INF]
 	for index: int in poses.count:
-		if poses.sizes[index] * _effects.size < DUST:
-			continue
-		var nearest := INF
+		var cube := _flat(back * poses.positions[index])
+		var from_tiles := INF
+		var from_ways := INF
 		for tile: Vector2i in landing["tiles"]:
-			var off: Vector3 = back * poses.positions[index] - _scene._stage.tile_position(landing["team"], tile)
-			nearest = minf(nearest, maxf(absf(off.dot(_ahead())), absf(off.dot(_aside()))) - 0.5)
-		out = maxf(out, nearest)
+			var centre := _flat(_scene._stage.tile_position(landing["team"], tile))
+			from_tiles = minf(from_tiles, _beyond(cube - centre))
+			from_ways = minf(from_ways, _beyond(cube - Geometry3D.get_closest_point_to_segment(cube, caster, centre)))
+		out[0] = minf(out[0], from_tiles)
+		out[1] = maxf(out[1], minf(from_tiles, from_ways))
 	return out
+
+
+## How far outside of a tile something is that is `off` its middle.
+func _beyond(off: Vector3) -> float:
+	return maxf(absf(off.dot(_ahead())), absf(off.dot(_aside()))) - 0.5
+
+
+func _flat(place: Vector3) -> Vector3:
+	return Vector3(place.x, 0.0, place.z)
 
 
 func _check_case(spell: String, case: Dictionary, hold: float) -> void:
@@ -218,7 +265,7 @@ func _check_time() -> void:
 		var stopped: float = live["effect"].get_elapsed_time()
 		await _frames(20)
 		_require(stopped > 0.3 and live["effect"].get_elapsed_time() == stopped, "%s goes on while time stands still" % spell)
-		Engine.time_scale = SPEED
+		Engine.time_scale = 1.0
 		await _frames(2)
 		_require(live["effect"].get_elapsed_time() > stopped, "%s does not go on with time" % spell)
 
