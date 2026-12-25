@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Ice Statue",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 7,
+		"action": "Ice Statue",
+		"aim": "B2"
+	},
+	"shots": [0.28, 0.57, 0.91, 1.133, 1.28, 1.63]
+}

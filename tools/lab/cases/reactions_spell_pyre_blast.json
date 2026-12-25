@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Pyre Blast",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 2,
+		"action": "Pyre Blast",
+		"aim": "B2"
+	},
+	"shots": [0.35, 0.71, 1.13, 1.417, 1.57, 1.92]
+}

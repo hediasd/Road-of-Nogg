@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Wood Splinter",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 9,
+		"action": "Wood Splinter",
+		"aim": "B2"
+	},
+	"shots": [0.4, 0.8, 1.28, 1.6, 1.75, 2.1]
+}

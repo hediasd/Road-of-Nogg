@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Stand",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 4,
+		"action": "Stand",
+		"aim": "none"
+	},
+	"shots": [0.4, 0.8, 1.28, 1.6, 1.75, 2.1]
+}

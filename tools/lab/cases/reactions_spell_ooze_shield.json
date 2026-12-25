@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Ooze Shield",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 5,
+		"action": "Ooze Shield",
+		"aim": "none"
+	},
+	"shots": [0.28, 0.55, 0.88, 1.1, 1.25, 1.6]
+}

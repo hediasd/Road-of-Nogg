@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Mending",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 3,
+		"action": "Mending",
+		"aim": "A1"
+	},
+	"shots": [0.33, 0.66, 1.05, 1.317, 1.47, 1.82]
+}

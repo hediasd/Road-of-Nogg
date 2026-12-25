@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Splash",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 1,
+		"action": "Splash",
+		"aim": "B2"
+	},
+	"shots": [0.31, 0.62, 0.99, 1.233, 1.38, 1.73]
+}

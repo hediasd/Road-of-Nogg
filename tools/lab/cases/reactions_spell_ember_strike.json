@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Ember Strike",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 2,
+		"action": "Ember Strike",
+		"aim": "B2"
+	},
+	"shots": [0.28, 0.55, 0.88, 1.1, 1.25, 1.6]
+}

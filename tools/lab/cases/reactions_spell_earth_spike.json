@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Earth Spike",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 4,
+		"action": "Earth Spike",
+		"aim": "B2"
+	},
+	"shots": [0.18, 0.35, 0.56, 0.7, 0.85, 1.2]
+}

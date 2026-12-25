@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Flourish",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 0,
+		"action": "Flourish",
+		"aim": "A1"
+	},
+	"shots": [0.4, 0.8, 1.28, 1.6, 1.75, 2.1]
+}

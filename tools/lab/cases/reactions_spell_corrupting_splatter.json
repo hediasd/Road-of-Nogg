@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Corrupting Splatter",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 5,
+		"action": "Corrupting Splatter",
+		"aim": "0,1"
+	},
+	"shots": [0.26, 0.52, 0.83, 1.033, 1.18, 1.53]
+}

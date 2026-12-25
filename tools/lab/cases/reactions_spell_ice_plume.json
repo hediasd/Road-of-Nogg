@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Ice Plume",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 6,
+		"action": "Ice Plume",
+		"aim": "B2"
+	},
+	"shots": [0.31, 0.62, 1.0, 1.25, 1.4, 1.75]
+}

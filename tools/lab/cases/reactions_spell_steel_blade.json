@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Steel Blade",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 2,
+		"action": "Steel Blade",
+		"aim": "B2"
+	},
+	"shots": [0.21, 0.42, 0.67, 0.833, 0.98, 1.33]
+}

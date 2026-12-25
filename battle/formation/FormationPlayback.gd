@@ -1,8 +1,9 @@
 ## FormationPlayback - what a formation battle's events look like.
 ##
 ## It turns one action's events into lunges, knocks, dodges, flashes, numbers, steps,
-## pushes, falls and summons. How a hit or a cast looks, and when it lands, is decided
-## here and nowhere else.
+## pushes, falls and summons, and starts a spell's effect. How a hit or a cast looks, and
+## when it lands, is decided here and nowhere else; the effects on the board are
+## `FormationSpellEffects`'.
 ##
 ## It owns the units on the board, since a summon joins and the fallen fade in the middle
 ## of an action. `FormationBattle` puts them up, says what to play, and reads the table
@@ -22,6 +23,7 @@ extends Node
 signal started(event: Dictionary, seconds: float)
 
 const RulesScript = preload("res://battle/formation/FormationRules.gd")
+const SpellEffectsScript = preload("res://battle/formation/FormationSpellEffects.gd")
 const HopNumberScript = preload("res://effects/HopDamageNumber.gd")
 const BillboardScript = preload("res://effects/DamageNumberBillboard.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
@@ -34,6 +36,7 @@ const STEP_TIME := 0.14
 const WALK_TIME := 0.22
 const LUNGE := 0.3
 const LUNGE_TIME := 0.10
+## The caster's flash. What a spell does starts no sooner than it is over.
 const CAST_TIME := 0.32
 const TARGET_STAGGER := 0.09
 ## Between two strikes of one action, and between two hits of one spell on one unit.
@@ -65,6 +68,7 @@ const NUMBER_DROP := 2.1
 var units := {}
 ## The screen height the numbers stay below, in pixels: the prompt's lower edge.
 var number_ceiling := 0.0
+var effects := SpellEffectsScript.new()
 
 var _stage
 ## Holds the units, in the stage's space.
@@ -86,6 +90,9 @@ func setup(stage, arena: Node3D, boards, number_layer: Control, build: Callable)
 	_boards = boards
 	_number_layer = number_layer
 	_build = build
+	effects.name = "SpellEffects"
+	effects.setup(stage, arena)
+	add_child(effects)
 
 
 func _process(delta: float) -> void:
@@ -97,6 +104,7 @@ func _process(delta: float) -> void:
 ## Takes everything off the board and stops what is playing.
 func clear() -> void:
 	_run += 1
+	effects.clear()
 	for id: int in units:
 		root(id).queue_free()
 	units.clear()
@@ -163,7 +171,8 @@ func _is_turret(id: int) -> bool:
 ##   actor     whose action it is
 ##   action    an elementless action: a lunge goes with every strike. Defend, Wait
 ##             or "": nothing goes before the events. Any other name is a spell: the
-##             caster flashes, and the events follow CAST_TIME later.
+##             caster flashes, its effect starts with that, and the events follow on the
+##             effect's impact. A name without an effect has them follow CAST_TIME later.
 ##   events    as `FormationRules.act` returns them. Read are `kind`, `target`,
 ##             `amount`, `crit`, `strike` and, for a move or a push, `to`.
 ##   landing   where it lands, as `FormationRules.affected` tells it before the
@@ -183,7 +192,7 @@ func play(actor: int, action: String, events: Array, landing: Dictionary = {}, f
 			_later(blow * STRIKE_GAP, _attack.bind(actor, foes[blow]))
 	elif not action in [RulesScript.ACTION_DEFEND, RulesScript.ACTION_WAIT, ""]:
 		_flash(actor)
-		await _pause(CAST_TIME)
+		await _pause(maxf(CAST_TIME, effects.cast(action, actor, units, landing)))
 		if run != _run:
 			return
 

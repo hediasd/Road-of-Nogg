@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Roses at Summers End",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 0,
+		"action": "Roses at Summers End",
+		"aim": "0,0"
+	},
+	"shots": [0.4, 0.8, 1.28, 1.6, 1.75, 2.1]
+}

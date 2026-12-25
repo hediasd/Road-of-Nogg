@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Aurora Veil",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 5,
+		"action": "Aurora Veil",
+		"aim": "0,0"
+	},
+	"shots": [0.33, 0.65, 1.04, 1.3, 1.45, 1.8]
+}
