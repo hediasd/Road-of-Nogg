@@ -1148,15 +1148,20 @@ the two columns of tiles that stand side by side in each, counted from 0.
 
 ```json
 "FRAME_MS": 160,
-"FRAMES": [[11, 12], [12, 13], [13, 14]]
+"FRAMES": [[30, 31], [31, 32], [32, 33]]
 ```
 
 Every frame lasts equally long, `FRAME_MS`. The user decided this on 2026-12-25: no timing is set per
 frame in the game. To make a moment slower, paint more frames for it.
 
-A column can serve two frames: 12 is the right half of one and the left half of the next. The right
+A column can serve several frames: 31 is the right half of one and the left half of the next. The right
 column's foam lies one row above the left one's, which gives the shore its steps. The run-up uses every
 column in turn this way, so the foam climbs one row at a time.
+
+The waves should feel like the sea on a calm, sunny day, the user's words of 2026-12-25. So most of the
+loop comes after the crash: the foam slides back half a row at a time, only one column of the pair changing
+per frame, while it thins out and the sand dries. A thin broken line then drifts for a moment before the
+next wave shows. Nothing stands still, and nothing hurries.
 
 `worldmap/WorldMapCoast.gd` lays it flat over the ground along the `LINES`, half on land and half in
 the sea. The ground under it is plain sand and plain sea. The tile is only turned, never mirrored.
