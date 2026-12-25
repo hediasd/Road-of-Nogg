@@ -1,6 +1,18 @@
 {
 	"FORMAT_VERSION": 1,
 	"SHEET": "res://assets/worldmap/seafront.png",
-	"TILE": 16,
-	"FRAME_MS": [150, 160, 220, 160, 120, 70, 90, 220, 200, 210]
+	"TILE": 8,
+	"FRAMES": [
+		{"COLUMNS": [0, 1], "MS": 150},
+		{"COLUMNS": [2, 3], "MS": 160},
+		{"COLUMNS": [4, 5], "MS": 220},
+		{"COLUMNS": [6, 7], "MS": 160},
+		{"COLUMNS": [8, 9], "MS": 120},
+		{"COLUMNS": [10, 11], "MS": 50},
+		{"COLUMNS": [12, 13], "MS": 50},
+		{"COLUMNS": [13, 14], "MS": 60},
+		{"COLUMNS": [15, 16], "MS": 220},
+		{"COLUMNS": [17, 18], "MS": 200},
+		{"COLUMNS": [19, 20], "MS": 210}
+	]
 }

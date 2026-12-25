@@ -41,8 +41,8 @@ const QUARTERS := {
 ##   - `buildings`: one per prop whose piece has a FOLD, plants and mountains included, in layout
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
-##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image, its frames side by
-##     side), `frame_ms` (Array[int]) and `lines` (each an Array of Vector2i, map pixels).
+##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image), `frames`
+##     (each `columns`, Vector2i, the two 8 px columns of the sheet it shows, and `ms`) and `lines` (each an Array of Vector2i, map pixels).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -270,20 +270,27 @@ static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray)
 	var waves := _readObject(wavesPath, errors)
 	if waves.is_empty():
 		return {}
-	if _whole(waves.get("FORMAT_VERSION")) != FORMAT_VERSION or _whole(waves.get("TILE")) != TILE:
-		errors.append("%s: must have FORMAT_VERSION %d and TILE %d" % [wavesPath, FORMAT_VERSION, TILE])
-	var frameMs: Array[int] = []
-	for ms: Variant in waves.get("FRAME_MS", []):
-		frameMs.append(_whole(ms))
-	if frameMs.is_empty() or frameMs.min() <= 0:
-		errors.append("%s: FRAME_MS must be whole milliseconds, one per frame" % wavesPath)
+	if _whole(waves.get("FORMAT_VERSION")) != FORMAT_VERSION or _whole(waves.get("TILE")) != CEL:
+		errors.append("%s: must have FORMAT_VERSION %d and TILE %d" % [wavesPath, FORMAT_VERSION, CEL])
 	var image := loadSheet(str(waves.get("SHEET", "")))
 	if image == null:
 		errors.append("cannot read the sheet '%s' named by %s" % [waves.get("SHEET", ""), wavesPath])
-	elif image.get_size() != Vector2i(frameMs.size(), 1) * TILE:
-		errors.append("the sheet %s is %s px, which is not %d frames of %d px side by side" % [
-			waves["SHEET"], image.get_size(), frameMs.size(), TILE])
-	return {"sheet": image, "frame_ms": frameMs, "lines": lines}
+		return {}
+	if image.get_height() != TILE or image.get_width() % CEL != 0:
+		errors.append("the sheet %s is %s px, which is not two rows of %d px tiles" % [waves["SHEET"], image.get_size(), CEL])
+	var frames: Array[Dictionary] = []
+	for raw_frame: Variant in waves.get("FRAMES", []):
+		var frame: Dictionary = raw_frame if raw_frame is Dictionary else {}
+		var where := "%s frame %d" % [wavesPath, frames.size()]
+		var columns := _pair(frame.get("COLUMNS"))
+		if not _isPair(frame.get("COLUMNS")) or maxi(columns.x, columns.y) >= image.get_width() / CEL:
+			errors.append("%s: COLUMNS must be two of the sheet's %d columns" % [where, image.get_width() / CEL])
+		if _whole(frame.get("MS")) <= 0:
+			errors.append("%s: MS must be whole milliseconds" % where)
+		frames.append({"columns": columns, "ms": _whole(frame.get("MS"))})
+	if frames.is_empty():
+		errors.append("%s: has no FRAMES" % wavesPath)
+	return {"sheet": image, "frames": frames, "lines": lines}
 
 
 ## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in

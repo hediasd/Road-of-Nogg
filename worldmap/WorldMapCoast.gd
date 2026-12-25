@@ -3,7 +3,8 @@
 ##
 ## The tile is painted with land at the top and sea at the bottom, and the coastline runs through its
 ## middle. It is only ever turned, never mirrored, and every tile shows the same frame, because the
-## foam of two neighbours must meet.
+## foam of two neighbours must meet. The sheet is cut into columns of 8 px tiles; a frame names the two
+## that stand side by side, so frames can share one.
 ##
 ## CORNERS. Two sides meet in a square of one tile around the corner. Where the land sticks out, each
 ## pixel there takes the side that has it further out at sea. Where the sea cuts in, the side that has
@@ -22,26 +23,25 @@ const COAST_SHADER = preload("res://assets/shaders/worldmap_coast.gdshader")
 const TILE := Uniforms.TILE_PIXELS
 ## From the coastline to either edge of the tile.
 const HALF := TILE / 2
-const U_FRAME := "frame"
+const U_COLUMNS := "columns"
 
 var _material: ShaderMaterial
-var _frameMs: Array[int] = []
+var _frames: Array[Dictionary] = []
 var _loop := 0.0
 var _seconds := 0.0
 
 
 ## Builds the coast from the `coast` of a layout region's `pieces`. Call `matchGround` afterwards.
 func build(coast: Dictionary) -> void:
-	_frameMs = coast["frame_ms"]
+	_frames = coast["frames"]
 	_loop = 0.0
-	for ms in _frameMs:
-		_loop += ms / 1000.0
+	for frame in _frames:
+		_loop += frame["ms"] / 1000.0
 	_material = ShaderMaterial.new()
 	_material.shader = COAST_SHADER
 	var texture := ImageTexture.create_from_image(coast["sheet"])
 	_material.set_shader_parameter(PiecesScript.U_SHEET, texture)
 	_material.set_shader_parameter(Uniforms.U_SHADOW_PARTNER, ShadowPartners.bake(texture))
-	_material.set_shader_parameter("tile_size", TILE)
 	material_override = _material
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -67,17 +67,17 @@ func _process(delta: float) -> void:
 ## Shows the waves as they are this long after they began.
 func showAt(seconds: float) -> void:
 	_seconds = fposmod(seconds, _loop)
-	_material.set_shader_parameter(U_FRAME, frameAt(_seconds))
+	_material.set_shader_parameter(U_COLUMNS, _frames[frameAt(_seconds)]["columns"])
 
 
 ## Which frame shows at a time within the loop.
 func frameAt(seconds: float) -> int:
 	var left := seconds * 1000.0
-	for index in _frameMs.size():
-		left -= _frameMs[index]
+	for index in _frames.size():
+		left -= _frames[index]["ms"]
 		if left < 0.0:
 			return index
-	return _frameMs.size() - 1
+	return _frames.size() - 1
 
 
 ## The coast as rectangles that each lie within one tile: `rect` (Rect2i in map pixels; half of the

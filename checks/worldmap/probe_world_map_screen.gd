@@ -16,8 +16,9 @@
 ##  6. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
 ##  8. COAST. The waves lie along every edge between land and sea except the river's, each map pixel
 ##     once, turned but never mirrored. Their rows of land lie on land and their rows of sea on the
-##     sea, corners included, where neighbouring pixels are never more than one row apart. All ten
-##     frames show, each for its own time, from seafront.png on disk.
+##     sea, corners included, where neighbouring pixels are never more than one row apart. Every
+##     frame shows for its own time, every column of seafront.png on disk is in one, and in each the
+##     foam of the right column starts at most one row from that of the left, on both sides.
 
 extends SceneTree
 
@@ -359,17 +360,34 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 					bare += 1
 	_require(bare == 0, "%d pixels of the shore have no waves" % bare)
 
+	var sheet := SheetLayout.loadSheet(waves["SHEET"])
+	var used := {}
 	var at := 0.0
-	for index in (waves["FRAME_MS"] as Array).size():
-		var lasts: float = waves["FRAME_MS"][index] / 1000.0
+	for index in (waves["FRAMES"] as Array).size():
+		var frame: Dictionary = waves["FRAMES"][index]
+		var lasts: float = frame["MS"] / 1000.0
+		var columns := Vector2i(frame["COLUMNS"][0], frame["COLUMNS"][1])
+		used[columns.x] = true
+		used[columns.y] = true
+		_require(absi(_foamTop(sheet, columns.x) - _foamTop(sheet, columns.y)) <= 1, "the foam breaks within frame %d" % index)
 		for moment: float in [at + 0.001, at + lasts - 0.001, at + lasts - 0.001 + 1.6]:
 			coast.showAt(moment)
-			_require(coast.material_override.get_shader_parameter("frame") == index, "after %.3f s frame %s shows, not %d" % [
-				moment, coast.material_override.get_shader_parameter("frame"), index])
+			_require(coast.material_override.get_shader_parameter("columns") == columns, "after %.3f s columns %s show, not %s" % [
+				moment, coast.material_override.get_shader_parameter("columns"), columns])
 		at += lasts
 	_require(is_equal_approx(at, 1.6), "the waves take %.3f s" % at)
+	_require(used.size() == sheet.get_width() / 8, "%d of the sheet's %d columns are never shown" % [
+		sheet.get_width() / 8 - used.size(), sheet.get_width() / 8])
 	var texture := coast.material_override.get_shader_parameter("sheet") as Texture2D
-	_require(texture.get_image().get_data() == SheetLayout.loadSheet(waves["SHEET"]).get_data(), "the waves are not the sheet as saved")
+	_require(texture.get_image().get_data() == sheet.get_data(), "the waves are not the sheet as saved")
+
+
+## The first row with foam in a column of the waves' sheet.
+func _foamTop(sheet: Image, column: int) -> int:
+	for y in 16:
+		if sheet.get_pixel(column * 8 + 4, y).to_html(false) == "f6fff6":
+			return y
+	return -99
 
 
 ## Told by the ground's own colour. Past the map there is only sea.

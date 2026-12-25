@@ -1136,10 +1136,17 @@ PNG and uses the imported copy.
 
 ### The waves
 
-`assets/worldmap/seafront.png` is one 16 px tile in ten frames, side by side: sand at the top, sea at
-the bottom, the shore through the middle. A PNG holds no timing, so `data/worldmap/seafront.json` gives
-each frame its time in milliseconds, 1.6 s in all. The tile is Henri's drawing, as he approved it on
-2026-12-25.
+`assets/worldmap/seafront.png` is made of 8 px tiles, two rows of them: sand at the top, sea at the
+bottom, the shore between the rows. Henri paints it. `data/worldmap/seafront.json` lists the frames.
+Each names the two `COLUMNS` of tiles that stand side by side, counted from 0, and its time in `MS`,
+which a PNG cannot hold; 1.6 s in all.
+
+```json
+{"COLUMNS": [12, 13], "MS": 50}, {"COLUMNS": [13, 14], "MS": 60}
+```
+
+Here column 13 is the right half of one frame and the left half of the next. The right column's foam
+lies one row above the left one's, which gives the shore its steps.
 
 `worldmap/WorldMapCoast.gd` lays it flat over the ground along the `LINES`, half on land and half in
 the sea. The ground under it is plain sand and plain sea. The tile is only turned, never mirrored.

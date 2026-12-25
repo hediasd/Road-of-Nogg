@@ -146,8 +146,9 @@ func _checkRefused() -> void:
 		["a coast that turns back", "turns back", func(l): l["COAST"]["LINES"] = [[[0, 0], [64, 0], [32, 0]]]],
 		["a coast off the map", "COAST line 0", func(l): l["COAST"]["LINES"][0][0] = [300, 152]],
 		["waves that are not there", "there is no file", func(l): l["COAST"]["WAVES"] = "res://data/worldmap/none.json"],
-		["waves with a frame too many", "not 11 frames", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAME_MS"].append(100))],
-		["waves with a frame that never shows", "whole milliseconds", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAME_MS"][0] = 0)],
+		["waves with a column the sheet lacks", "two of the sheet's", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAMES"][0]["COLUMNS"] = [0, 99])],
+		["waves with a frame that never shows", "whole milliseconds", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAMES"][0]["MS"] = 0)],
+		["waves without frames", "has no FRAMES", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAMES"] = [])],
 		["another format version", "FORMAT_VERSION", func(l): l["FORMAT_VERSION"] = 2],
 		["a sheet that is not there", "there is no file", func(l): l["SHEET"] = "res://data/worldmap/biomes/none.json"],
 	]
