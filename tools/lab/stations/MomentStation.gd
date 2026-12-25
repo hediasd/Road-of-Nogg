@@ -161,6 +161,7 @@ func open(_setup: Dictionary) -> void:
 	if problem != "":
 		return
 	var battle = add_battle()
+	battle.plane = _moment.get("plane", battle.plane)
 	if not battle.rules.replay(_text, setup["before"]) or not battle.stand([], -1, 1, _clock()):
 		problem = "The rules refuse this battle"
 		return

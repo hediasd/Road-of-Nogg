@@ -13,6 +13,8 @@
 ##   orbit_left.png    the aim framing at the idle orbit's two extremes, a fighter on every
 ##   orbit_right.png   corner tile
 ##
+##   plane_<name>_{board,menu,aim_square3}.png   the whole board, a turn and an aim on every plane
+##
 ## and, for Henri to compare, `alternatives/<name>_{menu,aim_big_cross,blow}.png` at the
 ## other closest distances in ALTERNATIVES.
 ##
@@ -120,6 +122,17 @@ func _run() -> void:
 	_stage.set_marks(_marks(0, Vector2i(2, 0), _all_tiles(), "aim"))
 	_hold_on({"team": 0, "tile": Vector2i(2, 0)})
 	await _save("blow_wide")
+
+	_place(FORMATION)
+	for plane: String in StageScript.PlaneScript.names():
+		_stage.plane = plane
+		_frame_tiles([], _room())
+		_stage.hold(Vector2.ZERO, 0.0)
+		await _save("plane_%s_board" % plane)
+		await _shoot_turn("plane_%s_" % plane)
+		await _shoot_aim("square3", SQUARE3, "plane_%s_" % plane)
+	_stage.plane = StageScript.PlaneScript.DEFAULT
+	_place(CORNERS)
 
 	var span := _idle_span()
 	_frame_tiles(_side(1), _room())

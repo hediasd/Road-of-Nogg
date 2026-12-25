@@ -25,6 +25,10 @@
 ## that may be written by hand. It also puts up a battle the rules already hold in the
 ## middle; `take` then plays one more of its commands, and `go_on` makes it a battle again.
 ##
+## A scene that opens the battle over itself, as the world map does, sets `plane` and
+## `embedded` before it adds it. The battle then says `left` when the player goes back: with
+## Enter once somebody has won, or with Esc on the team selection. Whoever opened it frees it.
+##
 ## Every battle has a generation number. Whatever waits (a timer, a tween) checks
 ## it when it wakes, so leaving a battle in the middle of a turn is always safe.
 ##
@@ -39,10 +43,13 @@ extends Node
 
 ## After the rules resolved an action, before it is played. For checks.
 signal acted(actor: int, action: String, aim: Variant, events: Array)
+## The player goes back to what opened the battle. Only when `embedded`.
+signal left
 
 const RulesScript = preload("res://battle/formation/FormationRules.gd")
 const AIScript = preload("res://battle/formation/FormationAI.gd")
 const StageScript = preload("res://battle/formation/FormationStage.gd")
+const PlaneScript = preload("res://battle/formation/FormationPlane.gd")
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const PlaybackScript = preload("res://battle/formation/FormationPlayback.gd")
@@ -127,6 +134,15 @@ const PHASE_STILL := "still"
 ## fighter waits for the player.
 const AIMING_PHASES := [PHASE_MOVE, PHASE_TARGET, PHASE_AIM]
 const PLAYER_PHASES := [PHASE_COMMAND, PHASE_MOVE, PHASE_TARGET, PHASE_AIM]
+
+## Whether another scene opened the battle and waits for `left`.
+var embedded := false
+## The ground it stands on, one of `FormationPlane.names`.
+var plane := PlaneScript.DEFAULT:
+	set(value):
+		plane = value
+		if _stage != null:
+			_stage.plane = plane
 
 var rules = RulesScript.new()
 var pool = PoolScript.new()
@@ -307,7 +323,8 @@ func _next_turn(generation: int) -> void:
 		_phase = PHASE_OVER
 		_auto_tag.visible = false
 		_refresh_marks()
-		_set_prompt("%s wins. Enter: choose a team." % ("Your team" if winner == TEAM_A else "The enemy"))
+		_set_prompt("%s wins. Enter: %s." % ["Your team" if winner == TEAM_A else "The enemy",
+			"back to the map" if embedded else "choose a team"])
 		return
 	_begin_turn()
 	_ask(rules.current_id, generation)
@@ -495,11 +512,13 @@ func _pause(seconds: float) -> void:
 ##   traces  `trace` before every command, and now. A replay that comes to another one is
 ##           not this battle any more.
 ##   order   the orders of the player's side, which its summons go by
+##   plane   the ground it was played on
 ##   clock   where the camera's orbit was when the last action began, or -1
 func save_moment() -> String:
 	var moment: Dictionary = str_to_var(rules.moment())
 	moment["traces"] = _traces(moment["history"])
 	moment["order"] = order
+	moment["plane"] = plane
 	moment["clock"] = _acted_at
 	var title := "Saved in round %d" % rules.round_number
 	for command: Dictionary in moment["history"]:
@@ -675,6 +694,7 @@ func _on_started(event: Dictionary, _seconds: float) -> void:
 
 func _build_world() -> void:
 	_stage = StageScript.new()
+	_stage.plane = plane
 	_stage.name = "Stage"
 	add_child(_stage)
 	_arena = Node3D.new()
@@ -753,8 +773,9 @@ func _build_ui() -> void:
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 2)
 	_help.visible = false
-	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   P flat camera   %sF1 hide this" \
-		% ("F9 save this moment   " if _runs_from_project() else "")
+	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   P flat camera   %s%sF1 hide this" % [
+		"Esc on team selection: the map   " if embedded else "",
+		"F9 save this moment   " if _runs_from_project() else ""]
 	ui.add_child(_help)
 
 	_layout_ui()
@@ -1357,6 +1378,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		match _phase:
 			PHASE_SELECT:
 				used = _select.handle_input(event, _hud_scale())
+				if not used and embedded and event.is_action_pressed("ui_cancel"):
+					get_viewport().set_input_as_handled()
+					left.emit()
+					return
 			PHASE_COMMAND:
 				used = _command_input(event)
 			PHASE_MOVE, PHASE_TARGET, PHASE_AIM:
@@ -1367,6 +1392,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					used = true
 			PHASE_OVER:
 				if event.is_action_pressed("ui_accept") or _is_click(event):
+					if embedded:
+						get_viewport().set_input_as_handled()
+						left.emit()
+						return
 					open_selection()
 					used = true
 	if used:

@@ -1,5 +1,6 @@
 ## FormationStage - the arena of the formation battle: the sky, a thin 4:3 slab with one
-## 3x5 grid per team, the marks on their tiles, and the moving camera.
+## 3x5 grid per team, the marks on their tiles, and the moving camera. What the slab looks
+## like is `FormationPlane`'s.
 ##
 ## It takes plain teams and tiles and knows nothing about rules, fighters or menus. A tile is
 ## `Vector2i(depth, lane)` on one team's own grid: depth 0 is the front row, next to the
@@ -16,6 +17,7 @@
 extends Node3D
 
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
+const PlaneScript = preload("res://battle/formation/FormationPlane.gd")
 const SKY_SHADER = preload("res://assets/textures/retro_sky_2d.gdshader")
 
 const TEAM_A := 0
@@ -28,12 +30,7 @@ const LANES := 5
 const GAP := 1.0
 const RIM := 0.5
 const BOARD_SIZE := Vector2(DEPTH * 2 + GAP + RIM * 2.0, LANES + RIM * 2.0)
-const BOARD_THICKNESS := 0.22
-const BOARD_TOP_COLOR := Color(0.30, 0.35, 0.23)
-const BOARD_SIDE_COLOR := Color(0.24, 0.20, 0.15)
-## Neighbouring tiles alternate between two greens, so rows and lanes can be counted.
-const TILE_COLORS := [Color(0.43, 0.50, 0.33), Color(0.375, 0.435, 0.285)]
-## Every tile stops this far short of its edge; the darker slab shows through as the seam.
+## A tile's marks stop this far short of its edge.
 const TILE_INSET := 0.03
 
 ## How far the board is turned about the vertical axis: 0 puts the teams straight left and
@@ -110,9 +107,15 @@ const ACTIVE_COLOR := NoggThemeScript.TEXT_PRIMARY
 const ACTIVE_EDGE := 0.09
 const ACTIVE_ARM := 0.3
 
-## Heights of the flat layers over the slab's top face at y = 0.
-const TILE_Y := 0.003
+## Height of the marks over the slab's top face at y = 0; the plane's lines lie lower.
 const MARK_Y := 0.006
+
+## Which of `FormationPlane.names` the battle stands on.
+var plane := PlaneScript.DEFAULT:
+	set(value):
+		plane = value
+		if _plane != null:
+			_plane.build(plane)
 
 var orbit_enabled := true
 ## The nearest the camera comes to its look point; checks set it to render other distances.
@@ -130,6 +133,7 @@ var _camera: Camera3D
 var _art_scale := 0
 ## The board's own frame: +x toward team B, +z toward the near lanes.
 var _board: Node3D
+var _plane: PlaneScript
 var _marks: MeshInstance3D
 var _orbit_t := 0.0
 var _orbit_noise: FastNoiseLite
@@ -474,30 +478,10 @@ func _build_board() -> void:
 	_board.rotation.y = deg_to_rad(BOARD_TURN_DEGREES)
 	add_child(_board)
 
-	# The body, with its top face at y = 0, and a separate top so the edge reads as a slab
-	# rather than a flat sheet.
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var box := BoxMesh.new()
-	box.size = Vector3(BOARD_SIZE.x, BOARD_THICKNESS, BOARD_SIZE.y)
-	body.mesh = box
-	body.position.y = -BOARD_THICKNESS * 0.5
-	body.material_override = _flat_material()
-	(body.material_override as StandardMaterial3D).albedo_color = BOARD_SIDE_COLOR
-	_board.add_child(body)
-
-	var tool := _begin_flat()
-	_add_rect(tool, Rect2(-BOARD_SIZE * 0.5, BOARD_SIZE), BOARD_TOP_COLOR, TILE_Y * 0.5)
-	for team in [TEAM_A, TEAM_B]:
-		for depth in DEPTH:
-			for lane in LANES:
-				_add_rect(tool, _tile_rect(team, Vector2i(depth, lane)),
-					TILE_COLORS[(depth + lane) % 2], TILE_Y)
-	var top := MeshInstance3D.new()
-	top.name = "Top"
-	top.mesh = tool.commit()
-	top.material_override = _flat_material()
-	_board.add_child(top)
+	_plane = PlaneScript.new()
+	_plane.name = "Plane"
+	_board.add_child(_plane)
+	_plane.build(plane)
 
 	_marks = MeshInstance3D.new()
 	_marks.name = "Marks"
