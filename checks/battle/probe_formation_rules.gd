@@ -174,11 +174,12 @@ func _check_extra_spells() -> void:
 	for slot in pool.size():
 		var entry: Dictionary = pool.roster([slot])[0]
 		var shown: Array = pool.info(slot)["sets"]
-		var extras := []
+		# Those the pool gives it are shown already.
+		var extras: Array = entry["extra_spells"].duplicate()
 		for spell_name in ["Pillar", "Ice Plume", "Wicker Man", "Earth Spike", "Empower", "Think"]:
 			if not _names(shown).any(func(names: Array) -> bool: return names.has(spell_name)):
 				extras.append(spell_name)
-		for spell_name in extras:
+		for spell_name in extras.slice(entry["extra_spells"].size()):
 			Pool._add_extra(shown, Pool._spell_info(spell_name))
 		entry["extra_spells"] = extras
 		var rules := _fresh([entry, _unit(1, SNOW, 0, 0)])

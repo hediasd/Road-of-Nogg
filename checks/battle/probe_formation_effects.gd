@@ -4,8 +4,10 @@
 ##    catches most. It has the effect the catalog gives it, on the caster's spot. The effect
 ##    is told of exactly the tiles the rules say it lands on, the empty ones too. At the
 ##    impact a cube is over those tiles, and the others are too or on the way between them
-##    and the caster. The first event begins within one frame of the impact. The Lab has a
-##    case of it with pictures before, on and after that.
+##    and the caster. A spell the catalog anchors in front of its caster (Barricade's wall,
+##    wider than a tile) has its middle one tile ahead of the caster instead. The first
+##    event begins within one frame of the impact. The Lab has a case of it with pictures
+##    before, on and after that.
 ## 2. NONE. Punch, Defend and Wait have no effect, nor has a name that is not a spell.
 ## 3. TIME. An effect stands still while time does.
 ## 4. LEAVING. A battle left in the middle of a cast keeps nothing of it, and nothing more
@@ -26,6 +28,7 @@ const Battle = preload("res://battle/formation/FormationBattle.gd")
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const Catalog = preload("res://effects/SpellVfxCatalog.gd")
+const Spec = preload("res://effects/SpellVfxSpec.gd")
 const Spells = preload("res://content/SpellReferences.gd")
 const LabCase = preload("res://tools/lab/LabCase.gd")
 const Paths = preload("res://battle/BattleOutputPaths.gd")
@@ -170,7 +173,7 @@ func _check_spell(slot: int, spell: String, team: int) -> float:
 				"%s: the first event begins at %.3f s, the impact is at %.3f" % [who, first[0], hold])
 		if first.size() > 1:
 			_require(first[1] <= EDGE, "%s: no cube is nearer than %.2f to the tiles at the impact" % [who, first[1]])
-			_require(first[2] <= EDGE, "%s: a cube is %.2f off the tiles and the way there at the impact" % [who, first[2]])
+			_require(first[2] <= EDGE, "%s: its cubes are %.2f off where they belong at the impact" % [who, first[2]])
 	_scene.playback.started.disconnect(note)
 	return hold
 
@@ -190,12 +193,23 @@ func _check_footprint(who: String, live: Dictionary, landing: Dictionary) -> voi
 
 
 ## How far the nearest cube is from the tiles, and how far the farthest is from both them and
-## the straight ways to them from the caster. In tiles from the edge; below 0 is inside.
+## the straight ways to them from the caster. In tiles from the edge; below 0 is inside. For
+## a spell anchored in front of its caster: how far the nearest cube is from the place one
+## tile ahead, and how far the middle of them all is from the middle of that place.
 func _off(live: Dictionary, landing: Dictionary) -> Array[float]:
 	var poses = live["effect"].get_pose_buffer()
 	var back: Transform3D = (live["told"] as Transform3D).affine_inverse()
 	var caster := _flat(_scene.playback.units[CASTER]["rest"])
 	var out: Array[float] = [INF, -INF]
+	if Catalog.specForSpell(Spells.getReference(live["spell"])).anchor() == Spec.ANCHOR_CASTER_FRONT:
+		var ahead := _flat(caster + _scene._stage.toward_enemy(int(_scene.rules.fighter(CASTER)["team"])))
+		var middle := Vector3.ZERO
+		for index: int in poses.count:
+			var cube := _flat(back * poses.positions[index])
+			out[0] = minf(out[0], _beyond(cube - ahead))
+			middle += cube / float(poses.count)
+		out[1] = middle.distance_to(ahead)
+		return out
 	for index: int in poses.count:
 		var cube := _flat(back * poses.positions[index])
 		var from_tiles := INF

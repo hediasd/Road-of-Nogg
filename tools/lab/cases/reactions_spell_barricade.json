@@ -1,0 +1,12 @@
+{
+	"station": "reactions",
+	"title": "Reactions: the spell Barricade",
+	"view": [1280, 720],
+	"setup": {
+		"way": "action",
+		"fighter": 9,
+		"action": "Barricade",
+		"aim": "none"
+	},
+	"shots": [0.33, 0.65, 0.9, 1.3, 1.6, 2.0]
+}
