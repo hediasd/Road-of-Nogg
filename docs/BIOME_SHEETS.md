@@ -16,6 +16,7 @@ and no shared code.
 | File | What it is | Edited by |
 |---|---|---|
 | `assets/worldmap/source/tilesource.png` | The source map, 1592x800. Never modified. | nobody |
+| `assets/worldmap/source/seafront.aseprite` | A wave on a sand shore: 16x16, 10 frames, 1.6 s loop. Sand above, light sea `54d8d8` below. Not on a map yet: it needs a coast with no grass, and an edge where the light sea meets the dark sea `37aeae`. | Henri |
 | `data/worldmap/biomes/props.json` | Every prop: source box, keep mask, foot. | hand |
 | `assets/worldmap/biomes/desert.png` | The desert sheet. | Henri |
 | `data/worldmap/biomes/desert.json` | Its descriptor. | hand |
