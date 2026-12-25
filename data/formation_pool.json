@@ -11,6 +11,6 @@
 		{"MONSTER": "Polar Weather Wizard", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [32, 80, 32, 32]},
 		{"MONSTER": "Snowzilla", "LEVEL": 1, "TEXTURE": "res://assets/textures/Ice Golem.png"},
 		{"MONSTER": "Megidos", "LEVEL": 1, "TEXTURE": "res://assets/textures/Hillslingon.png", "FRAME": [64, 80, 32, 32]},
-		{"MONSTER": "Lilypad Tender", "LEVEL": 1, "TEXTURE": "res://assets/textures/Croak.png", "FRAME": [0, 0, 48, 32]}
+		{"MONSTER": "Lilypad Tender", "LEVEL": 1, "TEXTURE": "res://assets/textures/Croak.png", "FRAME": [0, 0, 48, 32], "EXTRA_SPELLS": ["Barricade", "Thornlash"]}
 	]
 }

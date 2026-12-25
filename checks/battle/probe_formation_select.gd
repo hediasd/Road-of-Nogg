@@ -3,7 +3,7 @@
 ##
 ## 1. POOL. The shipped file loads; every monster, sheet, frame and extra spell
 ##    is real; what `info` reports matches the catalog; bad data is refused with
-##    a reason.
+##    a reason. Slots 0 and 9 both know a levelled Wood spell.
 ## 2. PLACEMENT. Four strikers, four leaders, a mixed team, the default team and
 ##    one alone stand where the rule puts them, labelled in the order chosen.
 ## 3. TEXT. For each owned monster, at 1280x720 and 1920x1080, with a full team
@@ -23,6 +23,7 @@
 extends SceneTree
 
 const PoolScript = preload("res://battle/formation/FormationPool.gd")
+const Rules = preload("res://battle/formation/FormationRules.gd")
 const SelectScript = preload("res://battle/formation/FormationTeamSelect.gd")
 const Marquee = preload("res://battle/formation/FormationMarquee.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
@@ -33,6 +34,8 @@ const MARKER_FAIL := "FORMATION_SELECT_FAILURE"
 const VIEWS := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 const OWNED := ["Walker of the Woods", "Lesser Bigua", "Paper Cat", "Healer Mage", "Humility",
 	"Kraken Summoner", "Polar Weather Wizard", "Snowzilla", "Megidos", "Lilypad Tender"]
+## Slot -> its spells as the screen lists them, where the pool adds some to the catalog's.
+const WITH_EXTRAS := {9: [["Splash"], ["Wood Splinter", "Empower", "Barricade", "Thornlash"]]}
 ## Least space between text and the inside of its window's frame.
 const INSET := 2
 
@@ -51,6 +54,7 @@ func _run() -> void:
 	_require(_pool.load_file(), "the shipped pool file does not load")
 	if failures.is_empty():
 		_check_pool()
+		_check_shared_wood()
 		_check_refusals()
 		_check_placement()
 		await _check_text()
@@ -75,7 +79,7 @@ func _check_pool() -> void:
 			_require(info[key] == str(catalog[key.to_upper()]), "%s: %s is %s" % [OWNED[slot], key, info[key]])
 		var names: Array = info["sets"].map(func(spell_set: Dictionary) -> Array:
 			return spell_set["spells"].map(func(spell: Dictionary) -> String: return spell["name"]))
-		_require(str(names) == str(catalog["SPELLS"]), "%s: spells are %s" % [OWNED[slot], names])
+		_require(str(names) == str(WITH_EXTRAS.get(slot, catalog["SPELLS"])), "%s: spells are %s" % [OWNED[slot], names])
 		_require(str(info["passives"]) == str(catalog.get("PASSIVES", [])), "%s: passives differ" % OWNED[slot])
 		for spell_set: Dictionary in info["sets"]:
 			for spell: Dictionary in spell_set["spells"]:
@@ -87,6 +91,22 @@ func _check_pool() -> void:
 			"%s: frame %s leaves its %s sheet" % [OWNED[slot], region, image.get_size()])
 		_require(image.get_region(region).get_used_rect().size != Vector2i.ZERO,
 			"%s: frame %s is blank" % [OWNED[slot], region])
+
+
+## The Walker and the Tender climb Wood together: in a battle, each knows a levelled
+## Wood spell.
+func _check_shared_wood() -> void:
+	var roster: Array = _pool.roster([0, 9])
+	roster.append({"label": "B1", "team": 1, "monster": "Humility", "tile": Vector2i(0, 2)})
+	var rules := Rules.new()
+	_require(rules.setup(roster, 1), "the Walker and the Tender cannot start a battle")
+	for id in 2:
+		var levels := []
+		for spell_set: Dictionary in rules.spell_sets(id):
+			for spell: Dictionary in spell_set["spells"]:
+				if spell["bar"] == "wood":
+					levels.append(spell["level"])
+		_require(not levels.is_empty(), "%s knows no levelled Wood spell" % roster[id]["monster"])
 
 
 func _check_refusals() -> void:
