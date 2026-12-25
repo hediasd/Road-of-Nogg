@@ -1574,8 +1574,15 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    Their icons and area tiles come only from `assets/ui/arc_spell_icons.png`,
    which the user paints: never draw or generate over it. `ui/SpellIconSheet.gd`
    says where each icon is on it, and is the one place to change when one moves.
-   While an element's charge is full, its solid cubes turn in the spell window,
-   through the frames painted at the right of the sheet.
+   An element's charge is a trio of cubes, which turn while all three are lit,
+   through the frames painted at the right of the sheet. `ui/ElementCharges.gd`
+   shows it, alone and in a tab with the element's code, and nothing else does.
+   The formation battle keeps such a tab for each element of the player's team in
+   the bottom corners (`FormationTeamBars.gd`): the acting unit's elements are
+   bright, a charge changes as the action lands, and the tabs make way for the
+   spell window, which has its own.
+   `checks/battle/probe_ui_standards.gd` fails when a script draws its own cubes
+   or charge, or tells what a spell does by itself.
    A formation battle run
    from the project shows a saved change at once (`FormationSheetReload.gd`).
    A CanvasLayer that is not under the HUD root needs

@@ -123,7 +123,8 @@ func covered_rect() -> Rect2i:
 ## What the two panes show of `spell`. The drawing and the probe both read this.
 func details(spell: Dictionary) -> Array:
 	var panes: Array[Rect2i] = [ledger_rect(), area_rect()]
-	return Details.items(spell, panes, Details.Place.BATTLE, _scroll_t, _turn_t if _turning.has(str(spell.get("bar", "")).to_lower()) else -1.0)
+	return Details.items(spell, panes, Details.Place.BATTLE, _scroll_t,
+		_cubes.turning(str(spell.get("bar", ""))))
 
 
 ## The room every row's name gets.

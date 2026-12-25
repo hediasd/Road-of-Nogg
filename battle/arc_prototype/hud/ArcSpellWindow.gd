@@ -33,13 +33,12 @@
 extends "res://battle/arc_prototype/hud/ArcActionMenu.gd"
 
 const Icons = preload("res://ui/SpellIconSheet.gd")
+const Charges = preload("res://ui/ElementCharges.gd")
 const ElementCode = preload("res://content/ElementReferences.gd")
 
 ## Gap between neighbouring tabs, and between the title tab and the first.
 const TAB_GAP := 2
-## Space from a tab's code to its cubes, and the cubes' spacing in a tab.
-const TAB_CUBE_GAP := 5
-const TAB_CUBE_STEP := 13
+const TAB_CUBE_STEP := Charges.STEP
 
 const CUBE_SIZE := Icons.CUBE.y
 ## Where each cube sits in the cluster box, by count: a line that ends at the box's
@@ -50,8 +49,6 @@ const CLUSTER_LAYOUT := {
 	2: [Vector2i(7, 1), Vector2i(14, 1)],
 	3: [Vector2i(0, 1), Vector2i(7, 1), Vector2i(14, 1)],
 }
-## The charge at which a set's bar is full.
-const FULL := 3
 ## What parts two cubes that overlap: the next one's own shape, one pixel to its left.
 const EDGE_TINT := Color.BLACK
 
@@ -93,10 +90,7 @@ var _set := 0
 ## Seconds since the ledger's row last changed.
 var _ledger_t := LEDGER_FADE
 var _ledger_key := ""
-## Seconds the cubes of the full sets have been turning, and which sets were full when
-## they began: a set that fills up starts them all from rest again.
-var _turn_t := 0.0
-var _turning: Array = []
+var _cubes := Charges.new()
 
 
 ## `sets`: one Dictionary per tab with "element", "code", "charge" (0-3) and
@@ -240,8 +234,7 @@ func _set_tab_rect(i: int) -> Rect2i:
 
 
 func _set_tab_width(i: int) -> int:
-	var cubes := TAB_CUBE_GAP + 2 * TAB_CUBE_STEP + CUBE_SIZE if _charged(i) else 0
-	return FRAME_BORDER * 2 + TAB_PAD * 2 + text_width(str(_sets[i]["code"])) + cubes
+	return Charges.tab_size(self, str(_sets[i]["code"]), _charged(i)).x
 
 
 ## Whether set `i` has a Resonance bar to show.
@@ -276,12 +269,8 @@ func _draw() -> void:
 
 
 func _process(delta: float) -> void:
-	var full := _full_elements()
-	var frame := Icons.turn_frame(_turn_t)
-	_turn_t = _turn_t + delta if full == _turning else 0.0
-	if not full.is_empty() and (full != _turning or Icons.turn_frame(_turn_t) != frame):
+	if _cubes.advance(_charges(), delta):
 		queue_redraw()
-	_turning = full
 	var key := "%d/%d" % [_set, _index]
 	if key != _ledger_key:
 		_ledger_key = key
@@ -343,7 +332,7 @@ func _draw_ledger(spell: Dictionary, tint: Color) -> void:
 	var y := rect.position.y + FRAME_BORDER + 3
 	var elements: Array = spell.get("elements", [])
 	var element := str(elements[0]) if not elements.is_empty() else "none"
-	_draw_cube(Vector2i(x, y + 1), element, true, _turn(element, 0))
+	_draw_cube(Vector2i(x, y + 1), element, true, _cubes.frame(element, 0))
 	text(Vector2i(x + LEDGER_NAME_X, y), str(spell["name"]), ink, shade, HERALD, HERALD_SIZE)
 	var level := int(spell.get("level", 0))
 	if level > 0:
@@ -391,8 +380,7 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	var code := ElementCode.code(bar)
 	text(Vector2i(x, at.y), code, color, Color(SHADOW, color.a))
 	x += text_width(code) + 5
-	for c in 3:
-		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, at.y + 1), bar, c < before, _turn(bar, c))
+	_cubes.draw_trio(self, Vector2i(x, at.y + 1), bar, before)
 	x += 3 * TAB_CUBE_STEP + 3
 	if after == before:
 		x += 2
@@ -408,17 +396,13 @@ func _draw_bar_change(at: Vector2i, bar: String, before: int, after: int, color:
 	return x + 3 * TAB_CUBE_STEP
 
 
-## The elements whose charge is full.
-func _full_elements() -> Array:
-	return _sets.filter(func(set: Dictionary) -> bool:
-		return bool(set.get("charged", true)) and int(set.get("charge", 0)) >= FULL).map(
-		func(set: Dictionary) -> String: return str(set["element"]).to_lower())
-
-
-## The frame shown by the cube of `element` at `place` in its group: 0, at rest, unless
-## the element's charge is full.
-func _turn(element: String, place: int) -> int:
-	return Icons.turn_frame(_turn_t, place) if _turning.has(element.to_lower()) else 0
+## Every set's charge, by its element.
+func _charges() -> Dictionary:
+	var out := {}
+	for set: Dictionary in _sets:
+		if bool(set.get("charged", true)):
+			out[str(set["element"])] = int(set.get("charge", 0))
+	return out
 
 
 func _ring(r: Rect2i, color: Color) -> void:
@@ -459,8 +443,6 @@ func _draw_row(cell: Rect2i, spell: Dictionary, charge: int, bright: bool) -> vo
 		var element := str(elements[0]) if not elements.is_empty() else "none"
 		var hollow: Array = CLUSTER_LAYOUT[clampi(int(spell.get("level", 1)), 1, 3)]
 		for at: Vector2i in hollow:
-			if hollow.size() > 1:
-				_draw_cube_edge(Vector2i(cubes_x, top + 1) + at, element, 0)
 			_draw_hollow(Vector2i(cubes_x, top + 1) + at, element)
 	elif count > 0:
 		_draw_cluster(Vector2i(cubes_x, top + 1), spell.get("elements", []), count, charge)
@@ -493,19 +475,9 @@ func _draw_icon(at: Vector2i, region: Rect2i, tint: Color = Color.WHITE) -> void
 
 
 func _draw_set_tab(i: int, tint: Color) -> void:
-	var tab := _set_tab_rect(i)
-	frame(tab, tint)
 	var set: Dictionary = _sets[i]
-	var code := str(set["code"])
-	var x := tab.position.x + FRAME_BORDER + TAB_PAD
-	text(Vector2i(x, tab.position.y + FRAME_BORDER + 1), code, INK if i == _set else SOFT, SHADOW)
-	if not _charged(i):
-		return
-	x += text_width(code) + TAB_CUBE_GAP
-	var y := tab.position.y + (tab.size.y - CUBE_SIZE) / 2
-	for c in 3:
-		_draw_cube(Vector2i(x + c * TAB_CUBE_STEP, y), str(set["element"]), c < int(set.get("charge", 0)),
-			_turn(str(set["element"]), c))
+	_cubes.draw_tab(self, _set_tab_rect(i), str(set["code"]), str(set["element"]),
+		int(set.get("charge", 0)) if _charged(i) else -1, INK if i == _set else SOFT, tint)
 
 
 ## Draws `count` cubes in the cluster box at `origin`. Cube k takes the spell's
@@ -515,8 +487,8 @@ func _draw_cluster(origin: Vector2i, elements: Array, count: int, charge: int) -
 	for k in count:
 		var element := str(elements[k % elements.size()]) if not elements.is_empty() else "none"
 		if count > 1:
-			_draw_cube_edge(origin + layout[k], element, _turn(element, k) if k < charge else 0)
-		_draw_cube(origin + layout[k], element, k < charge, _turn(element, k))
+			_draw_cube_edge(origin + layout[k], element, _cubes.frame(element, k) if k < charge else 0)
+		_draw_cube(origin + layout[k], element, k < charge, _cubes.frame(element, k))
 
 
 func _draw_cube_edge(at: Vector2i, element: String, frame: int) -> void:

@@ -49,6 +49,7 @@ const SheetReload = preload("res://battle/formation/FormationSheetReload.gd")
 const SpellWindowScript = preload("res://battle/formation/FormationSpellWindow.gd")
 const CanvasScript = preload("res://battle/formation/FormationCanvas.gd")
 const OptionsScript = preload("res://battle/formation/FormationOptionsWindow.gd")
+const TeamBarsScript = preload("res://battle/formation/FormationTeamBars.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
 const Paths = preload("res://battle/BattleOutputPaths.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
@@ -142,6 +143,7 @@ var _boards: Boards
 var _number_layer: Control
 var _hud_host: SubViewportContainer
 var _feet_bars
+var _team_bars
 var _menu
 var _spell_window
 var _options
@@ -270,6 +272,7 @@ func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
 		playback.put(entry, id == actor)
 		playback.root(id).visible = rules.is_alive(id)
 		sprites[id] = (playback.units[id]["sprite"] as Sprite3D).texture
+	_show_charges()
 	_boards.setup(_stage.camera(), playback.units, rules.fighters, sprites)
 	return true
 
@@ -312,6 +315,7 @@ func _next_turn(generation: int) -> void:
 func _begin_turn() -> bool:
 	var generation := _generation
 	_actor = rules.begin_turn()
+	_show_charges()
 	# Again, since a Defend ends as its turn begins.
 	_boards.sync(rules.fighters)
 	_refresh_marks()
@@ -377,6 +381,7 @@ func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
 	var events: Array[Dictionary] = rules.act(actor, action, aim)
 	acted.emit(actor, action, aim, events)
 	if await _play_out(actor, action, events, landing, rules.fighters):
+		_show_charges()
 		_boards.sync(rules.fighters)
 		await playback.step(actor, false)
 	return events
@@ -648,8 +653,9 @@ func _walk(events: Array[Dictionary]) -> void:
 		await playback.play(int(events[0]["target"]), "", events)
 
 
-## The marks go along with a step.
+## The marks go along with a step, and the charges change as the action lands.
 func _on_started(event: Dictionary, _seconds: float) -> void:
+	_show_charges()
 	if event["kind"] == RulesScript.EVENT_MOVE:
 		_refresh_marks()
 
@@ -692,6 +698,8 @@ func _build_ui() -> void:
 	hud.name = "Hud"
 	_feet_bars = FeetBarsScript.new()
 	_feet_bars.name = "FeetBars"
+	_team_bars = TeamBarsScript.new()
+	_team_bars.name = "TeamBars"
 	_menu = MenuScript.new()
 	_menu.name = "Actions"
 	_menu.columns = 2
@@ -716,7 +724,7 @@ func _build_ui() -> void:
 	_select.name = "TeamSelect"
 	_select.visible = false
 	_select.confirmed.connect(_on_team_confirmed)
-	for part: Control in [_feet_bars, _auto_tag, _menu, _spell_window, _options, _prompt, _select]:
+	for part: Control in [_feet_bars, _team_bars, _auto_tag, _menu, _spell_window, _options, _prompt, _select]:
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		part.set_anchors_preset(Control.PRESET_FULL_RECT)
 		hud.add_child(part)
@@ -777,8 +785,22 @@ func _process(_delta: float) -> void:
 	if _pointing:
 		_point_at(_pointer)
 	_frame_camera()
+	_team_bars.visible = _phase != PHASE_SELECT and not _covers_team_bars()
 	_place_boards_and_bars()
 	_place_markers()
+
+
+## The player's team's charges, as the rules have them now.
+func _show_charges() -> void:
+	var mine: bool = playback.units.has(_actor) and _team_on_view() == TEAM_A
+	_team_bars.show_charges(rules.team_charges(TEAM_A), rules.charges(_actor).keys() if mine else [])
+
+
+## Whether an open window needs the room of the team's tabs. The spell window does; its own
+## tabs show the acting unit's charges meanwhile.
+func _covers_team_bars() -> bool:
+	return _windows().any(func(window) -> bool: return window.visible and _team_bars.tab_rects().any(
+		func(tab: Rect2i) -> bool: return tab.intersects(window.covered_rect())))
 
 
 func _frame_camera() -> void:
@@ -900,6 +922,8 @@ func _place_boards_and_bars() -> void:
 			menus.append(window.covered_rect())
 	if _auto_tag.visible:
 		menus.append(_auto_tag.window_rect())
+	if _team_bars.visible:
+		menus.append_array(_team_bars.tab_rects())
 	var boards: Array[Rect2i] = []
 	for id: int in playback.units:
 		if _boards.is_shown(id):
@@ -923,6 +947,9 @@ func _board_keep_out() -> Array[Rect2]:
 				PixelDrawScript.FRAME_BORDER * 2 + 13)))
 	if _auto_tag.visible:
 		out.append(_to_screen(_auto_tag.window_rect()))
+	if _team_bars.visible:
+		for tab: Rect2i in _team_bars.tab_rects():
+			out.append(_to_screen(tab))
 	return out
 
 

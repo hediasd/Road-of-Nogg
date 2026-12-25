@@ -21,3 +21,7 @@ static func fit(host: SubViewportContainer, view: Vector2i) -> void:
 	var viewport := host.get_child(0) as SubViewport
 	viewport.size_2d_override = Vector2i(host.size) / PixelDraw.scale_for(view)
 	viewport.size_2d_override_stretch = true
+	# `fit_host` sized what is in it against the size it had before this one.
+	for child in viewport.get_children():
+		if child is Control:
+			(child as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

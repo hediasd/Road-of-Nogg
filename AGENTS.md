@@ -215,6 +215,18 @@ can do all three. Confirmed 2026-09-29.
     list only shrinks. They stay under the compatibility rule below until the
     user asks for one to be moved to a sheet.
   - The user set this rule on 2026-12-24.
+- **One thing, one look.** What the game shows in more than one place is shown by
+  one script, so it looks and moves the same everywhere. Before drawing something
+  the game already shows, find that script and use it; if it lacks something, extend
+  it there, for every place at once. Never copy its drawing into a new window.
+  - An element's charge, the trio of cubes that turns while it is full:
+    `ui/ElementCharges.gd`.
+  - What a spell does (name, description, power, area, cost):
+    `battle/formation/FormationSpellDetails.gd`.
+  - The icons and where they are on their sheet: `ui/SpellIconSheet.gd`.
+  - `checks/battle/probe_ui_standards.gd` fails on a script that does one of these by
+    itself. When the user sets a new standard, add its script here and to the
+    probe's `STANDARDS`. The user asked for this on 2026-12-24.
 - Race, family and species are a hierarchy (race → family → species; each
   family belongs to exactly one race). Always name them as separate fields,
   in tables and prose alike, and never merge them into one combined
