@@ -337,3 +337,17 @@ be gone; the numbers above are enough to rebuild it. Acceptance: from the
 default camera the map matches the painted art; tilting the camera shows
 solid buildings and leaning mountains with shadows on the ground, and nothing
 goes off-palette under clouds.
+
+### Measure again whether an element may rise only so far in a round
+
+In the formation battle a team shares one Resonance bar per element, so several
+fighters can climb it in one round. A limit of two charges per element per round
+was considered and left out on 2026-12-25, and the user wants to look at it again.
+Then only the Walker of the Woods knew a Level 3 and a Level 4 of one element, so
+no team could cast a Level 4 in round 1. Four fighters given the whole Wood ladder
+and made to rush did so in 63 of 100 battles, and lost all 100 to the same team
+played normally by the AI. Take it up when a second monster gets Levels 3 and 4 of
+an element, or when spell costs or damage change. `checks/battle/probe_formation_ai.gd`
+prints the first Level 4's round and the wins for one, two and four sharers; the
+forced rush has to be written again. Acceptance: the user has the new numbers for
+real rosters, with the rush, and has decided for or against the limit.
