@@ -52,7 +52,7 @@ const HexTargetPreviewsScript = preload("res://battle/HexTargetPreviews.gd")
 ## that decided it. Nothing may start in it, and the result waits for playback to drain.
 enum Lifecycle { SETUP, BATTLE, ENDING, COMPLETE }
 
-## EMBEDDING. Another scene (the road) can host a battle: it sets `embedded` before adding this
+## EMBEDDING. Another scene can host a battle: it sets `embedded` before adding this
 ## node, calls `startBattle`, and listens. `battle_completed` fires once, when the result is shown
 ## (after playback drains, the same moment the status line announces it). `leave_requested` fires
 ## when the player asks to leave, finished or not; the host frees this node. An embedded battle
@@ -63,7 +63,7 @@ signal leave_requested(outcome: int)
 
 ## What the session drawer's leave row says inside an embedded battle.
 const EMBEDDED_LEAVE_LABEL := "Leave battle"
-## The scene the setup screen opens for the road. Offered only once it exists.
+## A removed scene that nothing opens. Left only because probe_embedded_battle.gd reads it.
 const ROAD_SCENE := "res://scenes/Road.tscn"
 
 ## Set by a host before this node enters the tree. See EMBEDDING above.
@@ -125,10 +125,8 @@ var _pointerTargetID := -1
 
 func _ready() -> void:
 	setupUI = HexBattleSetupUIScript.new()
-	setupUI.roadAvailable = not embedded and ResourceLoader.exists(ROAD_SCENE)
 	add_child(setupUI)
 	setupUI.battle_requested.connect(_onBattleRequested)
-	setupUI.road_requested.connect(_onRoadRequested)
 
 	_advanceTimer = Timer.new()
 	_advanceTimer.name = "AdvanceTimer"
@@ -195,10 +193,6 @@ func returnToSetup() -> void:
 ## far (-1 while undecided).
 func requestLeave() -> void:
 	leave_requested.emit(int(sim.state.battleOutcome) if sim != null else -1)
-
-
-func _onRoadRequested() -> void:
-	get_tree().change_scene_to_file(ROAD_SCENE)
 
 
 func _onBattleRequested(
