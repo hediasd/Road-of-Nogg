@@ -175,22 +175,19 @@ turn-phase approach. Acceptance: each ported behaviour works on the current
 layout, passes `checks/battle/probe_ui_guardrails.gd` and the hex-battle probes,
 and leaves `main`'s darkening unchanged.
 
-### Settle the road's open design questions
+### Settle the Belief and ascension questions
 
-The road shipped on stated defaults (`docs/GAME_DESIGN.md`, "The road (first
-slice)"). The user still owes decisions on these:
+Belief, levels from Belief, and ascension are written down but not built
+(`docs/GAME_DESIGN.md`, "Belief, levels and ascension (not built)"). Their numbers
+are defaults, so the user still owes decisions on these before they are built again:
 
-- the road's name and its stops' names (`TITLE` reads `TBC` in
-  `data/roads.json`);
-- what place or story the road is, if any;
 - whether "Belief" is the word the player sees;
 - whether relics and elemental dominance, which the lore names beside belief,
   also gate ascension;
 - whether the Belief, level and ascension numbers stand.
 
 Lore goes through the Lorekeeper. Acceptance: each default is marked confirmed
-or replaced in GAME_DESIGN, the titles are filled, and the road probes still
-pass with any changed constant updated in `probe_road_rules`.
+or replaced in GAME_DESIGN.
 
 ### Unclip the setup screen's team lists
 

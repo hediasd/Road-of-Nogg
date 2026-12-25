@@ -4,9 +4,9 @@ extends SceneTree
 ## screen, starts from a scenario path, announces its completion exactly once after playback has
 ## drained, refuses to restart (by key or by the drawer), offers "Leave battle" in place of Setup,
 ## and hands the leave decision to the host with the outcome. A standalone controller still opens
-## on its setup screen, and offers the road only when the road scene exists.
+## on its setup screen.
 ##
-## What it cannot prove: how a host presents any of this. The road scene probe does that.
+## What it cannot prove: how a host presents any of this.
 
 const ControllerScript = preload("res://battle/HexBattleController.gd")
 const PanelScript = preload("res://ui/HexGraphicsPanel.gd")
@@ -40,10 +40,6 @@ func _checkStandalone() -> void:
 	root.add_child(standalone)
 	await _frames(2)
 	_require(standalone.setupUI._root.visible, "a standalone battle did not open on its setup screen")
-	var roadButton := standalone.setupUI.find_child("RoadButton", true, false)
-	_require((roadButton != null) == ResourceLoader.exists(ControllerScript.ROAD_SCENE),
-		"the road is offered exactly when its scene exists (button %s, scene %s)" % [
-			str(roadButton != null), str(ResourceLoader.exists(ControllerScript.ROAD_SCENE))])
 	standalone.queue_free()
 	await _frames(2)
 
@@ -56,7 +52,6 @@ func _checkEmbedded() -> void:
 	root.add_child(embedded)
 	await _frames(2)
 	_require(not embedded.setupUI._root.visible, "an embedded battle showed the setup screen")
-	_require(embedded.setupUI.find_child("RoadButton", true, false) == null, "an embedded battle offered the road")
 
 	var started := embedded.startBattle(SCENARIO, SEED)
 	_require(bool(started.get("ok", false)), "the embedded battle did not start: %s" % str(started))

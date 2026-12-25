@@ -63,8 +63,6 @@ signal leave_requested(outcome: int)
 
 ## What the session drawer's leave row says inside an embedded battle.
 const EMBEDDED_LEAVE_LABEL := "Leave battle"
-## A removed scene that nothing opens. Left only because probe_embedded_battle.gd reads it.
-const ROAD_SCENE := "res://scenes/Road.tscn"
 
 ## Set by a host before this node enters the tree. See EMBEDDING above.
 var embedded := false

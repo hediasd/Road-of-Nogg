@@ -28,7 +28,7 @@ const Charges = preload("res://ui/ElementCharges.gd")
 const Icons = preload("res://ui/SpellIconSheet.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 
-const FOLDERS := ["ai", "battle", "content", "effects", "map_editor", "road", "scenes", "simulation", "ui", "worldmap"]
+const FOLDERS := ["ai", "battle", "content", "effects", "map_editor", "scenes", "simulation", "ui", "worldmap"]
 const STANDARDS := {
 	"draws an element's cube": ["\\b[A-Z]\\w*\\.cube\\(|\\bturn_frame\\(", [
 		"ui/ElementCharges.gd", "ui/SpellIconSheet.gd", "battle/formation/FormationPainter.gd",
