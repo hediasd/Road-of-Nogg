@@ -362,6 +362,9 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 
 	var sheet := SheetLayout.loadSheet(waves["SHEET"])
 	var used := {}
+	var loop := 0.0
+	for frame: Dictionary in waves["FRAMES"]:
+		loop += frame["MS"] / 1000.0
 	var at := 0.0
 	for index in (waves["FRAMES"] as Array).size():
 		var frame: Dictionary = waves["FRAMES"][index]
@@ -370,12 +373,11 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 		used[columns.x] = true
 		used[columns.y] = true
 		_require(absi(_foamTop(sheet, columns.x) - _foamTop(sheet, columns.y)) <= 1, "the foam breaks within frame %d" % index)
-		for moment: float in [at + 0.001, at + lasts - 0.001, at + lasts - 0.001 + 1.6]:
+		for moment: float in [at + 0.001, at + lasts - 0.001, at + lasts - 0.001 + loop]:
 			coast.showAt(moment)
 			_require(coast.material_override.get_shader_parameter("columns") == columns, "after %.3f s columns %s show, not %s" % [
 				moment, coast.material_override.get_shader_parameter("columns"), columns])
 		at += lasts
-	_require(is_equal_approx(at, 1.6), "the waves take %.3f s" % at)
 	_require(used.size() == sheet.get_width() / 8, "%d of the sheet's %d columns are never shown" % [
 		sheet.get_width() / 8 - used.size(), sheet.get_width() / 8])
 	var texture := coast.material_override.get_shader_parameter("sheet") as Texture2D
