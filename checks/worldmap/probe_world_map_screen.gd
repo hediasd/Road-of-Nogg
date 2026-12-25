@@ -17,7 +17,7 @@
 ##  8. COAST. The waves lie along every edge between land and sea except the river's, each map pixel
 ##     once, turned but never mirrored. Their rows of land lie on land and their rows of sea on the
 ##     sea, corners included, where neighbouring pixels are never more than one row apart. Every
-##     frame shows for its own time, every column of seafront.png on disk is in one, and in each the
+##     frame shows equally long, every column of seafront.png on disk is in one, and in each the
 ##     foam of the right column starts at most one row from that of the left, on both sides.
 
 extends SceneTree
@@ -362,14 +362,11 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 
 	var sheet := SheetLayout.loadSheet(waves["SHEET"])
 	var used := {}
-	var loop := 0.0
-	for frame: Dictionary in waves["FRAMES"]:
-		loop += frame["MS"] / 1000.0
+	var lasts: float = waves["FRAME_MS"] / 1000.0
+	var loop: float = lasts * waves["FRAMES"].size()
 	var at := 0.0
 	for index in (waves["FRAMES"] as Array).size():
-		var frame: Dictionary = waves["FRAMES"][index]
-		var lasts: float = frame["MS"] / 1000.0
-		var columns := Vector2i(frame["COLUMNS"][0], frame["COLUMNS"][1])
+		var columns := Vector2i(waves["FRAMES"][index][0], waves["FRAMES"][index][1])
 		used[columns.x] = true
 		used[columns.y] = true
 		_require(absi(_foamTop(sheet, columns.x) - _foamTop(sheet, columns.y)) <= 1, "the foam breaks within frame %d" % index)

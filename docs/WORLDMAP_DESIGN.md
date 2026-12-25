@@ -1137,18 +1137,20 @@ PNG and uses the imported copy.
 ### The waves
 
 `assets/worldmap/seafront.png` is made of 8 px tiles, two rows of them: sand at the top, sea at the
-bottom, the shore between the rows. Henri paints it. `data/worldmap/seafront.json` lists the frames.
-Each names the two `COLUMNS` of tiles that stand side by side, counted from 0, and its time in `MS`,
-which a PNG cannot hold; 1.84 s in all.
+bottom, the shore between the rows. Henri paints it. `data/worldmap/seafront.json` lists the `FRAMES`:
+the two columns of tiles that stand side by side in each, counted from 0.
 
 ```json
-{"COLUMNS": [12, 13], "MS": 80}, {"COLUMNS": [13, 14], "MS": 100}
+"FRAME_MS": 100,
+"FRAMES": [[11, 12], [12, 13], [13, 14]]
 ```
 
-Here column 13 is the right half of one frame and the left half of the next. The right column's foam
-lies one row above the left one's, which gives the shore its steps. The run-up uses every column in
-turn this way, so the foam climbs one row at a time and slows towards the top. Pairs that skip a column
-climb two rows at once, which looked too fast.
+Every frame lasts equally long, `FRAME_MS`. The user decided this on 2026-12-25: no timing is set per
+frame in the game. To make a moment slower, paint more frames for it.
+
+A column can serve two frames: 12 is the right half of one and the left half of the next. The right
+column's foam lies one row above the left one's, which gives the shore its steps. The run-up uses every
+column in turn this way, so the foam climbs one row at a time.
 
 `worldmap/WorldMapCoast.gd` lays it flat over the ground along the `LINES`, half on land and half in
 the sea. The ground under it is plain sand and plain sea. The tile is only turned, never mirrored.

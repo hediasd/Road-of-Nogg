@@ -42,7 +42,7 @@ const QUARTERS := {
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
 ##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image), `frames`
-##     (each `columns`, Vector2i, the two 8 px columns of the sheet it shows, and `ms`) and `lines` (each an Array of Vector2i, map pixels).
+##     (Array[Vector2i], the two 8 px columns of the sheet each shows), `frame_ms` (int) and `lines` (each an Array of Vector2i, map pixels).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -278,19 +278,19 @@ static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray)
 		return {}
 	if image.get_height() != TILE or image.get_width() % CEL != 0:
 		errors.append("the sheet %s is %s px, which is not two rows of %d px tiles" % [waves["SHEET"], image.get_size(), CEL])
-	var frames: Array[Dictionary] = []
-	for raw_frame: Variant in waves.get("FRAMES", []):
-		var frame: Dictionary = raw_frame if raw_frame is Dictionary else {}
-		var where := "%s frame %d" % [wavesPath, frames.size()]
-		var columns := _pair(frame.get("COLUMNS"))
-		if not _isPair(frame.get("COLUMNS")) or maxi(columns.x, columns.y) >= image.get_width() / CEL:
-			errors.append("%s: COLUMNS must be two of the sheet's %d columns" % [where, image.get_width() / CEL])
-		if _whole(frame.get("MS")) <= 0:
-			errors.append("%s: MS must be whole milliseconds" % where)
-		frames.append({"columns": columns, "ms": _whole(frame.get("MS"))})
+	var frameMs := _whole(waves.get("FRAME_MS"))
+	if frameMs <= 0:
+		errors.append("%s: FRAME_MS must be whole milliseconds, the same for every frame" % wavesPath)
+	var frames: Array[Vector2i] = []
+	for pair: Variant in waves.get("FRAMES", []):
+		var columns := _pair(pair)
+		if not _isPair(pair) or maxi(columns.x, columns.y) >= image.get_width() / CEL:
+			errors.append("%s frame %d: must be two of the sheet's %d columns" % [
+				wavesPath, frames.size(), image.get_width() / CEL])
+		frames.append(columns)
 	if frames.is_empty():
 		errors.append("%s: has no FRAMES" % wavesPath)
-	return {"sheet": image, "frames": frames, "lines": lines}
+	return {"sheet": image, "frames": frames, "frame_ms": frameMs, "lines": lines}
 
 
 ## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in

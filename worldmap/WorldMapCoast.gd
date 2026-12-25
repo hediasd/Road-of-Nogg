@@ -4,7 +4,8 @@
 ## The tile is painted with land at the top and sea at the bottom, and the coastline runs through its
 ## middle. It is only ever turned, never mirrored, and every tile shows the same frame, because the
 ## foam of two neighbours must meet. The sheet is cut into columns of 8 px tiles; a frame names the two
-## that stand side by side, so frames can share one.
+## that stand side by side, so frames can share one. Every frame lasts equally long: the pace of the
+## waves is in the painting, never in the code or the data.
 ##
 ## CORNERS. Two sides meet in a square of one tile around the corner. Where the land sticks out, each
 ## pixel there takes the side that has it further out at sea. Where the sea cuts in, the side that has
@@ -26,17 +27,16 @@ const HALF := TILE / 2
 const U_COLUMNS := "columns"
 
 var _material: ShaderMaterial
-var _frames: Array[Dictionary] = []
-var _loop := 0.0
+## The two columns each frame shows.
+var _frames: Array[Vector2i] = []
+var _frameSeconds := 0.0
 var _seconds := 0.0
 
 
 ## Builds the coast from the `coast` of a layout region's `pieces`. Call `matchGround` afterwards.
 func build(coast: Dictionary) -> void:
 	_frames = coast["frames"]
-	_loop = 0.0
-	for frame in _frames:
-		_loop += frame["ms"] / 1000.0
+	_frameSeconds = coast["frame_ms"] / 1000.0
 	_material = ShaderMaterial.new()
 	_material.shader = COAST_SHADER
 	var texture := ImageTexture.create_from_image(coast["sheet"])
@@ -66,18 +66,13 @@ func _process(delta: float) -> void:
 
 ## Shows the waves as they are this long after they began.
 func showAt(seconds: float) -> void:
-	_seconds = fposmod(seconds, _loop)
-	_material.set_shader_parameter(U_COLUMNS, _frames[frameAt(_seconds)]["columns"])
+	_seconds = fposmod(seconds, _frameSeconds * _frames.size())
+	_material.set_shader_parameter(U_COLUMNS, _frames[frameAt(_seconds)])
 
 
 ## Which frame shows at a time within the loop.
 func frameAt(seconds: float) -> int:
-	var left := seconds * 1000.0
-	for index in _frames.size():
-		left -= _frames[index]["ms"]
-		if left < 0.0:
-			return index
-	return _frames.size() - 1
+	return mini(int(seconds / _frameSeconds), _frames.size() - 1)
 
 
 ## The coast as rectangles that each lie within one tile: `rect` (Rect2i in map pixels; half of the
