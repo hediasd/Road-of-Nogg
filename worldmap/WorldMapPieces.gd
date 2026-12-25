@@ -91,16 +91,22 @@ func build(pieces: Dictionary) -> void:
 ## Takes over the ground's fog, daylight, curve and cloud shadows. Call after every change to the ground's framing
 ## or lighting.
 func matchGround(ground: WorldMapGround) -> void:
+	shareGround(ground, _material, get_children())
+
+
+## Gives a material of something that lies on the ground, and the nodes drawn with it, what the
+## ground was last told.
+static func shareGround(ground: WorldMapGround, material: ShaderMaterial, nodes: Array) -> void:
 	var source := ground.material_override as ShaderMaterial
 	for uniform in SHARED_WITH_GROUND:
 		var value: Variant = source.get_shader_parameter(uniform)
 		# Null is a uniform the ground was never given: both then keep the same default.
 		if value != null:
-			_material.set_shader_parameter(uniform, value)
+			material.set_shader_parameter(uniform, value)
 	# The shader lowers a piece by the curve, which Godot's culling does not know about.
 	var curve := float(source.get_shader_parameter(Uniforms.U_CURVATURE_K))
 	var reach := float(source.get_shader_parameter(Uniforms.U_FOG_END)) * 2.0
-	for node: MeshInstance3D in get_children():
+	for node: MeshInstance3D in nodes:
 		node.extra_cull_margin = minf(curve * reach * reach, 16384.0)
 
 

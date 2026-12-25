@@ -14,6 +14,10 @@
 ##  5. CARDS. One per plant and mountain of the layout, in its place, at least 5 of them. Turned with
 ##     the camera it reaches no building. Each is checked against its drawing like a house.
 ##  6. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
+##  8. COAST. The waves lie along every edge between land and sea except the river's, each map pixel
+##     once, turned but never mirrored. Their rows of land lie on land and their rows of sea on the
+##     sea, corners included, where neighbouring pixels are never more than one row apart. All ten
+##     frames show, each for its own time, from seafront.png on disk.
 
 extends SceneTree
 
@@ -24,6 +28,10 @@ const LAYOUT := "res://data/worldmap/maps/world_map.json"
 const DESCRIPTOR := "res://data/worldmap/biomes/desert.json"
 const SHEET := "res://assets/worldmap/biomes/desert.png"
 const PIXEL := 1.0 / 16.0
+## The river, whose banks have no waves, in map pixels.
+const RIVER := Rect2i(128, 0, 8, 152)
+const SEA_COLOUR := "37aeae"
+const BARE := "user://world_map_screen_probe.json"
 ## How tall a wall stands per painted row, in map pixels: tan(60 degrees), the art's own tilt.
 const RISE := 1.7320508
 
@@ -52,6 +60,7 @@ func _run() -> void:
 		_checkButtons(screen.pieces, layout["BUTTONS"])
 		_checkBuildings(screen.pieces, layout["PROPS"])
 		_checkSheet(screen.pieces)
+		_checkCoast(screen, layout["COAST"])
 		await _checkMouse(screen)
 	print("")
 	print("probe_world_map_screen: %s" % ("PASS" if _failures == 0 else "%d FAILURE(S)" % _failures))
@@ -299,6 +308,74 @@ func _checkSheet(pieces: Node3D) -> void:
 	var texture := textures.keys()[0] as Texture2D
 	if _require(texture != null, "the pieces have no texture"):
 		_require(texture.get_image().get_data() == _sheet.get_data(), "the pieces' texture is not desert.png as saved")
+
+
+func _checkCoast(screen: Node, expected: Dictionary) -> void:
+	var coast: MeshInstance3D = screen.coast
+	var waves := _json(expected["WAVES"])
+	# The ground alone tells land from sea: a ripple or the lock on the river shares its colours with both.
+	var bareLayout := _json(LAYOUT)
+	bareLayout["DECALS"] = []
+	bareLayout["PROPS"] = []
+	var file := FileAccess.open(BARE, FileAccess.WRITE)
+	file.store_string(JSON.stringify(bareLayout))
+	file.close()
+	var ground: Image = SheetLayout.read(BARE)["image"]
+	DirAccess.remove_absolute(BARE)
+	var box := coast.global_transform * coast.mesh.get_aabb()
+	_require(is_zero_approx(box.size.y) and _onGround(box.position.y), "the coast is not flat just above the ground: %s" % box)
+
+	# Which row of the tile every map pixel shows, read back from the mesh.
+	var arrays := coast.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var rows := {}
+	for start in range(0, points.size(), 6):
+		var from := Vector2(points[start].x, points[start].z) / PIXEL
+		var size := Vector2(points[start + 2].x, points[start + 2].z) / PIXEL - from
+		var right := (uvs[start + 1] - uvs[start]) / size.x
+		var down := (uvs[start + 5] - uvs[start]) / size.y
+		_require(right.cross(down) > 0.0, "the tile at %s is mirrored" % from)
+		for y in roundi(size.y):
+			for x in roundi(size.x):
+				var pixel := Vector2i(from.round()) + Vector2i(x, y)
+				var shown := Vector2i((uvs[start] + right * (x + 0.5) + down * (y + 0.5)).floor())
+				_require(Rect2i(0, 0, 16, 16).has_point(shown), "%s shows %s, off the tile" % [pixel, shown])
+				_require(not rows.has(pixel), "%s is laid twice" % pixel)
+				rows[pixel] = shown.y
+	print("-- a coast of %d px --" % rows.size())
+	for pixel: Vector2i in rows:
+		_require((rows[pixel] < 8) == _isLand(ground, pixel), "%s shows row %d of the tile on the wrong side of the shore" % [pixel, rows[pixel]])
+		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+			_require(absi(rows[pixel] - rows.get(pixel + step, rows[pixel])) <= 1, "the waves break between %s and %s" % [pixel, pixel + step])
+	var bare := 0
+	for y in ground.get_height():
+		for x in ground.get_width():
+			var pixel := Vector2i(x, y)
+			if not _isLand(ground, pixel) or rows.has(pixel):
+				continue
+			for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				if not _isLand(ground, pixel + step) and not RIVER.has_point(pixel + step):
+					bare += 1
+	_require(bare == 0, "%d pixels of the shore have no waves" % bare)
+
+	var at := 0.0
+	for index in (waves["FRAME_MS"] as Array).size():
+		var lasts: float = waves["FRAME_MS"][index] / 1000.0
+		for moment: float in [at + 0.001, at + lasts - 0.001, at + lasts - 0.001 + 1.6]:
+			coast.showAt(moment)
+			_require(coast.material_override.get_shader_parameter("frame") == index, "after %.3f s frame %s shows, not %d" % [
+				moment, coast.material_override.get_shader_parameter("frame"), index])
+		at += lasts
+	_require(is_equal_approx(at, 1.6), "the waves take %.3f s" % at)
+	var texture := coast.material_override.get_shader_parameter("sheet") as Texture2D
+	_require(texture.get_image().get_data() == SheetLayout.loadSheet(waves["SHEET"]).get_data(), "the waves are not the sheet as saved")
+
+
+## Told by the ground's own colour. Past the map there is only sea.
+func _isLand(ground: Image, pixel: Vector2i) -> bool:
+	return Rect2i(Vector2i.ZERO, ground.get_size()).has_point(pixel) and not RIVER.has_point(pixel) \
+		and ground.get_pixelv(pixel).to_html(false) != SEA_COLOUR
 
 
 func _frame(id: String) -> Rect2i:

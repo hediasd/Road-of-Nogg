@@ -3,6 +3,7 @@
 	"COLOURS": [
 		{"HEX": "ffd363", "ROLE": "sand", "SHADOW": "e69900", "ORIGIN": "source"},
 		{"HEX": "ffd262", "ROLE": "sand twin", "SHADOW": "e69900", "ORIGIN": "source"},
+		{"HEX": "efba33", "ROLE": "drying sand", "SHADOW": "e69900", "ORIGIN": "seafront"},
 		{"HEX": "37aeae", "ROLE": "sea", "SHADOW": "0b696a", "ORIGIN": "source"},
 		{"HEX": "54d8d8", "ROLE": "river", "SHADOW": "37aeae", "ORIGIN": "source"},
 		{"HEX": "bdd106", "ROLE": "grass", "SHADOW": "5f7b12", "ORIGIN": "source"},

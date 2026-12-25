@@ -140,6 +140,14 @@ func _checkRefused() -> void:
 		["a piece with no place", "AT must be", func(l): l["DECALS"][0].erase("AT")],
 		["two buttons with one ID", "used twice", func(l): l["BUTTONS"][1]["ID"] = l["BUTTONS"][0]["ID"]],
 		["a missing list", "PATH is missing", func(l): l.erase("PATH")],
+		["a map without a coast", "COAST is missing", func(l): l.erase("COAST")],
+		["a coast that runs askew", "not straight", func(l): l["COAST"]["LINES"][0][1] = [16, 140]],
+		["a coast with a side shorter than a tile", "at least 16 px", func(l): l["COAST"]["LINES"] = [[[0, 0], [8, 0]]]],
+		["a coast that turns back", "turns back", func(l): l["COAST"]["LINES"] = [[[0, 0], [64, 0], [32, 0]]]],
+		["a coast off the map", "COAST line 0", func(l): l["COAST"]["LINES"][0][0] = [300, 152]],
+		["waves that are not there", "there is no file", func(l): l["COAST"]["WAVES"] = "res://data/worldmap/none.json"],
+		["waves with a frame too many", "not 11 frames", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAME_MS"].append(100))],
+		["waves with a frame that never shows", "whole milliseconds", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAME_MS"][0] = 0)],
 		["another format version", "FORMAT_VERSION", func(l): l["FORMAT_VERSION"] = 2],
 		["a sheet that is not there", "there is no file", func(l): l["SHEET"] = "res://data/worldmap/biomes/none.json"],
 	]
@@ -191,6 +199,13 @@ func _expect(path: String, reason: String, what: String) -> void:
 	var result := SheetLayout.read(path)
 	if _require(not result["success"], "%s was accepted" % what):
 		_require(str(result["error"]).contains(reason), "%s was refused, but for: %s" % [what, result["error"]])
+
+
+## A copy of the map's waves with a mistake in it.
+func _waves(spoil: Callable) -> String:
+	var waves := _json(_json(LAYOUT)["COAST"]["WAVES"])
+	spoil.call(waves)
+	return _write("waves.json", waves)
 
 
 func _setCel(layout: Dictionary, cel: String) -> void:

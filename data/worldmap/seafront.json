@@ -1,0 +1,6 @@
+{
+	"FORMAT_VERSION": 1,
+	"SHEET": "res://assets/worldmap/seafront.png",
+	"TILE": 16,
+	"FRAME_MS": [150, 160, 220, 160, 120, 70, 90, 220, 200, 210]
+}

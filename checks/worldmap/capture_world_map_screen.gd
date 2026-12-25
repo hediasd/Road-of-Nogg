@@ -79,6 +79,8 @@ func _run() -> void:
 		printerr("the world map did not load")
 		quit(1)
 		return
+	# Pictures are compared below, so the waves must stand still.
+	screen.coast.set_process(false)
 	await _save("map_default")
 	screen.setFraming(_framings["low"], _middle)
 	await _save("map_low")

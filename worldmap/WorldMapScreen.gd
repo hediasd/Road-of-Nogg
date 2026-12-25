@@ -1,7 +1,8 @@
 ## The world map screen, the scene the game opens on: the map and nothing else.
 ##
 ## Loads the `world_map` region, sets the shared map scene up with it, and stands the path, the level
-## buttons, the buildings, the plants and the mountains on top. Clouds drift over it and their shadows fall on it.
+## buttons, the buildings, the plants and the mountains on top. Waves run up its coast. Clouds drift over it and
+## their shadows fall on it.
 ##
 ## MOUSE. Hold the left button to drag the ground along with the pointer. Hold the right one to turn
 ## (sideways) and tilt (up and down). The wheel zooms. The camera looks at a point of the map, which
@@ -13,6 +14,7 @@ const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
 const FramingCatalog = preload("res://worldmap/WorldMapFramingCatalog.gd")
 const RegionCatalog = preload("res://worldmap/WorldMapRegionCatalog.gd")
 const PiecesScript = preload("res://worldmap/WorldMapPieces.gd")
+const CoastScript = preload("res://worldmap/WorldMapCoast.gd")
 
 const REGION := "world_map"
 ## The framing that fits a small region whole, seen from higher up so that all of this one shows,
@@ -38,6 +40,8 @@ const GROUND_REACH := 200.0
 
 ## The path, the level buttons and the buildings. Null when the region could not be loaded.
 var pieces: PiecesScript
+## The waves. Null with it.
+var coast: CoastScript
 
 ## The framing the view started from, and what the mouse has made of it.
 var _framing := {}
@@ -75,6 +79,10 @@ func _ready() -> void:
 	pieces.name = "Pieces"
 	$World/WorldMap.add_child(pieces)
 	pieces.build(region["pieces"])
+	coast = CoastScript.new()
+	coast.name = "Coast"
+	$World/WorldMap.add_child(coast)
+	coast.build(region["pieces"]["coast"])
 	setFraming(framing, _ground.regionRect().get_center())
 	get_viewport().size_changed.connect(_fitBuffer)
 
@@ -184,6 +192,7 @@ func _placeCamera() -> void:
 		(cloud.material_override as ShaderMaterial).set_shader_parameter(PiecesScript.U_FOG_AHEAD, ahead)
 	pieces.faceCamera(_yaw)
 	pieces.matchGround(_ground)
+	coast.matchGround(_ground)
 
 
 ## The map is drawn small and enlarged to the window, at the framing's render scale.

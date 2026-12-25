@@ -41,6 +41,8 @@ const QUARTERS := {
 ##   - `buildings`: one per prop whose piece has a FOLD, plants and mountains included, in layout
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
+##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image, its frames side by
+##     side), `frame_ms` (Array[int]) and `lines` (each an Array of Vector2i, map pixels).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -72,6 +74,7 @@ static func read(path: String) -> Dictionary:
 				image.blend_rect(sheet["image"], placed["frame"], placed["rect"].position)
 	var pathTiles := _place(layout, "PATH", sheet, mapPx, errors)
 	var buttons := _placeButtons(layout, sheet, mapPx, errors)
+	var coast := _readCoast(layout.get("COAST"), mapPx, errors)
 	if not errors.is_empty():
 		return _failure(path, errors)
 	return {
@@ -85,6 +88,7 @@ static func read(path: String) -> Dictionary:
 			"path": pathTiles,
 			"buttons": buttons,
 			"buildings": buildings,
+			"coast": coast,
 		},
 	}
 
@@ -234,6 +238,52 @@ static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i
 			errors.append("%s: CENTRE must be two whole numbers inside the %s px map" % [where, mapPx])
 		placed.append({"id": id, "frame": frame, "fold": fold, "centre": Vector2(centre)})
 	return placed
+
+
+## The waves and the lines they run along. A line is followed with the land on its right. Its legs run
+## straight along the map's pixels, each at least a tile long, so that no two corners overlap.
+static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray) -> Dictionary:
+	if not raw is Dictionary or not raw.get("LINES") is Array or raw["LINES"].is_empty():
+		errors.append("COAST is missing or has no LINES")
+		return {}
+	var lines: Array = []
+	for index in (raw["LINES"] as Array).size():
+		var where := "COAST line %d" % index
+		var line: Array[Vector2i] = []
+		for point: Variant in raw["LINES"][index]:
+			if not _isPair(point) or not Rect2i(Vector2i.ZERO, mapPx + Vector2i.ONE).has_point(_pair(point)):
+				errors.append("%s: %s is not two whole numbers on the %s px map" % [where, point, mapPx])
+				return {}
+			line.append(_pair(point))
+		if line.size() < 2:
+			errors.append("%s: needs at least two points" % where)
+		for leg in line.size() - 1:
+			var step := line[leg + 1] - line[leg]
+			if (step.x != 0) == (step.y != 0) or absi(step.x + step.y) < TILE:
+				errors.append("%s: from %s to %s is not straight along the map and at least %d px" % [
+					where, line[leg], line[leg + 1], TILE])
+			elif leg > 0 and step.sign() == -(line[leg] - line[leg - 1]).sign():
+				errors.append("%s: turns back on itself at %s" % [where, line[leg]])
+		lines.append(line)
+
+	var wavesPath := str(raw.get("WAVES", ""))
+	var waves := _readObject(wavesPath, errors)
+	if waves.is_empty():
+		return {}
+	if _whole(waves.get("FORMAT_VERSION")) != FORMAT_VERSION or _whole(waves.get("TILE")) != TILE:
+		errors.append("%s: must have FORMAT_VERSION %d and TILE %d" % [wavesPath, FORMAT_VERSION, TILE])
+	var frameMs: Array[int] = []
+	for ms: Variant in waves.get("FRAME_MS", []):
+		frameMs.append(_whole(ms))
+	if frameMs.is_empty() or frameMs.min() <= 0:
+		errors.append("%s: FRAME_MS must be whole milliseconds, one per frame" % wavesPath)
+	var image := loadSheet(str(waves.get("SHEET", "")))
+	if image == null:
+		errors.append("cannot read the sheet '%s' named by %s" % [waves.get("SHEET", ""), wavesPath])
+	elif image.get_size() != Vector2i(frameMs.size(), 1) * TILE:
+		errors.append("the sheet %s is %s px, which is not %d frames of %d px side by side" % [
+			waves["SHEET"], image.get_size(), frameMs.size(), TILE])
+	return {"sheet": image, "frame_ms": frameMs, "lines": lines}
 
 
 ## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in

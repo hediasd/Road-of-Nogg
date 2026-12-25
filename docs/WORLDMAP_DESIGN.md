@@ -1091,6 +1091,7 @@ for any region, so ground, props, shadow partners and palette need no special ca
 	"SHEET": "res://data/worldmap/biomes/desert.json",
 	"TILES": [16, 11],
 	"GROUND": ["000a 000b 007a 007b", "000c 000d 007c 007d"],
+	"COAST": {"WAVES": "res://data/worldmap/seafront.json", "LINES": [[[128, 152], [0, 152], [0, 0], [128, 0]]]},
 	"DECALS": [{"PIECE": "desert.decal.dunes.0", "AT": [0, 112]}],
 	"PROPS": [{"PIECE": "desert.rock", "AT": [52, 16]}],
 	"PATH": [{"PIECE": "desert.decal.road_dots.2", "AT": [32, 93]}],
@@ -1105,6 +1106,10 @@ for any region, so ground, props, shadow partners and palette need no special ca
   of `desert.ground.012`: `a` top left, `b` top right, `c` bottom left, `d` bottom right. A whole
   ground tile therefore reads `012a 012b` above `012c 012d`. Use whole tiles where one fits, and
   the matching quarter elsewhere, so that repainting a tile on the sheet shows as painted.
+- `COAST` is where waves run up the shore. Each of its `LINES` follows the edge between land and sea,
+  corner by corner, with the land on its right. Every side is straight and at least 16 px long. A line
+  may run along the edge of the map: half of the waves then lie past it. A river mouth is a gap between
+  two lines.
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`
@@ -1119,7 +1124,7 @@ Since the layout names ground tiles by number, do not renumber the entries in `d
 
 Path, buttons and everything with a `FOLD` are not in the ground picture. A `layout` region's record has one extra key,
 `pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `frame` on the
-sheet, `fold`, `centre` on the map), `buildings` (`piece`, `frame`, `rect`, `fold`) and `sheet`, the sheet's image from the same read.
+sheet, `fold`, `centre` on the map), `buildings` (`piece`, `frame`, `rect`, `fold`), `coast` (below) and `sheet`, the sheet's image from the same read.
 
 Make the pieces' texture from that `sheet` image rather than loading the PNG as a resource. Both
 the ground and the pieces then show the same save. The imported copy only follows the file while
@@ -1128,6 +1133,22 @@ a 3D material uses it.
 
 A change saved to the sheet is on the map the next time it loads. An exported game has no loose
 PNG and uses the imported copy.
+
+### The waves
+
+`assets/worldmap/seafront.png` is one 16 px tile in ten frames, side by side: sand at the top, sea at
+the bottom, the shore through the middle. A PNG holds no timing, so `data/worldmap/seafront.json` gives
+each frame its time in milliseconds, 1.6 s in all. The tile is Henri's drawing, as he approved it on
+2026-12-25.
+
+`worldmap/WorldMapCoast.gd` lays it flat over the ground along the `LINES`, half on land and half in
+the sea. The ground under it is plain sand and plain sea. The tile is only turned, never mirrored.
+In the square around a corner each pixel takes the side that has it further out at sea where the land
+sticks out, and the side that has it further up the land where the sea cuts in. So one line of foam
+goes round, and no corner had to be drawn.
+
+All tiles show the same frame. A delay from tile to tile looks livelier, but breaks the foam by up to
+4 pixels where two tiles meet.
 
 ### Standing a drawing up
 
