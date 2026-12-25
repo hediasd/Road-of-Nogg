@@ -12,8 +12,10 @@
 ##
 ## Everything is counted in HP. A damaged foe is worth the HP it loses; the other
 ## constants say what a fall, a heal, a charge or a safer tile is worth beside
-## that. It looks one turn ahead at most: it does not plan combinations with the
-## units that act after it.
+## that. It looks one turn ahead at most and plans no combinations, with one
+## exception: a team shares its Resonance bars, so a step up one is worth what
+## everyone with the element gains from it, and how much sooner it lets somebody
+## cast a Level IV, taking the turns in between as they will come.
 ##
 ## Headless and static: there is no state to keep between turns.
 
@@ -54,13 +56,20 @@ const ALONE := 0.15
 
 # --- Resonance ---
 
-## A charge that raises the highest bar, and with it ATK and DEF.
-const CLIMB := 110.0
-## More, when that bar leads to a Level IV the unit knows. Taken off a spell of
-## that bar cast out of turn, if it then rests and holds the climb up.
+## What a point of ATK or DEF is worth, for each unit whose highest bar a cast
+## raises. Counted before rounding, so a charge that shows no point yet is still a
+## step towards one. A Level IV pays the same for what it takes from them, times the
+## share of the enemy's fighters still standing: a bonus is no use after the battle.
+const POINT := 150.0
+## What each charge adds to them (`Monster.get_resonance_bonus_percent`).
+const CHARGE_BONUS := 0.1
+## What the team's next Level IV is worth for every round sooner it comes. It is
+## taken off a cast that puts it off, by leaving a spell of the ladder resting.
 const LADDER := 160.0
-## A Level IV that is ready is spent.
-const FINALE := 300.0
+## How many rounds ahead that is looked for.
+const LADDER_ROUNDS := 5
+## An empty bar can be climbed again, and a full one cannot.
+const FINALE := 800.0
 
 # --- Standing ---
 
@@ -163,19 +172,22 @@ static func choose(rules: Rules, id: int, order: String = ORDER_ANY) -> Dictiona
 static func _options(context: Dictionary) -> Array[Dictionary]:
 	var rules: Rules = context["rules"]
 	var id: int = context["id"]
+	var team: int = context["team"]
 	var rows := {}
 	for row: Dictionary in rules.basic_set(id)["spells"]:
 		rows[row["name"]] = row
-	var finales := {}
+	var climbs := false
 	for spell_set: Dictionary in rules.spell_sets(id):
 		for row: Dictionary in spell_set["spells"]:
 			rows[row["name"]] = row
-			if int(row["level"]) == 4:
-				finales[row["bar"]] = true
-	var highest := 0
-	var charges := rules.charges(id)
-	for element in charges:
-		highest = maxi(highest, int(charges[element]))
+			climbs = climbs or row["bar"] != ""
+	var foes := rules.enemy_team(team)
+	var fighters := rules.fighters.filter(func(unit: Dictionary) -> bool:
+		return int(unit["team"]) == foes and int(unit["summoner"]) == -1).size()
+	var left := float(rules.living_fighters(foes).size()) / fighters
+	var ladder: Array[Dictionary] = []
+	if climbs:
+		ladder = _ladder(rules, id)
 
 	var out: Array[Dictionary] = []
 	for action in rules.actions_for(id):
@@ -184,17 +196,12 @@ static func _options(context: Dictionary) -> Array[Dictionary]:
 		if rows.has(action):
 			var row: Dictionary = rows[action]
 			bonus -= REST_COST * int(row["rest"])
-			if not Rules.is_basic(action):
-				var after := int(row["charge_after"])
-				if after > int(row["charge_before"]):
-					if after > highest:
-						bonus += CLIMB
-					if finales.has(row["bar"]):
-						bonus += LADDER
-				elif finales.has(row["bar"]) and int(row["level"]) < 4 and int(row["rest"]) > 0:
-					bonus -= LADDER
+			if row["bar"] != "":
+				var change := POINT * _bonus_change(rules, team, row["bar"], int(row["charge_after"]))
 				if int(row["level"]) == 4:
-					bonus += FINALE
+					bonus += FINALE + change * left
+				else:
+					bonus += change + LADDER * _rounds_sooner(ladder, row)
 		var option := {
 			"action": action, "kind": kind, "bonus": bonus, "cache": {}, "whims": {},
 			"attacks": kind == Rules.TARGET_FOE or kind == Rules.TARGET_FOES,
@@ -204,6 +211,86 @@ static func _options(context: Dictionary) -> Array[Dictionary]:
 			option["groups"] = _aims_that_differ(rules, id, action, Rules.HERE)
 		out.append(option)
 	return out
+
+
+## The points of ATK and DEF the team gains, before rounding, when a bar goes to
+## `after`: a unit's highest bar counts, so only some of those with the element may.
+static func _bonus_change(rules: Rules, team: int, bar: String, after: int) -> float:
+	var points := 0.0
+	for ally in rules.living(team):
+		var charges := rules.charges(ally)
+		if not charges.has(bar):
+			continue
+		var others := 0
+		for element: String in charges:
+			if element != bar:
+				others = maxi(others, int(charges[element]))
+		var unit := rules.fighter(ally)
+		points += float(int(unit["atk"]) + int(unit["def"])) * CHARGE_BONUS \
+			* (maxi(others, after) - maxi(others, int(charges[bar])))
+	return points
+
+
+## The team's levelled spells in the order its turns will come, the unit's own next
+## turn last: for each unit, bar -> [{"name", "level", "wait"}], `wait` being how
+## many of its turns to come the spell still rests. Spells that neither hit nor heal
+## are left out: they cost their caster its turn, and one that is counted on to pay
+## that seldom does, which leaves the whole team waiting.
+static func _ladder(rules: Rules, id: int) -> Array[Dictionary]:
+	var order := rules.living(int(rules.fighter(id)["team"])).filter(func(ally: int) -> bool:
+		return not rules.is_turret(ally))
+	# As the rules order a round. A step taken since it opened can only swap two
+	# units of equal SPD.
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var one := rules.fighter(a)
+		var two := rules.fighter(b)
+		if int(one["spd"]) != int(two["spd"]):
+			return int(one["spd"]) > int(two["spd"])
+		return one["tile"].x < two["tile"].x if one["tile"].x != two["tile"].x else a < b)
+	var next := order.find(id) + 1
+	var out: Array[Dictionary] = []
+	for ally: int in order.slice(next) + order.slice(0, next):
+		var bars := {}
+		for spell_set: Dictionary in rules.spell_sets(ally):
+			for row: Dictionary in spell_set["spells"]:
+				if row["bar"] == "" or int(row["power"]) < 0:
+					continue
+				if not bars.has(row["bar"]):
+					bars[row["bar"]] = []
+				# The unit's own rests tick once more when this turn ends.
+				bars[row["bar"]].append({"name": row["name"], "level": int(row["level"]),
+					"wait": int(row["cooldown"]) - (1 if ally == id else 0)})
+		out.append(bars)
+	return out
+
+
+## How many rounds sooner the team can cast a Level IV of the spell's bar if the
+## unit casts the spell now, everyone climbing whenever they can. It is 0 when the
+## next to act would take the same step in time anyway, and below 0 when the cast
+## leaves a step resting that nobody else can take. It is never more than 1 either way.
+static func _rounds_sooner(ladder: Array[Dictionary], row: Dictionary) -> float:
+	var bar: String = row["bar"]
+	var cast := ladder.duplicate()
+	cast[-1] = ladder[-1].duplicate(true)
+	for spell: Dictionary in cast[-1].get(bar, []):
+		if spell["name"] == row["name"]:
+			spell["wait"] = int(row["rest"]) - 1
+	return clampf(float(_turns_to_finale(ladder, bar, int(row["charge_before"]))
+		- _turns_to_finale(cast, bar, int(row["charge_after"]))) / ladder.size(), -1.0, 1.0)
+
+
+static func _turns_to_finale(ladder: Array[Dictionary], bar: String, charge: int) -> int:
+	var turns := 0
+	for ahead in LADDER_ROUNDS:
+		for bars in ladder:
+			turns += 1
+			for spell: Dictionary in bars.get(bar, []):
+				if spell["level"] == charge + 1 and spell["wait"] <= ahead:
+					charge += 1
+					break
+			if charge > 3:
+				return turns
+	return turns + 1
 
 
 ## The aims worth scoring from a tile.

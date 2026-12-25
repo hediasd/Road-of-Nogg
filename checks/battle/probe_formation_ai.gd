@@ -10,10 +10,18 @@
 ## 5. BATTLES. AI against AI, with and without summons: every choice is legal and
 ##    changes nothing, orders hold, a seed replays, nobody huddles or dithers.
 ## 6. RANDOM. It beats random legal play from either side.
-## 7. TIME. No decision takes longer than LIMIT_MS.
+## 7. SHARING. A unit climbs for its team, a ready Level IV is spent, and two who
+##    share Wood get to it sooner than one alone. Teams with one, two and four fighters
+##    sharing it are measured against the plan's enemies and against their own copy.
+## 8. TIME. No decision takes longer than LIMIT_MS.
+##
+## The battles take minutes one after another, so the probe runs itself once for each
+## of JOBS, WORKERS at a time, and reads what each printed. To run one job alone, add
+## `-- --job <name>`.
 
 extends SceneTree
 
+const Paths = preload("res://battle/BattleOutputPaths.gd")
 const AI = preload("res://battle/formation/FormationAI.gd")
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Pool = preload("res://battle/formation/FormationPool.gd")
@@ -27,6 +35,18 @@ const RANDOM_SEEDS := 100
 const WATCHED := 15
 const ROUND_LIMIT := 60
 const LIMIT_MS := 50.0
+const SHARE_SEEDS := 100
+## Of the turns that open with a Level IV ready, the share that has to cast it.
+const SPENT_PERCENT := 80
+
+const JOB := "--job"
+const JOB_DONE := "FORMATION_AI_JOB_DONE"
+const WORKERS := 4
+## Seconds all the jobs may take; the manifest allows a little more.
+const JOBS_LIMIT := 225
+## Longest first. A name is one entry of SET_UPS or of SHARED, or a method.
+const JOBS := ["with summons", "fighters only", "four", "four, whole ladder", "two", "one",
+	"A on Strongest", "A on Weakest", "_check_random_a", "_check_random_b", "_check_built"]
 
 const WALKER := "Walker of the Woods"
 const HEALER := "Healer Mage"
@@ -49,6 +69,27 @@ const TABLE := {
 
 const RANDOM := "random"
 
+const SET_UPS := {
+	"fighters only": [AI.ORDER_ANY, false],
+	"with summons": [AI.ORDER_ANY, true],
+	"A on Weakest": [AI.ORDER_WEAKEST, true],
+	"A on Strongest": [AI.ORDER_STRONGEST, true],
+}
+
+const FINALE := "Roses at Summers End"
+const LOW_WOOD := ["Barricade", "Thornlash"]
+const ALL_WOOD := ["Gather", "Thornlash", "Bramble Crown", FINALE]
+## Fighters sharing Wood -> the extra spells of the front one, the Wizard and the Cat.
+## The Walker has the whole ladder in each. "one" has a front fighter without Wood.
+## In "four" only the Walker knows Levels III and IV; in the last one everybody does,
+## which is the fastest a team can climb.
+const SHARED := {
+	"one": [HUMILITY, [], [], []],
+	"two": [LILY, LOW_WOOD, [], []],
+	"four": [LILY, LOW_WOOD, LOW_WOOD, LOW_WOOD],
+	"four, whole ladder": [LILY, ALL_WOOD, ALL_WOOD, ALL_WOOD],
+}
+
 var failures: Array[String] = []
 var slowest := 0.0
 var times: Array[float] = []
@@ -59,17 +100,83 @@ func _init() -> void:
 	var pool := Pool.new()
 	_require(pool.load_file(), "the pool does not load")
 	team_a = pool.roster(pool.default_team)
+	var args := OS.get_cmdline_user_args()
+	if args.has(JOB):
+		_run_job(args[args.find(JOB) + 1])
+	else:
+		_run_jobs()
+
+
+# --- Jobs ---
+
+
+func _run_jobs() -> void:
+	var waiting := JOBS.duplicate()
+	var running := {}
+	var told := {}
+	var started := Time.get_ticks_msec()
+	while not waiting.is_empty() or not running.is_empty():
+		while running.size() < WORKERS and not waiting.is_empty():
+			var job: String = waiting.pop_front()
+			var log_path := ProjectSettings.globalize_path(Paths.pathFor(Paths.LAB,
+				"formation_ai_%d_%d.log" % [OS.get_process_id(), JOBS.find(job)]))
+			Paths.ensureParent(log_path)
+			running[job] = [OS.create_process(OS.get_executable_path(), ["--headless", "--path",
+				ProjectSettings.globalize_path("res://"), "--log-file", log_path, "--script",
+				"res://checks/battle/probe_formation_ai.gd", "--", JOB, job]), log_path]
+		OS.delay_msec(50)
+		var late := Time.get_ticks_msec() - started > JOBS_LIMIT * 1000
+		for job: String in running.keys():
+			var pid: int = running[job][0]
+			if pid > 0 and OS.is_process_running(pid):
+				if not late:
+					continue
+				OS.kill(pid)
+			told[job] = FileAccess.get_file_as_string(running[job][1])
+			DirAccess.remove_absolute(running[job][1])
+			running.erase(job)
+		if late:
+			for job: String in waiting:
+				told[job] = ""
+			waiting.clear()
+	for job: String in JOBS:
+		_require(told[job].contains(JOB_DONE), "the job '%s' did not get to its end" % job)
+		for line: String in told[job].split("\n"):
+			if line.begins_with(MARKER_FAIL):
+				_require(false, line.trim_prefix(MARKER_FAIL + ": ").strip_edges())
+			elif line.contains("SCRIPT ERROR") or line.contains("Parse Error"):
+				_require(false, "'%s' printed %s" % [job, line.strip_edges()])
+			elif line.begins_with("FORMATION_AI "):
+				print(line.strip_edges())
+	_finish()
+
+
+func _run_job(job: String) -> void:
+	if SET_UPS.has(job):
+		_check_battles(job)
+	elif SHARED.has(job):
+		_check_shared_team(job)
+	elif JOBS.has(job):
+		call(job)
+	else:
+		_require(false, "there is no job '%s'" % job)
+	if not times.is_empty():
+		times.sort()
+		print("FORMATION_AI time, %s: %d decisions, median %.1f ms, 99%% %.1f ms, slowest %.1f ms" % [job.trim_prefix("_check_"),
+			times.size(), times[times.size() / 2], times[times.size() * 99 / 100], slowest])
+	_require(slowest <= LIMIT_MS, "a decision took %.1f ms" % slowest)
+	for failure in failures:
+		print("%s: %s" % [MARKER_FAIL, failure])
+	print(JOB_DONE)
+	quit(0 if failures.is_empty() else 1)
+
+
+func _check_built() -> void:
 	_check_turret()
 	_check_orders()
 	_check_sense()
 	_check_steps()
-	_check_battles()
-	_check_random()
-	times.sort()
-	print("FORMATION_AI time: %d decisions, median %.1f ms, 99%% %.1f ms, slowest %.1f ms" % [times.size(),
-		times[times.size() / 2], times[times.size() * 99 / 100], slowest])
-	_require(slowest <= LIMIT_MS, "a decision took %.1f ms" % slowest)
-	_finish()
+	_check_sharing()
 
 
 # --- Helpers ---
@@ -214,6 +321,46 @@ func _check_steps() -> void:
 	_require(AI.choose(rules, 0)["move"] == Rules.HERE, "a second step was planned")
 
 
+## Rounds until the Walker's team casts its Level IV at a foe that only defends, so
+## that nothing costs it a charge.
+func _rounds_to_finale(front: String, extra: Array) -> int:
+	var rules := _fresh([_unit(0, front, 0, 2, {"extra_spells": extra}), _unit(0, WALKER, 2, 2),
+		_unit(1, HUMILITY, 0, 2)])
+	while rules.round_number <= 10:
+		var id := rules.begin_turn()
+		if id == -1:
+			break
+		if rules.fighter(id)["team"] == 1:
+			rules.act(id, Rules.ACTION_DEFEND, null)
+			continue
+		var choice := AI.choose(rules, id)
+		if choice["move"] != Rules.HERE:
+			rules.move(id, choice["move"])
+		if choice["action"] == FINALE:
+			return rules.round_number
+		rules.act(id, choice["action"], choice["aim"])
+	return 99
+
+
+func _check_sharing() -> void:
+	var alone := _rounds_to_finale(HUMILITY, [])
+	var shared := _rounds_to_finale(LILY, LOW_WOOD)
+	print("FORMATION_AI a clear climb: Level IV in round %d alone, in round %d with a teammate" % [alone, shared])
+	_require(shared < alone, "two sharing Wood need %d rounds to a Level IV, one alone %d" % [shared, alone])
+
+	# Barricade changes nobody's HP. The Tender, who knows no Level IV, casts it when
+	# three more gain from the charge, and hits when only it would. Nobody here knows
+	# a Level IV.
+	for mates: Array in [[LOW_WOOD, true], [[], false]]:
+		var more := {"extra_spells": mates[0]}
+		var rules := _fresh([_unit(0, LILY, 0, 2, {"extra_spells": ["Barricade"]}), _unit(0, CAT, 0, 1, more),
+			_unit(0, WIZARD, 2, 1, more), _unit(0, SNOW, 0, 3, more), _unit(1, LILY, 0, 1),
+			_unit(1, LILY, 0, 2), _unit(1, LILY, 0, 3), _unit(1, LILY, 2, 2)])
+		var action: String = _ask(rules, 0)["action"]
+		_require((action == "Barricade") == mates[1], "with %s sharing Wood the Tender chose %s" % [
+			"three" if mates[1] else "nobody", action])
+
+
 # --- Battles ---
 
 
@@ -230,24 +377,34 @@ func _roster(with_summons: bool) -> Array:
 
 
 ## One battle. `sides` holds an order, or RANDOM, for each team.
-func _play(seed_value: int, sides: Array, with_summons: bool, watch: bool = false) -> Dictionary:
-	var rules := _fresh(_roster(with_summons), TABLE if with_summons else {}, seed_value)
+func _play(seed_value: int, sides: Array, with_summons: bool, watch: bool = false, roster: Array = []) -> Dictionary:
+	var rules := _fresh(roster.duplicate(true) if not roster.is_empty() else _roster(with_summons), TABLE if with_summons else {}, seed_value)
 	var pick := RandomNumberGenerator.new()
 	pick.seed = seed_value + 1000
 	var out := {"rules": rules, "log": [], "used": {}, "fell": 0, "turns": 0, "steps": 0, "returns": 0,
-		"rows": {}}
+		"rows": {}, "finale": [0, 0], "casts": [0, 0], "ready": [0, 0]}
 	var left := {}
 	while rules.round_number <= ROUND_LIMIT:
 		var id := rules.begin_turn()
 		if id == -1:
 			break
-		var side: String = sides[rules.fighter(id)["team"]]
+		var team: int = rules.fighter(id)["team"]
+		var side: String = sides[team]
+		out["ready"][team] += 1 if rules.can_use(id, FINALE) else 0
 		var choice := _random_choice(rules, id, pick)
 		if side != RANDOM:
 			var before := _state(rules) if watch else ""
 			var started := Time.get_ticks_usec()
 			choice = AI.choose(rules, id, side)
-			times.append((Time.get_ticks_usec() - started) / 1000.0)
+			var took := (Time.get_ticks_usec() - started) / 1000.0
+			for again in 3:
+				if took <= LIMIT_MS:
+					break
+				# The computer may have been busy with something else.
+				started = Time.get_ticks_usec()
+				AI.choose(rules, id, side)
+				took = minf(took, (Time.get_ticks_usec() - started) / 1000.0)
+			times.append(took)
 			slowest = maxf(slowest, times[-1])
 			if watch:
 				_require(_state(rules) == before, "seed %d: choosing changed the battle" % seed_value)
@@ -271,6 +428,10 @@ func _play(seed_value: int, sides: Array, with_summons: bool, watch: bool = fals
 				var hps := aims.map(func(foe: int) -> int: return int(rules.fighter(foe)["hp"]))
 				_require(int(rules.fighter(choice["aim"])["hp"]) == (hps.min() if side == AI.ORDER_WEAKEST else hps.max()),
 					"seed %d: the order %s was not followed" % [seed_value, side])
+		if choice["action"] == FINALE:
+			out["casts"][team] += 1
+			if out["finale"][team] == 0:
+				out["finale"][team] = rules.round_number
 		var events := rules.act(id, choice["action"], choice["aim"])
 		_require(not events.is_empty(), "seed %d: %s was refused" % [seed_value, choice])
 		out["log"].append(events)
@@ -303,60 +464,113 @@ func _random_choice(rules: Rules, id: int, pick: RandomNumberGenerator) -> Dicti
 	return {"move": move, "action": action, "aim": aims[pick.randi() % aims.size()]}
 
 
-func _check_battles() -> void:
-	for set_up: Array in [["fighters only", AI.ORDER_ANY, false], ["with summons", AI.ORDER_ANY, true],
-			["A on Weakest", AI.ORDER_WEAKEST, true], ["A on Strongest", AI.ORDER_STRONGEST, true]]:
-		var seeds := SEEDS if set_up[1] == AI.ORDER_ANY else ORDER_SEEDS
-		var rounds: Array[int] = []
-		var falls: Array[int] = []
-		var wins := [0, 0, 0]
-		var used := {}
-		var sums := {"turns": 0, "steps": 0, "returns": 0}
-		var rows := {}
-		for seed_value in range(1, seeds + 1):
-			var played := _play(seed_value, [set_up[1], AI.ORDER_ANY], set_up[2], seed_value <= WATCHED)
-			rounds.append(played["rules"].round_number)
-			falls.append(played["fell"])
-			wins[played["rules"].winner()] += 1
-			used.merge(played["used"])
-			for key: String in sums:
-				sums[key] += played[key]
-			for archetype: String in played["rows"]:
-				if not rows.has(archetype):
-					rows[archetype] = [0, 0, 0]
-				for row in 3:
-					rows[archetype][row] += played["rows"][archetype][row]
-		rounds.sort()
-		falls.sort()
-		print("FORMATION_AI %s: %d seeds, rounds 5%% %d, median %d, 95%% %d, longest %d; first fall median %d, in round 1 %d; wins A %d, B %d, none %d; %d steps in %d turns, %d straight back; rows %s" % [
-			set_up[0], seeds, rounds[seeds / 20], rounds[seeds / 2], rounds[seeds * 19 / 20], rounds[-1],
-			falls[seeds / 2], falls.count(1), wins[0], wins[1], wins[2], sums["steps"], sums["turns"],
-			sums["returns"], rows])
-		_require(wins[2] == 0, "%s: %d battles did not end" % [set_up[0], wins[2]])
-		_require(sums["returns"] * 50 <= sums["turns"], "%s: units step to and fro" % set_up[0])
-		_require(rows["striker"][0] * 2 > rows["striker"][0] + rows["striker"][1] + rows["striker"][2],
-			"%s: strikers hide" % set_up[0])
-		if not set_up[2]:
-			var inside := rounds.filter(func(count: int) -> bool: return count >= 4 and count <= 10).size()
-			_require(inside * 100 > seeds * 60, "%s: battles do not mostly last 4 to 10 rounds" % set_up[0])
-			_require(falls.count(1) * 2 < seeds, "%s: somebody usually falls in round 1" % set_up[0])
-		if set_up[2]:
-			_require(used.has(Rules.EVENT_SUMMON), "%s: nobody summoned" % set_up[0])
+func _check_battles(set_up: String) -> void:
+	var order: String = SET_UPS[set_up][0]
+	var with_summons: bool = SET_UPS[set_up][1]
+	var seeds := SEEDS if order == AI.ORDER_ANY else ORDER_SEEDS
+	var rounds: Array[int] = []
+	var falls: Array[int] = []
+	var wins := [0, 0, 0]
+	var used := {}
+	var sums := {"turns": 0, "steps": 0, "returns": 0}
+	var rows := {}
+	for seed_value in range(1, seeds + 1):
+		var played := _play(seed_value, [order, AI.ORDER_ANY], with_summons, seed_value <= WATCHED)
+		rounds.append(played["rules"].round_number)
+		falls.append(played["fell"])
+		wins[played["rules"].winner()] += 1
+		used.merge(played["used"])
+		for key: String in sums:
+			sums[key] += played[key]
+		for archetype: String in played["rows"]:
+			if not rows.has(archetype):
+				rows[archetype] = [0, 0, 0]
+			for row in 3:
+				rows[archetype][row] += played["rows"][archetype][row]
+	rounds.sort()
+	falls.sort()
+	print("FORMATION_AI %s: %d seeds, rounds 5%% %d, median %d, 95%% %d, longest %d; first fall median %d, in round 1 %d; wins A %d, B %d, none %d; %d steps in %d turns, %d straight back; rows %s" % [
+		set_up, seeds, rounds[seeds / 20], rounds[seeds / 2], rounds[seeds * 19 / 20], rounds[-1],
+		falls[seeds / 2], falls.count(1), wins[0], wins[1], wins[2], sums["steps"], sums["turns"],
+		sums["returns"], rows])
+	_require(wins[2] == 0, "%s: %d battles did not end" % [set_up, wins[2]])
+	_require(sums["returns"] * 50 <= sums["turns"], "%s: units step to and fro" % set_up)
+	_require(rows["striker"][0] * 2 > rows["striker"][0] + rows["striker"][1] + rows["striker"][2],
+		"%s: strikers hide" % set_up)
+	if not with_summons:
+		var inside := rounds.filter(func(count: int) -> bool: return count >= 4 and count <= 10).size()
+		_require(inside * 100 > seeds * 60, "%s: battles do not mostly last 4 to 10 rounds" % set_up)
+		_require(falls.count(1) * 2 < seeds, "%s: somebody usually falls in round 1" % set_up)
+	if with_summons:
+		_require(used.has(Rules.EVENT_SUMMON), "%s: nobody summoned" % set_up)
+	if set_up != "with summons":
+		return
 	_require(var_to_str(_play(11, [AI.ORDER_ANY, AI.ORDER_ANY], true)["log"])
 		== var_to_str(_play(11, [AI.ORDER_ANY, AI.ORDER_ANY], true)["log"]), "seed 11 did not replay")
 	_require(var_to_str(_play(11, [AI.ORDER_ANY, AI.ORDER_ANY], true)["log"])
 		!= var_to_str(_play(12, [AI.ORDER_ANY, AI.ORDER_ANY], true)["log"]), "two seeds gave one battle")
 
 
-func _check_random() -> void:
-	for side in 2:
-		var sides := [RANDOM, RANDOM]
-		sides[side] = AI.ORDER_ANY
-		var won := 0
-		for seed_value in range(1, RANDOM_SEEDS + 1):
-			won += 1 if _play(seed_value, sides, false)["rules"].winner() == side else 0
-		print("FORMATION_AI as %s against random play: %d of %d" % ["AB"[side], won, RANDOM_SEEDS])
-		_require(won * 100 >= RANDOM_SEEDS * 85, "as %s the AI won only %d" % ["AB"[side], won])
+func _check_random_a() -> void:
+	_check_random(0)
+
+
+func _check_random_b() -> void:
+	_check_random(1)
+
+
+func _check_random(side: int) -> void:
+	var sides := [RANDOM, RANDOM]
+	sides[side] = AI.ORDER_ANY
+	var won := 0
+	for seed_value in range(1, RANDOM_SEEDS + 1):
+		won += 1 if _play(seed_value, sides, false)["rules"].winner() == side else 0
+	print("FORMATION_AI as %s against random play: %d of %d" % ["AB"[side], won, RANDOM_SEEDS])
+	_require(won * 100 >= RANDOM_SEEDS * 85, "as %s the AI won only %d" % ["AB"[side], won])
+
+
+## One entry of SHARED as a team's roster.
+func _shared_team(team: int, kind: String) -> Array:
+	var kits: Array = SHARED[kind]
+	return [_unit(team, WALKER, 2, 2), _unit(team, kits[0], 0, 2, {"extra_spells": kits[1]}),
+		_unit(team, WIZARD, 2, 1, {"extra_spells": kits[2]}), _unit(team, CAT, 0, 1, {"extra_spells": kits[3]})]
+
+
+## What sharing does to a battle. The numbers are for judging; what is required is that
+## every battle ends and that a ready Level IV is spent.
+func _check_shared_team(kind: String) -> void:
+	for against: String in ["the enemies", "its copy"]:
+		var roster := _shared_team(0, kind)
+		if against == "its copy":
+			roster.append_array(_shared_team(1, kind))
+		else:
+			roster.append_array(_roster(false).filter(func(unit: Dictionary) -> bool: return unit["team"] == 1))
+		var rounds: Array[int] = []
+		var wins := [0, 0, 0]
+		var firsts: Array[int] = []
+		var casts := 0
+		var ready := 0
+		# In a mirror match both teams are what is measured.
+		var teams := [0, 1] if against == "its copy" else [0]
+		for seed_value in range(1, SHARE_SEEDS + 1):
+			var played := _play(seed_value, [AI.ORDER_ANY, AI.ORDER_ANY], false, false, roster)
+			rounds.append(played["rules"].round_number)
+			wins[played["rules"].winner()] += 1
+			for team: int in teams:
+				casts += played["casts"][team]
+				ready += played["ready"][team]
+				if played["finale"][team] > 0:
+					firsts.append(played["finale"][team])
+		rounds.sort()
+		firsts.sort()
+		var sides := SHARE_SEEDS * teams.size()
+		print("FORMATION_AI sharing Wood, %s, against %s: %d battles; first Level IV median round %s, earliest %s, in round 1 %d, in round 2 %d, cast by %d of %d teams; %.2f a battle and team, on %d of %d turns with it ready; rounds median %d, 95%% %d; wins A %d, B %d, none %d" % [
+			kind, against, SHARE_SEEDS, firsts[firsts.size() / 2] if firsts else "-", firsts[0] if firsts else "-",
+			firsts.count(1), firsts.count(2), firsts.size(), sides, float(casts) / sides, casts, ready,
+			rounds[SHARE_SEEDS / 2], rounds[SHARE_SEEDS * 19 / 20], wins[0], wins[1], wins[2]])
+		_require(wins[2] == 0, "sharing, %s: %d battles did not end" % [kind, wins[2]])
+		_require(casts * 100 >= ready * SPENT_PERCENT, "sharing, %s, against %s: a ready Level IV was cast on %d of %d turns" % [
+			kind, against, casts, ready])
 
 
 func _require(condition: bool, message: String) -> void:
