@@ -1110,8 +1110,10 @@ for any region, so ground, props, shadow partners and palette need no special ca
   corner by corner, with the land on its right. Every side is straight and at least 16 px long. A line
   may run along the edge of the map: half of the waves then lie past it. A river mouth is a gap between
   two lines.
-  With `TRAVEL_PX` the wave runs along each line: the tiles are one frame later for every so many
-  pixels of shore, at least 32. Without it, or at 0, the whole coast shows the same frame.
+  With `SWAY_FRAMES` the shore is not all at the same frame: along a line the tiles fall one frame
+  behind for every `SWAY_PX` pixels (at least 32), up to that many frames, then catch up again. Without
+  it the whole coast shows the same frame. A delay that kept growing was tried on 2026-12-25: the wave
+  then circled the island without rest, and the user found it uncomfortable to look at for long.
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`

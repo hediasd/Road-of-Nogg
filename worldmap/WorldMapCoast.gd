@@ -6,9 +6,10 @@
 ## that stand side by side, so frames can share one. Every frame lasts equally long: the pace of the
 ## waves is in the painting, never in the code or the data.
 ##
-## TRAVEL. With `travel_px` above 0 the wave runs along each line: for every so many pixels of shore
-## the tiles are one frame later. Neighbours are then never more than one frame apart, and both sides of
-## a corner show the same one.
+## SWAY. With `sway_frames` above 0 the shore is not all at the same frame. Along a line the tiles fall
+## one frame behind for every `sway_px` pixels, up to that many frames, then catch up again. Neighbours
+## are never more than one frame apart, and both sides of a corner show the same one. The delay must come
+## back: one that only grows sends the wave round and round the island, which is tiring to look at.
 ##
 ## CORNERS. Two sides meet in a square of one tile around the corner. Where the land sticks out, each
 ## pixel there takes the side that has it further out at sea. Where the sea cuts in, the side that has
@@ -60,8 +61,7 @@ func build(coast: Dictionary) -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for run in runs(coast["lines"]):
-		var travel: int = coast["travel_px"]
-		_addRun(tool, run, int(run["walked"]) / travel if travel > 0 else 0)
+		_addRun(tool, run, pingpong(int(run["walked"]) / int(coast["sway_px"]), coast["sway_frames"]))
 	mesh = tool.commit()
 	showAt(0.0)
 

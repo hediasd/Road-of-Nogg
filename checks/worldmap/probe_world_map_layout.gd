@@ -148,7 +148,7 @@ func _checkRefused() -> void:
 		["waves that are not there", "there is no file", func(l): l["COAST"]["WAVES"] = "res://data/worldmap/none.json"],
 		["waves with a column the sheet lacks", "two of the sheet's", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAMES"][0] = [0, 99])],
 		["waves with a time per frame", "whole milliseconds", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAME_MS"] = [100, 200])],
-		["waves that travel too fast", "TRAVEL_PX must be", func(l): l["COAST"]["TRAVEL_PX"] = 8],
+		["waves that sway too tightly", "SWAY_PX at least", func(l): l["COAST"]["SWAY_PX"] = 8],
 		["waves without frames", "has no FRAMES", func(l): l["COAST"]["WAVES"] = _waves(func(w): w["FRAMES"] = [])],
 		["another format version", "FORMAT_VERSION", func(l): l["FORMAT_VERSION"] = 2],
 		["a sheet that is not there", "there is no file", func(l): l["SHEET"] = "res://data/worldmap/biomes/none.json"],

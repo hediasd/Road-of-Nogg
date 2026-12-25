@@ -42,7 +42,7 @@ const QUARTERS := {
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
 ##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image), `frames`
-##     (Array[Vector2i], the two 8 px columns of the sheet each shows), `frame_ms` (int), `travel_px` (int) and `lines` (each an Array of Vector2i, map pixels).
+##     (Array[Vector2i], the two 8 px columns of the sheet each shows), `frame_ms` (int), `sway_frames` and `sway_px` (int) and `lines` (each an Array of Vector2i, map pixels).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -290,10 +290,11 @@ static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray)
 		frames.append(columns)
 	if frames.is_empty() or frames.size() > 32:
 		errors.append("%s: has no FRAMES, or more than 32" % wavesPath)
-	var travel := _whole(raw.get("TRAVEL_PX", 0))
-	if travel != 0 and travel < TILE * 2:
-		errors.append("COAST: TRAVEL_PX must be 0, or at least %d whole pixels" % (TILE * 2))
-	return {"sheet": image, "frames": frames, "frame_ms": frameMs, "travel_px": travel, "lines": lines}
+	var swayFrames := _whole(raw.get("SWAY_FRAMES", 0))
+	var swayPx := _whole(raw.get("SWAY_PX", TILE * 2))
+	if swayFrames < 0 or swayPx < TILE * 2:
+		errors.append("COAST: SWAY_FRAMES must be whole, and SWAY_PX at least %d whole pixels" % (TILE * 2))
+	return {"sheet": image, "frames": frames, "frame_ms": frameMs, "sway_frames": swayFrames, "sway_px": swayPx, "lines": lines}
 
 
 ## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in
