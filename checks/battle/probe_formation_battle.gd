@@ -35,6 +35,7 @@ extends SceneTree
 
 const Battle = preload("res://battle/formation/FormationBattle.gd")
 const Playback = preload("res://battle/formation/FormationPlayback.gd")
+const Curves = preload("res://battle/formation/FormationCurves.gd")
 const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const AI = preload("res://battle/formation/FormationAI.gd")
@@ -80,6 +81,8 @@ func _init() -> void:
 
 
 func _run() -> void:
+	# The times below are the usual ones, whatever curves are saved.
+	Curves.clear()
 	root.size = VIEWS[0]
 	Engine.time_scale = SPEED
 	_scene = (load(SCENE) as PackedScene).instantiate()
@@ -569,7 +572,7 @@ func _check_still() -> void:
 		return seen.any(func(entry: Array) -> bool: return is_same(entry[0], event))),
 		"%d of %d events were signalled" % [seen.size(), events.size()])
 	for entry: Array in seen:
-		var least := Playback.CAST_TIME
+		var least: float = Curves.MOVEMENTS["flash"]["seconds"]
 		match entry[0]["kind"]:
 			Rules.EVENT_MISS:
 				least += Playback.TARGET_STAGGER * 2.0
@@ -597,7 +600,8 @@ func _check_still() -> void:
 	await _scene.play(0, "Punch", range(3).map(func(strike: int) -> Dictionary:
 		return _event(Rules.EVENT_HIT, 2, {"amount": 1, "strike": strike})))
 	for strike in seen.size():
-		_require(seen[strike][1] >= Playback.LUNGE_TIME + strike * Playback.STRIKE_GAP - 0.001,
+		# The usual lunge is at its farthest halfway.
+		_require(seen[strike][1] >= Curves.MOVEMENTS["lunge"]["seconds"] * 0.5 + strike * Playback.STRIKE_GAP - 0.001,
 			"strike %d lands after %.3f s" % [strike, seen[strike][1]])
 	playback.started.disconnect(note)
 
@@ -613,7 +617,7 @@ func _check_still() -> void:
 	_require(_scene.stand(roster, 1), "a roster cannot be stood up again")
 	_scene.rules.stand_ready(1)
 	_scene.act(1, "Falling Ceiling", Vector2i(1, 2))
-	await create_timer(Playback.CAST_TIME + 0.05).timeout
+	await create_timer(Curves.MOVEMENTS["flash"]["seconds"] + 0.05).timeout
 	_scene.stand(roster, 1)
 	await create_timer(3.0).timeout
 	_require(_look_of_board() == looks[0], "an action left in the middle goes on")

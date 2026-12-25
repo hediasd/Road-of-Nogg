@@ -1,14 +1,24 @@
 ## A speed curve gives the same numbers as the formulas the battle moves by today,
 ## mistakes are refused, and curves come back from a file as they were.
+##
+## The formulas are written out here, as they were in the code before the battle moved by
+## curves, so the usual curves are compared with something other than themselves.
 extends SceneTree
 
 const MotionCurve = preload("res://effects/MotionCurve.gd")
 const Curves = preload("res://battle/formation/FormationCurves.gd")
-const Playback = preload("res://battle/formation/FormationPlayback.gd")
 const MARKER_OK := "FORMATION_CURVES_OK"
 const MARKER_FAIL := "FORMATION_CURVES_FAILURE"
 const ELSEWHERE := "user://probe_formation_curves.json"
 const TIMES := 1001
+
+## The miss before there were curves: out, a stay, and back, in seconds, and how far and how
+## high it went, in world units.
+const DODGE_OUT := 0.14
+const DODGE_HOLD := 0.12
+const DODGE_BACK := 0.18
+const DODGE_DISTANCE := 0.35
+const DODGE_HEIGHT := 0.18
 
 var failures: Array[String] = []
 
@@ -51,15 +61,28 @@ func _check_battle_formulas() -> void:
 	var lunge := _usual_of("lunge")
 	var dodge := _usual_of("dodge")
 	var hop := _usual_of("dodge_hop")
-	var total: float = Playback.DODGE_OUT + Playback.DODGE_HOLD + Playback.DODGE_BACK
+	var total := DODGE_OUT + DODGE_HOLD + DODGE_BACK
 	for i in TIMES:
 		var q := i / float(TIMES - 1)
-		var offset: Vector3 = Playback.dodge_offset(q * total, Vector3.RIGHT)
+		var offset := _dodge_offset(q * total, Vector3.RIGHT)
 		_require(absf(lunge.at(q) - (1.0 - absf(2.0 * q - 1.0))) <= 1e-6, "lunge is off at %f" % q)
-		_require(absf(dodge.at(q) - offset.x / Playback.DODGE_DISTANCE) <= 1e-6, "dodge is off at %f" % q)
-		_require(absf(hop.at(q) - offset.y / Playback.DODGE_HEIGHT) <= 1e-6, "dodge_hop is off at %f" % q)
+		_require(absf(dodge.at(q) - offset.x / DODGE_DISTANCE) <= 1e-6, "dodge is off at %f" % q)
+		_require(absf(hop.at(q) - offset.y / DODGE_HEIGHT) <= 1e-6, "dodge_hop is off at %f" % q)
 		if not failures.is_empty():
 			return
+
+
+## The formula as it was, line for line.
+func _dodge_offset(t: float, away: Vector3) -> Vector3:
+	if t <= 0.0:
+		return Vector3.ZERO
+	if t < DODGE_OUT:
+		var p := t / DODGE_OUT
+		return away * DODGE_DISTANCE * p + Vector3.UP * 4.0 * DODGE_HEIGHT * p * (1.0 - p)
+	if t < DODGE_OUT + DODGE_HOLD:
+		return away * DODGE_DISTANCE
+	var q := clampf((t - DODGE_OUT - DODGE_HOLD) / DODGE_BACK, 0.0, 1.0)
+	return away * DODGE_DISTANCE * (1.0 - q) + Vector3.UP * 2.0 * DODGE_HEIGHT * q * (1.0 - q)
 
 
 func _check_sums() -> void:
