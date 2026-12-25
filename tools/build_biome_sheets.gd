@@ -11,6 +11,9 @@ extends SceneTree
 ## res://data/worldmap/biomes/<biome>.json. With --out both outputs go to that directory
 ## instead (fixtures). Exits non-zero on any error and writes nothing then.
 ##
+## A biome in HAND_PAINTED is refused, --out included: its sheet is the user's own painting
+## and nothing may be built over it.
+##
 ## Every function the build needs is static, so checks/worldmap/probe_biome_sheets.gd can
 ## rebuild a sheet in memory and compare it with the committed one.
 
@@ -20,6 +23,8 @@ const SHEET_DIR := "res://assets/worldmap/biomes"
 const PROPS_FILE := "props.json"
 const PICKS_SUFFIX := ".picks.json"
 const BIOMES := ["desert", "snow", "forest"]
+## Biomes whose sheet and descriptor are edited by hand and are their own source.
+const HAND_PAINTED := ["desert"]
 const KINDS := ["ground", "decal", "prop"]
 
 const TILE := 16
@@ -78,6 +83,10 @@ func _run() -> int:
 		printerr("usage: -- <biome> [--in <dir>] [--out <dir>]")
 		return 2
 	var biome: String = options["biome"]
+	if HAND_PAINTED.has(biome):
+		return _report(PackedStringArray([
+			"the %s sheet is painted by hand and is never built; edit %s/%s.png and %s/%s.json" % [
+				biome, SHEET_DIR, biome, DATA_DIR, biome]]))
 	var inDir: String = options.get("in", DATA_DIR)
 	var picksPath := "%s/%s%s" % [inDir, biome, PICKS_SUFFIX]
 	var propsPath := "%s/%s" % [inDir, PROPS_FILE]

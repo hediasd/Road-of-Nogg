@@ -2,7 +2,6 @@
 	"BIOME": "desert",
 	"SHEET": "res://assets/worldmap/biomes/desert.png",
 	"SOURCE": "res://assets/worldmap/source/tilesource.png",
-	"SOURCE_SHA256": "aae95a7b5f5ab44daab67dcf2471ada29d6f0e23096682e6761087d98020bcf1",
 	"TILE": 16,
 	"COLUMNS": 16,
 	"ROWS": 25,
@@ -138,6 +137,8 @@
 		{"ID":"desert.palm","KIND":"prop","LABEL":"palm","CELL":[10,23],"SPAN":[1,1],"SOURCE":[936,344],"FRAME":[163,376,8,8],"FOOT":[5,7]},
 		{"ID":"desert.cactus","KIND":"prop","LABEL":"cactus","CELL":[11,23],"SPAN":[1,1],"SOURCE":[761,280],"FRAME":[181,377,6,7],"FOOT":[3,6]},
 		{"ID":"desert.scrub","KIND":"prop","LABEL":"scrub","CELL":[12,23],"SPAN":[1,1],"SOURCE":[768,288],"FRAME":[196,376,8,8],"FOOT":[4,7]},
-		{"ID":"desert.road_stop","KIND":"prop","LABEL":"road_stop","CELL":[13,23],"SPAN":[1,1],"SOURCE":[820,208],"FRAME":[213,376,8,8],"FOOT":[3,7]}
+		{"ID":"desert.road_stop","KIND":"prop","LABEL":"road_stop","CELL":[13,23],"SPAN":[1,1],"SOURCE":[820,208],"FRAME":[213,376,8,8],"FOOT":[3,7]},
+		{"ID":"desert.road_stop_top","KIND":"prop","LABEL":"road_stop_top","CELL":[14,23],"SPAN":[1,1],"MADE_FROM":"desert.road_stop","FRAME":[229,376,8,8],"FOOT":[3,7]},
+		{"ID":"desert.road_stop_side","KIND":"prop","LABEL":"road_stop_side","CELL":[15,23],"SPAN":[1,1],"MADE_FROM":"desert.road_stop","FRAME":[245,382,8,2],"FOOT":[3,1]}
 	]
 }

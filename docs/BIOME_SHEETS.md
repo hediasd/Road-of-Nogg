@@ -1,9 +1,15 @@
 # Biome tile sheets
 
-Three organised sheets, one per biome (desert, snow, forest), cut from Henri's
-hand-painted world map `assets/worldmap/source/tilesource.png`. Each sheet is a PNG
-plus a JSON descriptor, and both are produced by one builder from committed inputs.
-Nothing in the game reads them yet. They are separate from the set-aside world map
+Three organised sheets, one per biome (desert, snow, forest), first cut from Henri's
+hand-painted map `assets/worldmap/source/tilesource.png`. Each sheet is a PNG plus a
+JSON descriptor. There are two kinds:
+
+- **Desert is painted by hand.** The sheet is its own source: Henri edits it, and the
+  world map takes its art from it. No tool may write it. See "The desert sheet" below.
+- **Snow and forest are built.** One builder makes both files from committed inputs.
+  Nothing in the game reads them yet.
+
+They are separate from the set-aside world map
 editor's tilesets (`assets/worldmap/tilesets/`, `data/tilesets/`): different folders
 and no shared code.
 
@@ -11,16 +17,51 @@ and no shared code.
 |---|---|---|
 | `assets/worldmap/source/tilesource.png` | The source map, 1592x800. Never modified. | nobody |
 | `data/worldmap/biomes/props.json` | Every prop: source box, keep mask, foot. | hand |
-| `data/worldmap/biomes/<biome>.picks.json` | Which source areas are ground, which cells are decals. | hand |
-| `assets/worldmap/biomes/<biome>.png` | The sheet. | builder only |
-| `data/worldmap/biomes/<biome>.json` | The sheet's descriptor. | builder only |
+| `assets/worldmap/biomes/desert.png` | The desert sheet. | Henri |
+| `data/worldmap/biomes/desert.json` | Its descriptor. | hand |
+| `data/worldmap/biomes/<biome>.picks.json` | Snow and forest: which source areas are ground, which cells are decals. | hand |
+| `assets/worldmap/biomes/<biome>.png` | The snow and forest sheets. | builder only |
+| `data/worldmap/biomes/<biome>.json` | Their descriptors. | builder only |
 | `tools/build_biome_sheets.gd` | The builder. | |
 | `checks/worldmap/probe_biome_sheets.gd` | The probe, registered in `checks/manifests/biome_sheets.json`. | |
 
-Never hand-edit a sheet or a descriptor. Fix the picks, `props.json` or the builder
-and rebuild; the probe fails a sheet that differs from a fresh build.
+Never hand-edit the snow or forest sheet or descriptor. Fix the picks, `props.json` or
+the builder and rebuild; the probe fails a sheet that differs from a fresh build.
 
-## Rebuilding
+## The desert sheet
+
+`HAND_PAINTED` in `tools/build_biome_sheets.gd` lists the biomes painted by hand. The
+builder refuses them, `--out` included, and the probe stops comparing them with the
+source map. Desert is the only one. It has no picks file any more, and its entries in
+`props.json` only record where the pieces came from.
+
+**Repainting a piece** needs nothing else, as long as it keeps inside its entry's box
+and uses colours that `data/worldmap/palette.json` lists. A new colour is added there
+first, with its shadow partner.
+
+**Adding a piece:** paint it in free cells on a transparent background, without moving
+anything, and add an entry to `desert.json`. A piece made on the sheet has no place in
+the source map, so instead of `SOURCE` its entry has `MADE_FROM`, the `ID` of the
+entry it was made from:
+
+```json
+{"ID":"desert.road_stop_top","KIND":"prop","LABEL":"road_stop_top","CELL":[14,23],"SPAN":[1,1],"MADE_FROM":"desert.road_stop","FRAME":[229,376,8,8],"FOOT":[3,7]}
+```
+
+The level button is split this way, for drawing it as a solid object.
+`desert.road_stop_top` is the painted disc closed into a full circle, without the rim.
+`desert.road_stop_side` is an 8x2 strip of the rim's colour. The painted button they
+come from, `desert.road_stop`, stays on the sheet.
+
+Any script that adds to the sheet compares the file's hash with the one it read right
+before writing, because Henri may have it open. Afterwards, check that only the new
+cells differ.
+
+`SOURCE`, `COLOURS`, `COUNT` and `PAINTED` in `desert.json` are a record of the first
+cut. Nothing keeps them in step with later edits, so do not rely on them.
+`SOURCE_SHA256` is gone, because the sheet cannot go stale.
+
+## Rebuilding snow and forest
 
 ```
 ./Godot_v4.4-stable_win64.exe --headless --disable-crash-handler --path . --script res://tools/build_biome_sheets.gd -- <biome>
@@ -35,8 +76,8 @@ previews: `--in <dir>` reads the picks and `props.json` from another directory, 
 ignored. The probe takes `-- --dir <dir>` to check such a directory instead of
 `data/worldmap/biomes`.
 
-If the source is ever replaced, every sheet goes stale: the descriptor records the
-source's SHA-256 and the probe compares it.
+If the source is ever replaced, both built sheets go stale: their descriptors record
+the source's SHA-256 and the probe compares it.
 
 The source folder carries a `.gdignore`. Godot does not import the source as a
 texture; the builder and probe decode the PNG from its raw bytes.
@@ -68,7 +109,7 @@ texture; the builder and probe decode the PNG from its raw bytes.
 
 ```json
 {
-  "BIOME": "desert",
+  "BIOME": "<biome>",
   "GROUND_AREAS": [[496, 32, 720, 544]],
   "DECALS": [{"LABEL": "dunes", "CELLS": [[608, 144], [624, 144]]}]
 }
@@ -85,8 +126,7 @@ out, split the area around it into several rects. Leave out two kinds of cell:
 
 - **Another biome's land.** A ground area covers its biome and the borders it
   shares with others, not a patch of another biome inside the same rect. The
-  desert areas skip the snow sample at 1056,240 (with the faded icons on it), and
-  the forest areas skip the orange-ledge cells of the sand plateau at 1088,704,
+  forest areas skip the orange-ledge cells of the sand plateau at 1088,704,
   which belong to the desert's landforms.
 - **Cells under a sprite drawn in ground colours.** Paint-out (below) scores a
   donor by how many of the dirty cel's ground-coloured pixels it reproduces, so a
@@ -116,11 +156,12 @@ sections run top to bottom, each starting on a fresh row:
    clamped to stay inside the span.
 
 Everything outside an entry is transparent. Every pixel is fully opaque or fully
-transparent, and every opaque colour occurs in the source.
+transparent. Every opaque colour of a built sheet occurs in the source; every one of
+the desert sheet is listed in `data/worldmap/palette.json`.
 
 ## Descriptor
 
-Abridged; one entry of each kind:
+Abridged, as the builder writes it; one entry of each kind:
 
 ```json
 {
@@ -152,6 +193,7 @@ pixels; `FRAME` is in sheet pixels.
 | `ID` | all | `<biome>.ground.<nnn>`, `<biome>.decal.<label slug>.<n>`, or the prop's own ID. Ground and decal numbers follow sheet order and shift when the picks change. |
 | `CELL`, `SPAN` | all | Top-left tile and size in tiles. |
 | `SOURCE` | all | Ground and decal: the source cell the tile was cut from. Prop: the `RECT` origin. |
+| `MADE_FROM` | desert only | In place of `SOURCE`: the entry this piece was made from on the sheet. |
 | `COLOURS` | ground | Every colour in the tile, in the group order above, bank colours last. |
 | `COUNT` | ground, decal | How many picked cells produced this exact tile. |
 | `PAINTED` | ground | `[qx, qy, x, y]` per 8 px cel replaced in paint-out: the cel's offset in the tile (0 or 8 each) and the source origin of its donor cel. Empty for an untouched tile. |
@@ -225,12 +267,15 @@ descriptor:
 - Shape. The PNG matches `COLUMNS` x `ROWS`, and the sections run ground, decal,
   prop with no gap. Entries stay inside the grid and their own section and never
   overlap. No entry is empty, and no opaque pixel lies outside every entry.
-- Palette. Every pixel is fully opaque or fully clear, in a colour the source holds.
-- Trace. Each ground cel equals its source cel or its named donor, and that cel is
+- Palette. Every pixel is fully opaque or fully clear, in a colour the source holds
+  (desert: a colour `palette.json` lists).
+- Desert only. A ground tile has no hole, no prop pixel lies outside its `FRAME`, `FOOT`
+  is inside `FRAME`, and `MADE_FROM` names another entry of the sheet.
+- Snow and forest only: trace. Each ground cel equals its source cel or its named donor, and that cel is
   clean. Each decal pixel equals the source pixel. Each prop span is exactly `RECT`
   under `KEEP` at `FRAME`, its `FOOT` matches, and every prop of the biome is on the
   sheet once.
-- Rebuild. A fresh build from the picks, `props.json` and the source gives the same
+- Snow and forest only: rebuild. A fresh build from the picks, `props.json` and the source gives the same
   PNG bytes and the same descriptor text.
 
 With no sheet present it still decodes the source, runs the classifier and
