@@ -319,7 +319,8 @@ and nothing else: it takes no input, holds no state and starts no battle.
 |---|---|---|
 | Screen | `worldmap/WorldMapScreen.gd` | Loads region `world_map`, sets up the shared `scenes/WorldMap.tscn` rig with it and fits the small render buffer to the window |
 | Layout | `data/worldmap/maps/world_map.json`, `worldmap/WorldMapSheetLayout.gd` | Which sheet piece goes where; ground, decals and props are put together in memory on every load |
-| Pieces | `worldmap/WorldMapPieces.gd` | The flat path tiles and the round level buttons, found by their layout ID |
+| Pieces | `worldmap/WorldMapPieces.gd` | Places the flat path tiles, the level buttons (found by their layout ID) and the raised buildings |
+| Shapes | `worldmap/WorldMapBuildings.gd` | Turns a drawing on the sheet into a solid, by the `FOLD` in its descriptor entry; every face is a pixel of that drawing |
 
 The map format is in [`WORLDMAP_DESIGN.md`](./WORLDMAP_DESIGN.md), section 14.
 

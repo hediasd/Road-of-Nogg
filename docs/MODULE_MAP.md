@@ -57,7 +57,7 @@ Presentation submits commands and observes authoritative state. No dependency po
 | Battle lifecycle, camera, meshes, adapters or playback | `battle/` |
 | HUD, menus, windows, fonts or theme | `ui/` |
 | Visual effects and animation pacing | `effects/` |
-| The world map screen, its path and level buttons | `scenes/WorldMapScreen.tscn`, `worldmap/WorldMapScreen.gd`, `worldmap/WorldMapPieces.gd`, `data/worldmap/maps/world_map.json` |
+| The world map screen, its path, level buttons and buildings | `scenes/WorldMapScreen.tscn`, `worldmap/WorldMapScreen.gd`, `worldmap/WorldMapPieces.gd`, `worldmap/WorldMapBuildings.gd`, `data/worldmap/maps/world_map.json` |
 | World-map rendering | `worldmap/` |
 | World-map authoring, documents and export | `map_editor/` |
 | Headless probes and fixtures | `checks/` |
