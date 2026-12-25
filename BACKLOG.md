@@ -303,9 +303,10 @@ and hex washes are unchanged (render the donor and every caller).
 
 ### Stand the world map's props up in 3D
 
-Desert props are pasted flat into the ground art. On 2026-12-16 the user
-reviewed a throwaway prototype on the `desert_sketch` test map and picked a
-look, to build once there is a real map rather than a test one:
+The world map's props are drawn flat into its ground. On 2026-12-16 the user
+reviewed a throwaway prototype on this same map, then still a test called
+`desert_sketch`, and picked a look to build once there was a real map. Since
+2026-12-25 it is the real one (region `world_map`), so this no longer waits:
 
 - Buildings fold into boxes: roof rows lie flat on top, wall rows stand at the
   base line, and wall height is the painted rows / 16 × tan(60°), so the default

@@ -45,8 +45,37 @@ void vertex() {
 	}
 }
 
+// The sheet's grid, in pixels. No two pieces share a cell.
+const float SHEET_CELL = 16.0;
+
+// The sheet at `uv`, but never missing a painted pixel that falls between two screen pixels.
+//
+// A path dot is ONE sheet pixel. Where the map is drawn smaller than that, a plain sample steps
+// over some dots, and which ones changes with every small camera move, so the path blinks. A
+// transparent sample therefore looks over the rest of what its screen pixel covers. `reach` is
+// half of what lies beyond one sheet pixel: it is zero where the map is drawn at full size or
+// larger, and otherwise just enough for a dot to be hit once and not fattened.
+vec4 sample_whole(vec2 uv) {
+	vec2 sheet_size = vec2(textureSize(sheet, 0));
+	vec2 at = uv * sheet_size;
+	// Measured before any branch: after one, a GPU may answer anything.
+	vec2 reach = clamp((fwidth(at) - 1.0) * 0.5, 0.0, 1.0);
+	vec4 centre = texture(sheet, uv);
+	if (centre.a >= 0.5) { return centre; }
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 near = at + vec2(float(x), float(y)) * reach;
+			// The next cell holds another piece.
+			if (floor(near / SHEET_CELL) != floor(at / SHEET_CELL)) { continue; }
+			vec4 texel = textureLod(sheet, near / sheet_size, 0.0);
+			if (texel.a >= 0.5) { return texel; }
+		}
+	}
+	return centre;
+}
+
 void fragment() {
-	vec4 texel = texture(sheet, UV);
+	vec4 texel = sample_whole(UV);
 	// Discarded rather than blended: hard edges, and the piece still writes depth.
 	if (texel.a < 0.5) { discard; }
 	// Distance along the ground, not view depth. See the ground shader.
