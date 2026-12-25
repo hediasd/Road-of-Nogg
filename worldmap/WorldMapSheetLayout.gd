@@ -293,8 +293,8 @@ static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray)
 			errors.append("%s frame %d: must be two of the sheet's %d columns" % [
 				wavesPath, frames.size(), image.get_width() / CEL])
 		frames.append(columns)
-	if frames.is_empty() or frames.size() > 32:
-		errors.append("%s: has no FRAMES, or more than 32" % wavesPath)
+	if frames.is_empty() or frames.size() > CoastScript.MOST_FRAMES:
+		errors.append("%s: has no FRAMES, or more than %d" % [wavesPath, CoastScript.MOST_FRAMES])
 	var swayFrames := _whole(raw.get("SWAY_FRAMES", 0))
 	var swayPx := _whole(raw.get("SWAY_PX", TILE * 2))
 	if swayFrames < 0 or swayPx < TILE * 2:

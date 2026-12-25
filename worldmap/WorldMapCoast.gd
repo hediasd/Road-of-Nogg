@@ -35,7 +35,7 @@ const HALF := TILE / 2
 const CEL := 8
 const U_FRAME := "frame"
 ## As many as the shader has room for.
-const MOST_FRAMES := 32
+const MOST_FRAMES := 64
 
 var _material: ShaderMaterial
 ## The two columns each frame shows.

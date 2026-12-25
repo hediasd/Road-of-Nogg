@@ -13,7 +13,7 @@ render_mode unshaded, cull_disabled, depth_draw_opaque, shadows_disabled;
 
 uniform sampler2D sheet : source_color, filter_nearest, repeat_disable;
 const int TILE = 8;
-uniform vec2 frames[32];
+uniform vec2 frames[64];
 uniform int frame_count = 1;
 uniform int frame = 0;
 

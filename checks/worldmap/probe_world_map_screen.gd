@@ -424,8 +424,9 @@ func _readGround(layout: Dictionary) -> Image:
 ## The first row with foam in a column of the waves' sheet.
 func _foamTop(sheet: Image, column: int) -> int:
 	for y in 16:
-		if sheet.get_pixel(column * 8 + 4, y).to_html(false) == "f6fff6":
-			return y
+		for x in 8:
+			if sheet.get_pixel(column * 8 + x, y).to_html(false) == "f6fff6":
+				return y
 	return -99
 
 
