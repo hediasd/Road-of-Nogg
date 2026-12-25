@@ -5,7 +5,9 @@
 ##  2. BUILT. Each plane builds: no problem in the file, a mesh over the whole board with its
 ##     top at y = 0, nothing standing on a battle tile or in the gap, and only the sheet as
 ##     texture, though never the imported one itself, which the editor would then compress. The stage takes it, and takes another in its place.
-##  3. REFUSED. A plane with a mistake is told apart, by name of the mistake.
+##  3. STACKED. Everything a stack stands as shows that stack's own sheet, one quad per layer,
+##     with its foot on the ground.
+##  4. REFUSED. A plane or a stack with a mistake is told apart, by name of the mistake.
 ##
 ## Prints FORMATION_PLANES_OK; failures print FORMATION_PLANES_FAILURE and exit 1.
 ##
@@ -52,12 +54,13 @@ func _run() -> void:
 			"%s covers %s" % [plane, box])
 		var props := 0
 		for part in built.get_children():
-			if part is Sprite3D:
+			if part.has_meta("stack"):
+				props += 1
+				_check_stack(plane, part)
+			elif part is Sprite3D:
 				props += 1
 				_check(part.texture != sheet and part.texture.get_image().get_data() == pixels, "%s: %s is not from the sheet" % [plane, part.name])
-				var inner := Rect2(-Plane3x5.SIZE * 0.5, Plane3x5.SIZE).grow(-Stage.RIM + 0.01)
-				_check(not inner.has_point(Vector2(part.position.x, part.position.z)),
-					"%s: %s stands where fighters do" % [plane, part.name])
+				_check_place(plane, part)
 			else:
 				var shown: Texture2D = part.material_override.albedo_texture
 				_check(shown != sheet and shown.get_image().get_data() == pixels,
@@ -72,12 +75,18 @@ func _run() -> void:
 		["row 2 has 3 cells", func(p): p["GROUND"][2] = "..."],
 		["'?' is used", func(p): p["GROUND"][0] = "?..............."],
 		["SIDE is missing", func(p): p["SIDE"] = ""],
+		["no stack 'none'", func(p): p["PROPS"] = [{"STACK": "none", "AT": [8, 8]}]],
 	]
 	for mistake: Array in mistakes:
 		var plane: Dictionary = data["PLANES"]["grass"].duplicate(true)
 		mistake[1].call(plane)
 		var told := "\n".join(Plane3x5.problems(plane, sheet.get_size()))
 		_check(told.contains(mistake[0]), "a plane where %s passes: '%s'" % [mistake[0], told])
+
+	_check("\n".join(Plane3x5.stack_problems({"LAYERS": [{"FRAME": [120, 0, 16, 16], "AT": [0, 0]}]},
+		Vector2i(128, 128))).contains("not on the sheet"), "a stack's layer off the sheet passes")
+	_check("\n".join(Plane3x5.stack_problems({}, Vector2i(128, 128))).contains("LAYERS is missing"),
+		"a stack without layers passes")
 
 	for failure in failures:
 		print("FORMATION_PLANES_FAILURE: ", failure)
@@ -89,3 +98,22 @@ func _run() -> void:
 func _check(condition: bool, message: String) -> void:
 	if not condition:
 		failures.append(message)
+
+
+func _check_place(plane: String, part: Node3D) -> void:
+	var inner := Rect2(-Plane3x5.SIZE * 0.5, Plane3x5.SIZE).grow(-Stage.RIM + 0.01)
+	_check(not inner.has_point(Vector2(part.position.x, part.position.z)),
+		"%s: %s stands where fighters do" % [plane, part.name])
+
+
+func _check_stack(plane: String, part: MeshInstance3D) -> void:
+	_check_place(plane, part)
+	var stack: Dictionary = Plane3x5.stacks()[part.get_meta("stack")]
+	var own: Texture2D = load(stack["SHEET"])
+	var shown: Texture2D = part.material_override.albedo_texture
+	_check(shown != own and shown.get_image().get_data() == own.get_image().get_data(),
+		"%s: %s is not from its sheet" % [plane, part.name])
+	var corners: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_check(corners.size() == (stack["LAYERS"] as Array).size() * 6, "%s: %s lacks a layer" % [plane, part.name])
+	_check(is_zero_approx(part.mesh.get_aabb().position.y) and is_zero_approx(part.position.y),
+		"%s: %s does not stand on the ground" % [plane, part.name])

@@ -1,5 +1,15 @@
 {
 	"SHEET": "res://assets/textures/Hillslingon.png",
+	"STACKS": {
+		"tree": {
+			"SHEET": "res://assets/worldmap/formation_battle.png",
+			"LAYERS": [
+				{"FRAME": [5, 21, 8, 11], "AT": [-4, 0]},
+				{"FRAME": [17, 14, 21, 17], "AT": [-11, 6]},
+				{"FRAME": [42, 18, 17, 13], "AT": [-9, 15]}
+			]
+		}
+	},
 	"PLANES": {
 		"grass": {
 			"TILES": {
@@ -21,7 +31,16 @@
 				".aabbaa..aabbaa.",
 				"................"
 			],
-			"SIDE": "s"
+			"SIDE": "s",
+			"PROPS": [
+				{"STACK": "tree", "AT": [8, 10]},
+				{"STACK": "tree", "AT": [58, 12]},
+				{"STACK": "tree", "AT": [112, 9]},
+				{"STACK": "tree", "AT": [168, 12]},
+				{"STACK": "tree", "AT": [247, 10]},
+				{"STACK": "tree", "AT": [248, 62]},
+				{"STACK": "tree", "AT": [247, 132]}
+			]
 		},
 		"desert": {
 			"TILES": {

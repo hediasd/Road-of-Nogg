@@ -10,7 +10,13 @@
 ##   SIDE    the characters repeated along the slab's sides, one cell tall
 ##   LINES   optional: thin lines around the battle tiles, in the colour of the sheet's PIXEL,
 ##           see-through by ALPHA. A plane whose tiles alternate needs none.
-##   PROPS   optional: a TILE standing up, the middle of its foot AT [x, y] ground pixels
+##   PROPS   optional: a TILE, or a STACK, standing up, the middle of its foot AT [x, y] ground
+##           pixels
+##
+## STACKS, beside the planes, are things of several pieces that stand as one sprite, a tree say.
+## A stack has a SHEET of its own and LAYERS, the farthest back first: each a FRAME on that sheet
+## and AT [x, y], where the frame's bottom left corner goes, in the sprite's own pixels, right of
+## the middle of its foot and up from the ground.
 ##
 ## Everything drawn is the sheet itself, whole, with each part reading its own place on it. It is
 ## a texture of the plane's own: the editor imports a picture anew, compressed and with other
@@ -29,6 +35,9 @@ const SIZE := Vector2(CELLS * CELL) * PIXEL
 const THICKNESS := CELL * PIXEL
 ## A prop is as large as a fighter drawn with as many pixels.
 const PROP_PIXEL := 0.03
+## How much nearer to the camera each layer of a stack is than the one behind it, in world
+## units: enough to never fight it for depth, too little to see.
+const LAYER_STEP := 0.004
 ## Where the battle tiles begin on the ground, in pixels: each side's three rows by five lanes.
 const TILE := 32
 const FIELDS: Array[Vector2i] = [Vector2i(16, 16), Vector2i(144, 16)]
@@ -74,12 +83,33 @@ static func problems(plane: Dictionary, sheet_size: Vector2i) -> PackedStringArr
 			out.append("GROUND row %d has %d cells, not %d" % [index, str(rows[index]).length(), CELLS.x])
 	var used: String = "".join(rows) + str(plane.get("SIDE", ""))
 	for prop: Dictionary in plane.get("PROPS", []):
-		used += str(prop["TILE"])
+		if not prop.has("STACK"):
+			used += str(prop["TILE"])
+		elif not stacks().has(prop["STACK"]):
+			out.append("there is no stack '%s'" % prop["STACK"])
 	for key in used:
 		if not tiles.has(key):
 			out.append("'%s' is used but is not in TILES" % key)
 	if str(plane.get("SIDE", "")).is_empty():
 		out.append("SIDE is missing")
+	return out
+
+
+## The stacks in the file, by name.
+static func stacks() -> Dictionary:
+	return _read().get("STACKS", {})
+
+
+## What is wrong with a stack, one line each; empty when it can be built.
+static func stack_problems(stack: Dictionary, sheet_size: Vector2i) -> PackedStringArray:
+	var out := PackedStringArray()
+	var layers: Array = stack.get("LAYERS", [])
+	if layers.is_empty():
+		out.append("LAYERS is missing")
+	for layer: Dictionary in layers:
+		var frame := _rect(layer.get("FRAME"))
+		if not frame.has_area() or not Rect2i(Vector2i.ZERO, sheet_size).encloses(frame):
+			out.append("layer %s is not on the sheet" % [layer.get("FRAME")])
 	return out
 
 
@@ -93,7 +123,7 @@ func build(plane_name: String) -> bool:
 	if plane.is_empty():
 		push_error("FormationPlane: there is no plane '%s' in %s" % [plane_name, FILE])
 		return false
-	_sheet = ImageTexture.create_from_image((load(_read()["SHEET"]) as Texture2D).get_image())
+	_sheet = _own_texture(_read()["SHEET"])
 	var wrong := problems(plane, Vector2i(_sheet.get_size()))
 	if not wrong.is_empty():
 		push_error("FormationPlane: '%s' cannot be built:\n%s" % [plane_name, "\n".join(wrong)])
@@ -101,9 +131,23 @@ func build(plane_name: String) -> bool:
 	_add_slab(plane)
 	if plane.has("LINES"):
 		_add_lines(plane["LINES"])
+	var stack_looks := {}
 	for prop: Dictionary in plane.get("PROPS", []):
-		_add_prop(_rect(plane["TILES"][prop["TILE"]]), Vector2(prop["AT"][0], prop["AT"][1]))
+		var at := Vector2(prop["AT"][0], prop["AT"][1])
+		if not prop.has("STACK"):
+			_add_prop(_rect(plane["TILES"][prop["TILE"]]), at)
+			continue
+		var stack_name: String = prop["STACK"]
+		if not stack_looks.has(stack_name):
+			stack_looks[stack_name] = _stack_look(stack_name)
+		if not stack_looks[stack_name].is_empty():
+			_add_stack(stack_name, stack_looks[stack_name], at)
 	return true
+
+
+## A sheet as a texture of the plane's own.
+static func _own_texture(path: String) -> Texture2D:
+	return ImageTexture.create_from_image((load(path) as Texture2D).get_image())
 
 
 func _add_slab(plane: Dictionary) -> void:
@@ -166,9 +210,52 @@ func _add_prop(frame: Rect2i, at: Vector2) -> void:
 	prop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	prop.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	prop.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	prop.position = Vector3(at.x * PIXEL - SIZE.x * 0.5, 0.0, at.y * PIXEL - SIZE.y * 0.5)
+	prop.position = _on_ground(at)
 	add_child(prop)
 	prop.name = "Prop_%d" % prop.get_index()
+
+
+## The mesh and material every copy of a stack shares: {"mesh", "material"}, or {} with an error
+## when it does not add up.
+func _stack_look(stack_name: String) -> Dictionary:
+	var stack: Dictionary = stacks()[stack_name]
+	var sheet := _own_texture(stack["SHEET"])
+	var wrong := stack_problems(stack, Vector2i(sheet.get_size()))
+	if not wrong.is_empty():
+		push_error("FormationPlane: the stack '%s' cannot be built:\n%s" % [stack_name, "\n".join(wrong)])
+		return {}
+	var tool := _begin()
+	var layers: Array = stack["LAYERS"]
+	for index in layers.size():
+		var frame := _rect(layers[index]["FRAME"])
+		var corner := Vector3(layers[index]["AT"][0], layers[index]["AT"][1] + frame.size.y, 0.0) * PROP_PIXEL
+		_add_quad(tool, Rect2(frame).grow(-UV_INSET), corner + Vector3.BACK * index * LAYER_STEP,
+			Vector3.RIGHT * frame.size.x * PROP_PIXEL, Vector3.DOWN * frame.size.y * PROP_PIXEL, Color.WHITE, sheet)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_texture = sheet
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	return {"mesh": tool.commit(), "material": material}
+
+
+## Turns its face to the camera about its foot, like every prop, all its layers as one.
+func _add_stack(stack_name: String, look: Dictionary, at: Vector2) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = look["mesh"]
+	node.material_override = look["material"]
+	# Culling knows the mesh only as it is before it turns.
+	node.extra_cull_margin = node.mesh.get_aabb().size.length()
+	node.position = _on_ground(at)
+	node.set_meta("stack", stack_name)
+	add_child(node)
+	node.name = "Stack_%d" % node.get_index()
+
+
+## A point of the ground, in ground pixels, in the plane's space.
+static func _on_ground(at: Vector2) -> Vector3:
+	return Vector3(at.x * PIXEL - SIZE.x * 0.5, 0.0, at.y * PIXEL - SIZE.y * 0.5)
 
 
 func _add_mesh(mesh_name: String, tool: SurfaceTool, see_through: bool) -> void:
@@ -195,10 +282,10 @@ static func _begin() -> SurfaceTool:
 
 
 func _add_quad(tool: SurfaceTool, frame: Rect2, at: Vector3, right: Vector3, down: Vector3,
-		tint: Color = Color.WHITE) -> void:
+		tint: Color = Color.WHITE, sheet: Texture2D = _sheet) -> void:
 	for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.DOWN]:
 		tool.set_color(tint)
-		tool.set_uv((frame.position + frame.size * corner) / _sheet.get_size())
+		tool.set_uv((frame.position + frame.size * corner) / sheet.get_size())
 		tool.add_vertex(at + right * corner.x + down * corner.y)
 
 

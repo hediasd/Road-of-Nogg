@@ -323,7 +323,10 @@ says `left`, which is after somebody has won, or on Esc in the team selection.
 
 `battle/formation/FormationPlane.gd` draws the ground of the formation battle
 from `data/formation_planes.json`: each plane is a text grid of tiles of one
-sheet, plus its sides, tile lines and the things on its rim. A battle opened
+sheet, plus its sides, tile lines and the things on its rim. A thing of several
+pieces, such as a tree, is one of the file's `STACKS`: layers from
+`assets/worldmap/formation_battle.png`, the formation battle's own sheet, that
+stand and turn to the camera as one sprite. A battle opened
 without a plane stands on `FormationPlane.DEFAULT`.
 
 | Concern | Owner | Notes |
