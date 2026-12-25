@@ -21,6 +21,15 @@
 ##    key gives it a turn. `play` shows a list written by hand with an event of every kind,
 ##    each signalled once and in time, without the rules changing. `act` plays a real
 ##    action there, and leaving in the middle of one is safe.
+## 9. MOMENTS. F9 in the middle of an action saves the battle as a case that the Lab finds.
+##    Its station puts up what the battle showed before that action, summons and fallen
+##    included, and plays it with the same events to the same end. It stops before any
+##    command, goes on by hand, and says so when a moment no longer fits.
+##
+## With `-- --keep` it checks nothing and records the kept case KEPT anew. Do that when the
+## Lab's check says that this case no longer opens:
+##
+##   ./Godot_v4.4-stable_win64.exe --headless --disable-crash-handler --path . --script res://checks/battle/probe_formation_battle.gd --rendering-method gl_compatibility --audio-driver Dummy -- --keep
 
 extends SceneTree
 
@@ -30,7 +39,10 @@ const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const AI = preload("res://battle/formation/FormationAI.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+const LabCase = preload("res://tools/lab/LabCase.gd")
+const Paths = preload("res://battle/BattleOutputPaths.gd")
 const SCENE := "res://scenes/FormationBattle.tscn"
+const KEPT := "res://tools/lab/cases/moment_summon_and_fall.json"
 
 const MARKER_OK := "FORMATION_BATTLE_OK"
 const MARKER_FAIL := "FORMATION_BATTLE_FAILURE"
@@ -81,6 +93,10 @@ func _run() -> void:
 			"events": events}))
 	_scene._number_layer.child_entered_tree.connect(func(_node: Node) -> void: _numbers += 1)
 	await _frames(3)
+	if OS.get_cmdline_user_args().has("--keep"):
+		await _keep()
+		quit(0 if failures.is_empty() else 1)
+		return
 	await _check_selection()
 	await _check_turn()
 	await _check_area()
@@ -89,6 +105,7 @@ func _run() -> void:
 	await _check_whole_battle()
 	await _check_windows()
 	await _check_still()
+	await _check_moment()
 	_finish()
 
 
@@ -602,6 +619,244 @@ func _check_still() -> void:
 	_scene.open_selection()
 
 
+# --- 9 ---
+
+
+func _check_moment() -> void:
+	var before := _saved_moments()
+	_key(KEY_F9)
+	_require(_scene._phase == Battle.PHASE_SELECT and _saved_moments() == before, "F9 saves on the selection screen")
+
+	# A dozen turns: a step and back, a summon, falls. Snowzilla is strong enough for those.
+	var roster: Array = _scene.pool.roster([SNOWZILLA, KRAKEN]) + Battle.ENEMIES
+	roster[0]["level"] = 30
+	_scene.spell_table = TABLE
+	_scene.order = AI.ORDER_WEAKEST
+	_log.clear()
+	# The still boards before this left it off.
+	_scene._stage.orbit_enabled = true
+	_scene.start_battle(roster)
+	await _my_turn(1)
+	_scene._menu.select(Battle.MENU_MOVE)
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	await _until(Battle.PHASE_COMMAND)
+	_key(KEY_ESCAPE)
+	await _until(Battle.PHASE_COMMAND)
+	_open_spell(TURRET_SPELL)
+	_key(KEY_ENTER)
+	_key(KEY_ENTER)
+	_key(KEY_A)
+	# The rules have taken an action, and the screen does not show any of it yet.
+	var saved := {}
+	var note := func(_actor: int, _action: String, _aim: Variant, events: Array) -> void:
+		saved.merge({"shown": _shown(_scene), "events": var_to_str(events),
+			"fighters": var_to_str(_scene.rules.fighters)}, true)
+	_scene.acted.connect(note)
+	while _scene._phase != Battle.PHASE_OVER and not (_log.size() > 12 and saved.has("shown")
+			and _seen_before_last(Rules.EVENT_SUMMON) and _seen_before_last(Rules.EVENT_DOWN)):
+		await process_frame
+	_scene.acted.disconnect(note)
+	_require(_scene._phase == Battle.PHASE_BUSY, "the battle was over before a moment could be saved")
+	_key(KEY_F9)
+	var told: String = _scene._prompt.line
+	var case_name := told.trim_prefix("Saved as ").trim_suffix(".")
+	_require(_saved_moments() == before + 1 and told.begins_with("Saved as moment_"), "F9 says '%s'" % told)
+	while _scene._notice != "":
+		await process_frame
+	_require(_scene._prompt.line == _scene._line and _scene._line != told, "the prompt still tells of the moment")
+	_key(KEY_R)
+	_scene.spell_table = {}
+	_scene.order = AI.ORDER_ANY
+
+	var found := LabCase.find(case_name)
+	_require(found.size() == 1, "the Lab does not find %s" % case_name)
+	if found.is_empty():
+		return
+	var case := LabCase.read(found[0])
+	DirAccess.remove_absolute(found[0])
+	_require(not case.has("problem") and case["view"] == [VIEWS[0].x, VIEWS[0].y], "the case is %s" % [case])
+	var text: String = case["setup"]["moment"]
+	var moment: Dictionary = str_to_var(text)
+	var history: Array = moment["history"]
+	var last := history.size() - 1
+	_require(history[last]["do"] == "act" and moment["traces"].size() == history.size() + 1, "the moment ends in %s"
+		% [history[last]])
+
+	# Before the last action, and that action.
+	var station := await _open_moment(text)
+	if station.problem != "":
+		return
+	var battle = station._battle
+	_require(battle._phase == Battle.PHASE_STILL and battle._actor == history[last]["id"]
+		and battle.rules.history.size() == last, "it does not stand before the last action")
+	_require(moment["clock"] > 0.0 and battle._stage.orbit_enabled and absf(battle._stage._orbit_t - moment["clock"]) < 5.0,
+		"the camera is at %.2f s of its orbit, not %.2f" % [battle._stage._orbit_t, moment["clock"]])
+	var shown := _shown(battle)
+	_require(shown == saved["shown"], "it shows %s, not %s" % [shown, saved["shown"]])
+	_require(shown.values().any(func(unit: Array) -> bool: return not unit[2]) and shown.size() > roster.size(),
+		"nobody has fallen, or the summon is missing")
+	var again := {}
+	battle.acted.connect(func(_actor: int, _action: String, _aim: Variant, events: Array) -> void:
+		again.merge({"events": var_to_str(events), "fighters": var_to_str(battle.rules.fighters)}))
+	var beats: Array[String] = []
+	station.beat.connect(func(what: String, _detail: String) -> void: beats.append(what))
+	await station.play()
+	_require(again.get("events") == saved["events"], "the action goes %s, not %s" % [again.get("events"), saved["events"]])
+	_require(again.get("fighters") == saved["fighters"], "the fighters are other ones after it")
+	_require(not beats.is_empty() and not beats.has("differs"), "it plays %s" % [beats])
+	await _close_moment(station)
+
+	# Any other command to stop before: the rules stand and end there as they did.
+	var undo: int = history.find_custom(func(command: Dictionary) -> bool: return command["do"] == "undo")
+	_require(undo != -1, "no step was taken back")
+	for stop: int in [0, undo - 1, undo, last + 1]:
+		station = await _open_moment(text, {"before": stop})
+		_require(station._battle != null and Battle.trace(station._battle.rules) == moment["traces"][stop],
+			"stopped before command %d it is elsewhere" % stop)
+		await station.play()
+		var end: int = station._battle.rules.history.size()
+		_require(Battle.trace(station._battle.rules) == moment["traces"][end] and (stop > last or
+			history[end - 1]["do"] == "act"), "played from command %d it ends elsewhere, at %d" % [stop, end])
+		await _close_moment(station)
+
+	# On by hand, after the action and instead of it.
+	for then: String in ["both", "hand"]:
+		station = await _open_moment(text, {"then": then})
+		battle = station._battle
+		await station.play()
+		_require(battle._phase == Battle.PHASE_COMMAND and battle._menu.visible and not battle.auto_team_a
+			and battle.order == AI.ORDER_WEAKEST, "%s: it does not wait for a command" % then)
+		_key(KEY_ENTER, station.get_viewport())
+		_require(battle._spell_window.visible, "%s: keys do not reach it" % then)
+		await _close_moment(station)
+
+	# Changed since. Where it still is the same battle, it opens.
+	var changed := moment.duplicate(true)
+	changed["traces"][undo + 1] += 1
+	await _refuses(var_to_str(changed), {}, "leads elsewhere")
+	station = await _open_moment(var_to_str(changed), {"before": undo - 1, "then": "hand"})
+	await _close_moment(station)
+	changed = moment.duplicate(true)
+	changed["traces"][last + 1] += 1
+	station = await _open_moment(var_to_str(changed))
+	beats.clear()
+	station.beat.connect(func(what: String, _detail: String) -> void: beats.append(what))
+	await station.play()
+	_require(beats.has("differs"), "an action that goes differently now does not say so")
+	await _close_moment(station)
+	print("FORMATION_BATTLE the errors that follow, down to the marker, are asked for")
+	changed = moment.duplicate(true)
+	changed["history"][last]["action"] = "No Such Spell"
+	await _refuses(var_to_str(changed), {}, "they refuse")
+	station = await _open_moment(var_to_str(changed), {"then": "hand"})
+	await _close_moment(station)
+	changed["table"]["No Such Spell"] = {}
+	await _refuses(var_to_str(changed), {}, "cannot begin")
+	await _refuses("no moment", {}, "no saved moment")
+
+
+## Whether an action before the last one had such an event.
+func _seen_before_last(kind: String) -> bool:
+	return _log.slice(0, -1).any(func(entry: Dictionary) -> bool: return (entry["events"] as Array).any(
+		func(event: Dictionary) -> bool: return event["kind"] == kind))
+
+
+func _saved_moments() -> int:
+	var folder := Paths.pathFor(Paths.LAB, LabCase.MOMENTS)
+	return DirAccess.get_files_at(folder).size() if DirAccess.dir_exists_absolute(folder) else 0
+
+
+## Of every unit: tile, where it stands, whether it is seen, and its board's HP and state.
+func _shown(battle) -> Dictionary:
+	var out := {}
+	for id: int in battle.playback.units:
+		var unit: Dictionary = battle.playback.units[id]
+		out[id] = [unit["tile"], unit["rest"], unit["root"].visible, battle._boards.shown_hp(id),
+			battle._boards.is_down(id)]
+	return out
+
+
+## The Lab's station for a moment, opened in a screen of its own.
+func _open_moment(text: String, more: Dictionary = {}, opens: bool = true) -> Node:
+	var station: Node = LabCase.stations()["moment"].new()
+	var given := {"moment": text}
+	given.merge(more)
+	var misfits := LabCase.fit(station, given)
+	_require(misfits.is_empty(), "the case does not fit its station: %s" % [misfits])
+	var screen := SubViewport.new()
+	screen.size = VIEWS[0]
+	screen.own_world_3d = true
+	root.add_child(screen)
+	screen.add_child(station)
+	await station.open(station.setup)
+	_require(not opens or station.problem == "", "before %s it does not open: %s" % [more, station.problem])
+	return station
+
+
+func _close_moment(station: Node) -> void:
+	station.close()
+	station.get_parent().queue_free()
+	await _frames(2)
+
+
+## It says why, and puts nothing up.
+func _refuses(text: String, more: Dictionary, words: String) -> void:
+	var station := await _open_moment(text, more, false)
+	_require(station.problem.contains(words) and station.get_child_count() == 0,
+		"where '%s' was wanted it says '%s' and shows %d things" % [words, station.problem, station.get_child_count()])
+	await station.play()
+	await _close_moment(station)
+
+
+## Plays out by rote a battle that hardly depends on the data, and keeps it as KEPT: the
+## Kraken Summoner summons, Snowzilla is strong enough to fell a foe with any blow, and the
+## Healer Mage casts on where that one stood. The others only defend. The traces are left
+## out, so the case goes on opening when a number changes, as long as the rules take its
+## commands.
+func _keep() -> void:
+	var roster: Array = _scene.pool.roster([SNOWZILLA, KRAKEN, HEALER]) + Battle.ENEMIES
+	roster[0]["level"] = 99
+	_scene.spell_table = {TURRET_SPELL: TABLE[TURRET_SPELL]}
+	_require(_scene.stand(roster), "the fighters are refused")
+	var rules = _scene.rules
+	var foe := 3
+	for turn in 40:
+		await _scene.take({"do": "turn"})
+		var id: int = rules.current_id
+		var summoned: bool = rules.fighters.size() > roster.size()
+		var ends: bool = id == 2 and summoned and not rules.is_alive(foe)
+		var action := Rules.ACTION_DEFEND
+		var aim: Variant = null
+		if ends:
+			action = "Holy Cross"
+			aim = rules.fighter(foe)["tile"]
+		elif id == 0 and rules.is_alive(foe):
+			action = Rules.ACTION_PUNCH
+			aim = foe
+		elif id == 1 and not summoned:
+			action = TURRET_SPELL
+			aim = Vector2i(0, 4)
+		elif rules.is_turret(id):
+			action = rules.actions_for(id)[0]
+			aim = rules.legal_aims(id, action)[0]
+		await _scene.take({"do": "act", "id": id, "action": action, "aim": aim})
+		if ends:
+			break
+	_require(_last()["action"] == "Holy Cross", "the battle did not come to its last action")
+	var path: String = _scene.save_moment()
+	var case := LabCase.read(path)
+	DirAccess.remove_absolute(path)
+	var moment: Dictionary = str_to_var(case["setup"]["moment"])
+	moment.erase("traces")
+	case["setup"]["moment"] = var_to_str(moment)
+	case["title"] = "A summon stands and a fighter has fallen"
+	LabCase.write(KEPT, case)
+	for failure in failures:
+		printerr("%s: %s" % [MARKER_FAIL, failure])
+	print("FORMATION_BATTLE kept %s" % KEPT)
+
+
 ## An event as `FormationRules` writes it, from unit 1.
 func _event(kind: String, target: int, more: Dictionary = {}) -> Dictionary:
 	var event := {"kind": kind, "actor": 1, "target": target, "amount": 0, "crit": false, "spell": "",
@@ -732,13 +987,13 @@ func _frames(count: int) -> void:
 		await process_frame
 
 
-func _key(code: Key) -> void:
+func _key(code: Key, screen: Viewport = root) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = code
 		event.physical_keycode = code
 		event.pressed = pressed
-		root.push_input(event, true)
+		screen.push_input(event, true)
 
 
 func _point(at: Vector2) -> void:

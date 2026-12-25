@@ -22,7 +22,8 @@
 ##
 ## `stand` puts a roster up without a battle, for looking at one thing: `act` then
 ## takes an action with the rules and plays it, and `play` plays a list of events
-## that may be written by hand.
+## that may be written by hand. It also puts up a battle the rules already hold in the
+## middle; `take` then plays one more of its commands, and `go_on` makes it a battle again.
 ##
 ## Every battle has a generation number. Whatever waits (a timer, a tween) checks
 ## it when it wakes, so leaving a battle in the middle of a turn is always safe.
@@ -30,7 +31,8 @@
 ## Keys: arrows, Enter/Space and Esc; the mouse points, clicks and, with the right
 ## button, goes back. Esc on the main menu takes the step back, and gives the
 ## team back to the player while it is on Auto. A switches Auto, R returns to team
-## selection, O stops the camera's orbit, F1 shows the keys.
+## selection, O stops the camera's orbit, F1 shows the keys. Run from the project, F9
+## saves the moment for the Lab (`tools/lab/`), which reopens it.
 
 extends Node
 
@@ -48,6 +50,7 @@ const SpellWindowScript = preload("res://battle/formation/FormationSpellWindow.g
 const CanvasScript = preload("res://battle/formation/FormationCanvas.gd")
 const OptionsScript = preload("res://battle/formation/FormationOptionsWindow.gd")
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
+const Paths = preload("res://battle/BattleOutputPaths.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
@@ -100,6 +103,13 @@ const BETWEEN_TURNS := 0.15
 ## Room the camera leaves between the board and a window or the prompt, in HUD pixels;
 ## the feet bars hang about this far below a unit's feet.
 const CAMERA_ROOM_GAP := 8
+
+## Where saved moments go, under the Lab's output, and the seconds of the action at which
+## the Lab takes its pictures of one.
+const MOMENTS := "moments"
+const MOMENT_SHOTS := [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
+## How long the prompt tells that one was saved.
+const NOTICE_TIME := 2.0
 
 const PHASE_SELECT := "select"
 const PHASE_BUSY := "busy"
@@ -166,6 +176,11 @@ var _pointer := Vector2(-1.0, -1.0)
 var _actor := -1
 ## What the action now playing lands on: {"team", "tiles"} or {}.
 var _landing := {}
+## The camera's orbit clock when the last action began, or -1 while the orbit was off.
+var _acted_at := -1.0
+## What the prompt says, and what it tells instead for a moment, or "".
+var _line := ""
+var _notice := ""
 
 
 func _ready() -> void:
@@ -216,13 +231,22 @@ func start_battle(roster: Array) -> void:
 ## only O and F1 work. `actor` stands stepped forward, as on its turn, with the camera
 ## already on it; -1 for nobody, and the whole board. The camera does not orbit until O
 ## is pressed. Returns false, on the selection screen, when the rules refuse the roster.
-func stand(roster: Array, actor: int = -1, seed_value: int = 1) -> bool:
+##
+## An empty roster puts up the battle that `rules` holds, as far as it has got, say after
+## `FormationRules.replay`: everyone where they are now, summons too, the fallen out of
+## sight, and whoever has the turn stepped forward. With a `clock` the camera orbits, from
+## that second of the orbit on.
+func stand(roster: Array, actor: int = -1, seed_value: int = 1, clock: float = -1.0) -> bool:
 	_phase = PHASE_STILL
+	if roster.is_empty() and _turn_is_open():
+		actor = rules.current_id
 	if not _put_up(roster, seed_value, actor):
 		return false
 	_set_prompt("")
 	_refresh_marks()
-	_stage.orbit_enabled = false
+	_stage.orbit_enabled = clock >= 0.0
+	if _stage.orbit_enabled:
+		_stage._orbit_t = clock
 	_frame_camera()
 	_stage.snap()
 	# `snap` keeps the speed of the glide it cuts short, which would carry the camera off.
@@ -235,7 +259,8 @@ func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
 	_generation += 1
 	_clear_battle()
 	_select.close()
-	if not rules.setup(roster, seed_value, spell_table):
+	var goes_on: bool = roster.is_empty() and not rules.fighters.is_empty()
+	if not goes_on and not rules.setup(roster, seed_value, spell_table):
 		open_selection()
 		return false
 	_actor = actor
@@ -243,6 +268,7 @@ func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
 	for entry: Dictionary in rules.fighters:
 		var id := int(entry["id"])
 		playback.put(entry, id == actor)
+		playback.root(id).visible = rules.is_alive(id)
 		sprites[id] = (playback.units[id]["sprite"] as Sprite3D).texture
 	_boards.setup(_stage.camera(), playback.units, rules.fighters, sprites)
 	return true
@@ -253,6 +279,8 @@ func _put_up(roster: Array, seed_value: int, actor: int = -1) -> bool:
 func _clear_battle() -> void:
 	_actor = -1
 	_landing = {}
+	_acted_at = -1.0
+	_notice = ""
 	_pointing = false
 	auto_team_a = false
 	_auto_tag.visible = false
@@ -275,14 +303,29 @@ func _next_turn(generation: int) -> void:
 		_refresh_marks()
 		_set_prompt("%s wins. Enter: choose a team." % ("Your team" if winner == TEAM_A else "The enemy"))
 		return
-	var id: int = rules.begin_turn()
-	_actor = id
+	if await _begin_turn():
+		_ask(rules.current_id, generation)
+
+
+## The next unit has its turn and steps forward. Returns false when the battle was left
+## meanwhile.
+func _begin_turn() -> bool:
+	var generation := _generation
+	_actor = rules.begin_turn()
 	# Again, since a Defend ends as its turn begins.
 	_boards.sync(rules.fighters)
 	_refresh_marks()
-	await playback.step(id, true)
-	if generation != _generation:
-		return
+	await playback.step(_actor, true)
+	return generation == _generation
+
+
+## Whether a unit has begun its turn and not acted yet.
+func _turn_is_open() -> bool:
+	return not rules.history.is_empty() and rules.history[-1]["do"] != "act"
+
+
+## The unit whose turn it is waits for the player's command, or acts on its own.
+func _ask(id: int, generation: int) -> void:
 	if _is_mine(id):
 		_phase = PHASE_COMMAND
 		_menu_index = MENU_ACTION
@@ -328,6 +371,7 @@ func _perform(actor: int, action: String, aim: Variant, generation: int) -> void
 ## Takes an action with the rules and plays it as on the unit's turn, up to its step
 ## back. Returns its events; none, with an error, when the rules refused it.
 func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
+	_acted_at = _stage._orbit_t if _stage.orbit_enabled else -1.0
 	var landing: Dictionary = rules.affected(actor, action, aim)
 	_announce(actor, action, landing)
 	var events: Array[Dictionary] = rules.act(actor, action, aim)
@@ -336,6 +380,33 @@ func act(actor: int, action: String, aim: Variant = null) -> Array[Dictionary]:
 		_boards.sync(rules.fighters)
 		await playback.step(actor, false)
 	return events
+
+
+## Takes one command, as `FormationRules.history` holds it, and plays it as the battle did.
+func take(command: Dictionary) -> void:
+	match command["do"]:
+		"turn":
+			await _begin_turn()
+		"move":
+			await _walk(rules.move(command["id"], command["tile"]))
+		"undo":
+			await _walk(rules.undo_move(command["id"]))
+		"act":
+			await act(command["id"], command["action"], command["aim"])
+
+
+## Turns a board `stand` put up into a battle that goes on from there, the player's fighters
+## by hand: whoever has the turn takes it, or the next one begins. Returns when one of the
+## player's waits for its command, or the battle is over or left.
+func go_on() -> void:
+	var generation := _generation
+	_phase = PHASE_BUSY
+	if _turn_is_open():
+		_ask(rules.current_id, generation)
+	else:
+		_next_turn(generation)
+	while generation == _generation and not _phase in PLAYER_PHASES + [PHASE_OVER]:
+		await get_tree().process_frame
 
 
 ## Plays a list of events on a board `stand` put up, as on the turn of `actor`, up to its
@@ -411,6 +482,74 @@ func action_line(action: String, landing: Dictionary, before: String = "") -> St
 
 func _pause(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
+
+
+# --- Moments -----------------------------------------------------------------
+
+## Writes the battle so far as a case of the Lab's `moment` station and tells its name on
+## the prompt. Returns the file's path, or "" with an error.
+##
+## The text under "moment" is `FormationRules.moment` with these added:
+##   traces  `trace` before every command, and now. A replay that comes to another one is
+##           not this battle any more.
+##   order   the orders of the player's side, which its summons go by
+##   clock   where the camera's orbit was when the last action began, or -1
+func save_moment() -> String:
+	var moment: Dictionary = str_to_var(rules.moment())
+	moment["traces"] = _traces(moment["history"])
+	moment["order"] = order
+	moment["clock"] = _acted_at
+	var title := "Saved in round %d" % rules.round_number
+	for command: Dictionary in moment["history"]:
+		if command["do"] == "act":
+			title = "Saved in round %d, after %s: %s" % [rules.round_number, rules.fighter(command["id"])["label"],
+				rules.action_label(command["action"])]
+	var number := 1
+	while FileAccess.file_exists(_moment_path(number)):
+		number += 1
+	var path := _moment_path(number)
+	Paths.ensureParent(path)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_error("FormationBattle: cannot write %s" % path)
+		_tell("This moment could not be saved.")
+		return ""
+	file.store_string(JSON.stringify({"station": "moment", "title": title, "view": [_view().x, _view().y],
+		"setup": {"moment": var_to_str(moment)}, "shots": MOMENT_SHOTS}, "\t", false) + "\n")
+	_tell("Saved as %s." % path.get_file().get_basename())
+	return path
+
+
+static func _moment_path(number: int) -> String:
+	return Paths.pathFor(Paths.LAB, MOMENTS).path_join("moment_%d.json" % number)
+
+
+## From a replay, except the last, which is the battle's own. So the file shows it too when
+## the replay does not lead here.
+func _traces(history: Array) -> Array[int]:
+	var out: Array[int] = []
+	var again := RulesScript.new()
+	if again.replay(rules.moment(), 0):
+		for command: Dictionary in history:
+			out.append(trace(again))
+			if not again._replay_command(command):
+				return out
+		out.append(trace(rules))
+	return out
+
+
+## What shows of a battle's state, as one number: the round, whose turn it is, and every
+## unit's tile, HP and guard.
+static func trace(of: RulesScript) -> int:
+	var seen: Array = [of.round_number, of.current_id]
+	for unit in of.fighters:
+		seen.append([unit["tile"], unit["hp"], unit["defending"]])
+	return str(seen).hash()
+
+
+## Whether this is no exported game, which has neither the Lab nor a folder to save to.
+static func _runs_from_project() -> bool:
+	return not OS.has_feature("template")
 
 
 # --- Units -------------------------------------------------------------------
@@ -595,7 +734,8 @@ func _build_ui() -> void:
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 2)
 	_help.visible = false
-	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   F1 hide this"
+	_help.text = "Arrows, Enter, Esc, or the mouse (right button: back)\nA auto   R team selection   O orbit   %sF1 hide this" \
+		% ("F9 save this moment   " if _runs_from_project() else "")
 	ui.add_child(_help)
 
 	_layout_ui()
@@ -852,7 +992,20 @@ func _prompt_bottom() -> float:
 
 
 func _set_prompt(text: String) -> void:
+	_line = text
+	if _notice == "":
+		_prompt.set_line(text)
+
+
+## Tells something on the prompt for a moment. What the prompt is given meanwhile shows
+## after it.
+func _tell(text: String) -> void:
+	_notice = text
 	_prompt.set_line(text)
+	await _pause(NOTICE_TIME)
+	if _notice == text:
+		_notice = ""
+		_prompt.set_line(_line)
 
 
 ## The main menu, for the acting fighter as it stands now.
@@ -1183,6 +1336,8 @@ func _battle_key(key: Key) -> bool:
 		set_auto(not auto_team_a)
 	elif key == KEY_R:
 		open_selection()
+	elif key == KEY_F9 and _runs_from_project():
+		save_moment()
 	else:
 		return false
 	return true

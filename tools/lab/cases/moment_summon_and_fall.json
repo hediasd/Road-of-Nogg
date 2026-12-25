@@ -1,0 +1,22 @@
+{
+	"station": "moment",
+	"title": "A summon stands and a fighter has fallen",
+	"view": [
+		1280,
+		720
+	],
+	"setup": {
+		"moment": "{\n\"clock\": -1.0,\n\"history\": Array[Dictionary]([{\n\"do\": \"turn\"\n}, {\n\"action\": \"Corrupting Splatter\",\n\"aim\": Vector2i(0, 4),\n\"do\": \"act\",\n\"id\": 1\n}, {\n\"do\": \"turn\"\n}, {\n\"action\": \"defend\",\n\"aim\": null,\n\"do\": \"act\",\n\"id\": 6\n}, {\n\"do\": \"turn\"\n}, {\n\"action\": \"Punch\",\n\"aim\": 3,\n\"do\": \"act\",\n\"id\": 0\n}, {\n\"do\": \"turn\"\n}, {\n\"action\": \"defend\",\n\"aim\": null,\n\"do\": \"act\",\n\"id\": 4\n}, {\n\"do\": \"turn\"\n}, {\n\"action\": \"defend\",\n\"aim\": null,\n\"do\": \"act\",\n\"id\": 5\n}, {\n\"do\": \"turn\"\n}, {\n\"action\": \"Holy Cross\",\n\"aim\": Vector2i(0, 2),\n\"do\": \"act\",\n\"id\": 2\n}]),\n\"order\": \"any\",\n\"roster\": [{\n\"extra_spells\": [],\n\"label\": \"A1\",\n\"level\": 99,\n\"monster\": \"Snowzilla\",\n\"team\": 0,\n\"texture\": \"res://assets/textures/Ice Golem.png\",\n\"tile\": Vector2i(0, 2)\n}, {\n\"extra_spells\": [],\n\"frame\": Rect2i(96, 0, 48, 32),\n\"label\": \"A2\",\n\"level\": 1,\n\"monster\": \"Kraken Summoner\",\n\"team\": 0,\n\"texture\": \"res://assets/textures/Croak.png\",\n\"tile\": Vector2i(2, 2)\n}, {\n\"extra_spells\": [],\n\"label\": \"A3\",\n\"level\": 1,\n\"monster\": \"Healer Mage\",\n\"team\": 0,\n\"texture\": \"res://assets/textures/Pot Girl.png\",\n\"tile\": Vector2i(2, 1)\n}, {\n\"frame\": Rect2i(0, 0, 48, 32),\n\"label\": \"B1\",\n\"monster\": \"Lilypad Tender\",\n\"team\": 1,\n\"texture\": \"res://assets/textures/Croak.png\",\n\"tile\": Vector2i(0, 2)\n}, {\n\"label\": \"B2\",\n\"monster\": \"Snowzilla\",\n\"team\": 1,\n\"texture\": \"res://assets/textures/Ice Golem.png\",\n\"tile\": Vector2i(0, 1)\n}, {\n\"frame\": Rect2i(64, 80, 32, 32),\n\"label\": \"B3\",\n\"monster\": \"Megidos\",\n\"team\": 1,\n\"texture\": \"res://assets/textures/Hillslingon.png\",\n\"tile\": Vector2i(0, 3)\n}, {\n\"frame\": Rect2i(96, 0, 48, 32),\n\"label\": \"B4\",\n\"monster\": \"Kraken Summoner\",\n\"team\": 1,\n\"texture\": \"res://assets/textures/Croak.png\",\n\"tile\": Vector2i(2, 2)\n}],\n\"seed\": 1,\n\"table\": {\n\"Corrupting Splatter\": {\n\"SUMMON\": {\n\"BEHAVIOUR\": \"turret\",\n\"MONSTER\": \"Humility\"\n}\n}\n}\n}"
+	},
+	"shots": [
+		0,
+		0.25,
+		0.5,
+		1,
+		1.5,
+		2,
+		2.5,
+		3,
+		4
+	]
+}
