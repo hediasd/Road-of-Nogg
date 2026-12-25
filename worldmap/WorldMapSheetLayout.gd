@@ -1,9 +1,9 @@
 ## A world map laid out as data: which piece of a biome sheet goes where.
 ##
 ## The layout file (`data/worldmap/maps/<map>.json`) names pieces; the pixels stay on the sheet.
-## `read()` puts ground, decals and props together into one picture IN MEMORY, from the sheet as it
-## is on disk at that moment, and hands the path and the level buttons over as positions, because
-## they are drawn as their own objects. Nothing here writes a file. The format is described in
+## `read()` puts ground, decals and flat props together into one picture IN MEMORY, from the sheet as
+## it is on disk at that moment, and hands the path, the level buttons and the props that stand up
+## over as positions, because they are drawn as their own objects. Nothing here writes a file. The format is described in
 ## `docs/WORLDMAP_DESIGN.md` §14.
 ##
 ## Every mistake in the file is an error and no map: a piece that quietly went missing would only
@@ -18,7 +18,7 @@ const FORMAT_VERSION := 1
 const TILE := Uniforms.TILE_PIXELS
 const CEL := Uniforms.CEL_PIXELS
 ## What a part of a FOLD can be.
-const SHAPES := ["box", "flat"]
+const SHAPES := ["box", "round", "flat"]
 ## The quarters of a ground tile as a cel names them: "012c" is the bottom-left of ground tile 012.
 const QUARTERS := {
 	"a": Vector2i(0, 0), "b": Vector2i(1, 0),
@@ -28,7 +28,7 @@ const QUARTERS := {
 
 ## Reads a layout and assembles its map. On success:
 ##
-## - `image`: ground, decals and props, one opaque RGBA8 picture of `map_px` pixels.
+## - `image`: ground, decals and flat props, one opaque RGBA8 picture of `map_px` pixels.
 ## - `map_px`: Vector2i.
 ## - `pieces`: what the caller draws itself.
 ##   - `sheet`: the sheet's Image, read once, so pieces and ground come from the same save.
@@ -38,6 +38,8 @@ const QUARTERS := {
 ##   - `buttons`: one per level button, in layout order: `id`, `frame` (Rect2i on the sheet),
 ##     `fold` (how that drawing becomes a solid, see `_foldOf`) and `centre` (Vector2, map pixels;
 ##     a whole number is the edge between two pixels).
+##   - `buildings`: one per prop whose piece has a FOLD, in layout order: `piece`, `frame`, `rect`
+##     (where its drawing lies on the map) and `fold`.
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -59,9 +61,14 @@ static func read(path: String) -> Dictionary:
 	var mapPx: Vector2i = tiles * TILE
 	var image := Image.create(mapPx.x, mapPx.y, false, Image.FORMAT_RGBA8)
 	_layGround(layout.get("GROUND"), tiles, sheet, image, errors)
+	var buildings: Array[Dictionary] = []
 	for list in ["DECALS", "PROPS"]:
 		for placed in _place(layout, list, sheet, mapPx, errors):
-			image.blend_rect(sheet["image"], placed["frame"], placed["rect"].position)
+			if sheet["entries"][placed["piece"]].has("FOLD"):
+				placed["fold"] = _foldOf(placed["piece"], placed["frame"], list, sheet, errors)
+				buildings.append(placed)
+			else:
+				image.blend_rect(sheet["image"], placed["frame"], placed["rect"].position)
 	var pathTiles := _place(layout, "PATH", sheet, mapPx, errors)
 	var buttons := _placeButtons(layout, sheet, mapPx, errors)
 	if not errors.is_empty():
@@ -76,6 +83,7 @@ static func read(path: String) -> Dictionary:
 			"sheet_path": sheet["path"],
 			"path": pathTiles,
 			"buttons": buttons,
+			"buildings": buildings,
 		},
 	}
 
@@ -101,6 +109,21 @@ static func loadSheet(path: String) -> Image:
 	image.clear_mipmaps()
 	image.convert(Image.FORMAT_RGBA8)
 	return image
+
+
+## The FOLD of one piece as `WorldMapBuildings.solid` takes it, for a caller that raises a piece no
+## map has placed. Empty when it has none or it is wrong.
+static func foldFor(descriptorPath: String, id: String) -> Array[Dictionary]:
+	var errors := PackedStringArray()
+	var sheet := _openSheet(descriptorPath, errors)
+	var frame := _frameOf(id, ["prop"], descriptorPath, sheet, errors) if errors.is_empty() else Rect2i()
+	var fold: Array[Dictionary] = []
+	if frame.has_area():
+		fold = _foldOf(id, frame, descriptorPath, sheet, errors)
+	if not errors.is_empty():
+		push_warning("WorldMapSheetLayout: %s" % "\n  ".join(errors))
+		return []
+	return fold
 
 
 ## The descriptor's entries by ID plus the sheet's pixels: `{image, path, biome, entries}`.
@@ -212,8 +235,8 @@ static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i
 	return placed
 
 
-## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof}` per part, `rect` in the
-## drawing's own pixels. The shapes are described in `docs/WORLDMAP_DESIGN.md` §14. Every painted
+## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor}` per part, in
+## the drawing's own pixels. The shapes are described in `docs/WORLDMAP_DESIGN.md` §14. Every painted
 ## pixel must belong to exactly one part, or the solid would lose or repeat some of the drawing.
 static func _foldOf(id: String, frame: Rect2i, where: String, sheet: Dictionary,
 		errors: PackedStringArray) -> Array[Dictionary]:
@@ -234,10 +257,14 @@ static func _foldOf(id: String, frame: Rect2i, where: String, sheet: Dictionary,
 			return []
 		if shape != "flat" and (roof < 1 or roof >= rect.size.y):
 			errors.append("%s: ROOF must leave at least one row of roof and one of wall" % part)
+		var floorPx := _pair(raw.get("FLOOR"))
+		if shape == "round" and (not _isPair(raw.get("FLOOR")) or not Rect2i(Vector2i.ZERO, frame.size).has_point(floorPx)
+				or image.get_pixelv(frame.position + floorPx).a == 0.0):
+			errors.append("%s: FLOOR must be a painted pixel of the drawing" % part)
 		for y in range(rect.position.y, rect.end.y):
 			for x in range(rect.position.x, rect.end.x):
 				owners[Vector2i(x, y)] = int(owners.get(Vector2i(x, y), 0)) + 1
-		fold.append({"shape": shape, "rect": rect, "roof": roof})
+		fold.append({"shape": shape, "rect": rect, "roof": roof, "floor": floorPx})
 	if not fold.is_empty():
 		for y in frame.size.y:
 			for x in frame.size.x:

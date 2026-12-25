@@ -7,11 +7,16 @@
 ##  3. BUTTONS. The layout's four, each found by its ID, standing on the ground at its CENTRE. Seen
 ##     from the tilt the art is painted for, each shows its drawing on the sheet, every painted
 ##     pixel in its place and nothing else.
-##  4. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
+##  4. BUILDINGS. One per prop of the layout whose drawing has a FOLD, in its place, none cutting into
+##     another. Seen from that tilt a house shows its drawing just like a button. A round tower bends
+##     it, so there every painted pixel must show, in its column and in the painted order, and
+##     nothing the drawing does not hold. Every drawing with a FOLD is checked, placed or not.
+##  5. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
 
 extends SceneTree
 
 const SheetLayout = preload("res://worldmap/WorldMapSheetLayout.gd")
+const Buildings = preload("res://worldmap/WorldMapBuildings.gd")
 const SCENE := "res://scenes/WorldMapScreen.tscn"
 const LAYOUT := "res://data/worldmap/maps/world_map.json"
 const DESCRIPTOR := "res://data/worldmap/biomes/desert.json"
@@ -43,6 +48,7 @@ func _run() -> void:
 		var layout := _json(LAYOUT)
 		_checkPath(screen.pieces, layout["PATH"])
 		_checkButtons(screen.pieces, layout["BUTTONS"])
+		_checkBuildings(screen.pieces, layout["PROPS"])
 		_checkSheet(screen.pieces)
 	print("")
 	print("probe_world_map_screen: %s" % ("PASS" if _failures == 0 else "%d FAILURE(S)" % _failures))
@@ -87,45 +93,94 @@ func _checkButtons(pieces: Node3D, expected: Array) -> void:
 		var box := node.global_transform * node.mesh.get_aabb()
 		_require(_onGround(box.position.y) and is_equal_approx(box.size.y, RISE * PIXEL)
 				and is_equal_approx(box.size.x, 8.0 * PIXEL), "%s covers %s" % [id, box])
-		_checkSolid(id, node, _frame(wanted["PIECE"]), Vector2(4.0, 4.0))
+		_checkSolid(id, node.mesh, wanted["PIECE"], Vector2(4.0, 4.0))
 
 
-## A solid seen from the art's own tilt must be its drawing, pixel for pixel. Every face must be one
-## painted pixel of the drawing. Through the middle of each cell of the drawing a line of sight must
-## meet that cell's pixel first, or nothing where the drawing is transparent.
-func _checkSolid(id: String, node: MeshInstance3D, frame: Rect2i, pivot: Vector2) -> void:
-	var points: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var uvs := _uvs(node, 0, points.size())
-	var seen := {}
-	var nearest := {}
+func _checkBuildings(pieces: Node3D, props: Array) -> void:
+	var standing := props.filter(func(prop): return _entries[prop["PIECE"]].has("FOLD"))
+	var nodes: Array = pieces.buildings()
+	print("-- %d buildings --" % nodes.size())
+	if not _require(nodes.size() == standing.size() and not nodes.is_empty(),
+			"%d buildings, the layout has %d" % [nodes.size(), standing.size()]):
+		return
+	var footprints: Array[Rect2] = []
+	for index in nodes.size():
+		var id: String = standing[index]["PIECE"]
+		var entry: Dictionary = _entries[id]
+		var corner := Vector2(standing[index]["AT"][0] - entry["FOOT"][0], standing[index]["AT"][1] - entry["FOOT"][1])
+		var at: Vector3 = nodes[index].global_position
+		_require(_near(Vector2(at.x, at.z), corner * PIXEL) and _onGround(at.y), "%s stands at %s" % [id, at])
+		for part: Dictionary in entry["FOLD"]:
+			var rect := Rect2(part["RECT"][0], part["RECT"][1], part["RECT"][2], part["RECT"][3])
+			var deep: float = {"box": part.get("ROOF", 0), "round": rect.size.x, "flat": rect.size.y}[part["SHAPE"]]
+			var footprint := Rect2(corner + Vector2(rect.position.x, rect.end.y - deep), Vector2(rect.size.x, deep))
+			for other in footprints:
+				_require(not footprint.intersects(other), "%s cuts into its neighbour: %s and %s" % [id, footprint, other])
+			footprints.append(footprint)
+	var checked := 0
+	for id: String in _entries:
+		if _entries[id].has("FOLD"):
+			var fold: Array = SheetLayout.foldFor(DESCRIPTOR, id)
+			if _require(not fold.is_empty(), "%s cannot be raised" % id):
+				_checkSolid(id, Buildings.solid(_sheet, _frame(id), fold), id, Vector2.ZERO)
+				checked += 1
+	print("  %d drawings raised" % checked)
+
+
+## A solid seen from the art's own tilt must be its drawing. Every face must be one painted pixel of
+## the drawing. Lines of sight through the drawing's cells then say which pixel shows where.
+func _checkSolid(id: String, mesh: Mesh, piece: String, pivot: Vector2) -> void:
+	var frame := _frame(piece)
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var faces: Array[Dictionary] = []
 	for start in range(0, points.size(), 3):
-		var pixel := Vector2i(uvs[start].floor())
+		var pixel := Vector2i((uvs[start] * Vector2(_sheet.get_size())).floor())
 		_require(uvs[start] == uvs[start + 1] and uvs[start] == uvs[start + 2]
 			and frame.has_point(pixel) and _sheet.get_pixelv(pixel).a == 1.0,
-			"%s: a face shows %s of the sheet, not one painted pixel of its drawing" % [id, uvs[start]])
-		var flat := PackedVector2Array()
+			"%s: a face shows %s of the sheet, not one painted pixel of its drawing" % [id, pixel])
 		var corners := points.slice(start, start + 3)
+		var flat := PackedVector2Array()
 		for corner in corners:
 			flat.append(Vector2(corner.x, corner.z - corner.y / RISE) / PIXEL + pivot)
+		faces.append({"pixel": pixel - frame.position, "corners": corners, "flat": flat})
+	if not _entries[piece]["FOLD"].any(func(part): return part["SHAPE"] == "round"):
 		for y in frame.size.y:
 			for x in frame.size.x:
 				# Off the middle, which lies on the edge between a face's two triangles.
-				var at := Vector2(x + 0.5, y + 0.4)
-				var weights := _weights(at, flat)
-				if minf(weights.x, minf(weights.y, weights.z)) < 0.0:
-					continue
-				var hit: Vector3 = corners[0] * weights.x + corners[1] * weights.y + corners[2] * weights.z
-				var towards := hit.y * RISE + hit.z
-				var cell := Vector2i(x, y)
-				if towards > nearest.get(cell, -INF):
-					nearest[cell] = towards
-					seen[cell] = pixel - frame.position
-	for y in frame.size.y:
-		for x in frame.size.x:
-			var cell := Vector2i(x, y)
-			var painted := _sheet.get_pixelv(frame.position + cell).a > 0.0
-			_require(seen.get(cell) == (cell if painted else null),
-				"%s: pixel %s of the drawing shows %s" % [id, cell, seen.get(cell)])
+				var seen: Variant = _seenAt(Vector2(x + 0.5, y + 0.4), faces)
+				var painted := _sheet.get_pixelv(frame.position + Vector2i(x, y)).a > 0.0
+				_require(seen == (Vector2i(x, y) if painted else null),
+					"%s: pixel %s of the drawing shows %s" % [id, Vector2i(x, y), seen])
+		return
+	for x in frame.size.x:
+		var wanted: Array[Vector2i] = []
+		for y in frame.size.y:
+			if _sheet.get_pixelv(frame.position + Vector2i(x, y)).a > 0.0:
+				wanted.append(Vector2i(x, y))
+		for step in range(-20, frame.size.y * 10 + 20):
+			if wanted.is_empty():
+				break
+			if _seenAt(Vector2(x + 0.43, step * 0.1), faces) == wanted[0]:
+				wanted.pop_front()
+		_require(wanted.is_empty(), "%s: column %d does not show its pixels in order, first missing %s" % [id, x, wanted])
+
+
+## The drawing's pixel a line of sight meets first, or null when it meets nothing. `at` is where it
+## would meet the flat drawing.
+func _seenAt(at: Vector2, faces: Array[Dictionary]) -> Variant:
+	var nearest := -INF
+	var seen: Variant = null
+	for face in faces:
+		var weights := _weights(at, face["flat"])
+		if minf(weights.x, minf(weights.y, weights.z)) < 0.0:
+			continue
+		var hit: Vector3 = face["corners"][0] * weights.x + face["corners"][1] * weights.y + face["corners"][2] * weights.z
+		if hit.y * RISE + hit.z > nearest:
+			nearest = hit.y * RISE + hit.z
+			seen = face["pixel"]
+	return seen
 
 
 ## `at` as a mix of a triangle's corners; one is negative when it lies outside. A triangle seen edge

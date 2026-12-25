@@ -5,6 +5,15 @@
 ##   map_default.png    the map as the game opens on it
 ##   map_low.png        the same distance, camera tilted down to 40 degrees
 ##   button_close.png   close up on the first button
+##   town_close.png     close up on the town
+##   town_low.png       the same, camera tilted down to 40 degrees
+##   compare_<piece>.png   every drawing with a FOLD from the default camera, enlarged: laid flat on
+##                      the left, stood up on the right
+##   tilted_<piece>.png    the same from 40 degrees
+##
+## Each comparison is also measured. Of a house or a button, every pixel of the drawing must have the
+## same colour in the same place on both sides, and so must the ground in its gaps. Of any piece, the
+## solid may show no colour that the flat drawing and the ground do not have.
 ##
 ## It then prints, from the small internal picture before it is enlarged:
 ##
@@ -21,11 +30,19 @@
 extends SceneTree
 
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
+const SheetLayout = preload("res://worldmap/WorldMapSheetLayout.gd")
+const DESCRIPTOR := "res://data/worldmap/biomes/desert.json"
 const SCENE := "res://scenes/WorldMapScreen.tscn"
 const OUT_DIR := "res://debug/wm_rework/raised"
 const VIEW := Vector2i(1280, 720)
 const LOW_PITCH := 40.0
 const CLOSE_DISTANCE := 7.0
+const TOWN := Vector2(83.0, 98.0) / 16.0
+const TOWN_DISTANCE := 11.0
+## Plain sand to compare on, in map pixels, and the angle of view that enlarges it. The camera stays
+## where it is, so the perspective is the game's.
+const COMPARE_AT := Vector2i(88, 126)
+const COMPARE_FOV := 3.4
 const PANS := [Vector2.ZERO, Vector2(0.13, 0.07), Vector2(-0.31, 0.45), Vector2(1.77, -1.21), Vector2(-2.4, 2.03)]
 
 var _failures := 0
@@ -57,9 +74,14 @@ func _run() -> void:
 	var first: Vector3 = screen.pieces.button(screen.pieces.buttonIDs()[0]).position
 	screen.setFraming(_framings["close"], Vector2(first.x, first.z))
 	await _save("button_close")
+	screen.setFraming(_seenFrom(_framings["default"], _framings["default"][Uniforms.K_PITCH], TOWN_DISTANCE), TOWN)
+	await _save("town_close")
+	screen.setFraming(_seenFrom(_framings["default"], LOW_PITCH, TOWN_DISTANCE), TOWN)
+	await _save("town_low")
 
 	await _measureFlicker(screen)
 	await _measureMatch(screen)
+	await _compareDrawings(screen)
 	if _failures == 0:
 		print("CAPTURE_WORLD_MAP_SCREEN_OK")
 	quit(1 if _failures > 0 else 0)
@@ -129,7 +151,7 @@ func _measureMatch(screen: Node) -> void:
 		for x in picture.get_width() / tile.x:
 			var rect := Rect2i(Vector2i(x, y) * tile, tile)
 			tiles.append({"frame": rect, "rect": rect})
-	screen.pieces.build({"sheet": picture, "path": tiles, "buttons": []})
+	screen.pieces.build({"sheet": picture, "path": tiles, "buttons": [], "buildings": []})
 	for node: MeshInstance3D in screen.pieces.pathTiles():
 		node.position.y = 0.0
 	for name: String in _framings:
@@ -159,6 +181,69 @@ func _measureMatch(screen: Node) -> void:
 		# Where two texels meet, rounding may pick the other one. More than that is a wrong colour.
 		if compared == 0 or off > compared / 100:
 			_failures += 1
+
+
+func _compareDrawings(screen: Node) -> void:
+	var descriptor: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DESCRIPTOR))
+	var sheet := SheetLayout.loadSheet(descriptor["SHEET"])
+	for entry: Dictionary in descriptor["ENTRIES"]:
+		if not entry.has("FOLD"):
+			continue
+		var name := str(entry["ID"]).get_slice(".", 1)
+		var box: Array = entry["FRAME"]
+		var frame := Rect2i(box[0], box[1], box[2], box[3])
+		var left := COMPARE_AT - Vector2i(frame.size.x + 3, frame.size.y / 2)
+		var right := COMPARE_AT + Vector2i(3, -frame.size.y / 2)
+		screen.pieces.build({"sheet": sheet, "buttons": [],
+			"path": [{"frame": frame, "rect": Rect2i(left, frame.size)}],
+			"buildings": [{"frame": frame, "rect": Rect2i(right, frame.size), "fold": SheetLayout.foldFor(DESCRIPTOR, entry["ID"])}]})
+		var framing: Dictionary = _framings["default"].duplicate()
+		framing.merge({Uniforms.K_FOV: COMPARE_FOV, Uniforms.K_RENDER_SCALE: 1.0,
+			# Without haze a colour is the same wherever it lies.
+			Uniforms.K_FOG_START: 900.0, Uniforms.K_FOG_END: 1000.0}, true)
+		screen.setFraming(framing, Vector2(COMPARE_AT) / 16.0)
+		await _save("compare_%s" % name)
+		var image := await _buffer(screen)
+		var camera: Camera3D = screen._camera
+		var allowed := _coloursAround(image, camera, Rect2i(left, frame.size))
+		var strange := _coloursAround(image, camera, Rect2i(right, frame.size))
+		for colour in allowed:
+			strange.erase(colour)
+		var isRound: bool = entry["FOLD"].any(func(part): return part["SHAPE"] == "round")
+		var cells := 0
+		var off := PackedStringArray()
+		if not isRound:
+			for y in frame.size.y:
+				for x in frame.size.x:
+					var colours: Array[Color] = []
+					for corner: Vector2i in [left, right]:
+						var at := (Vector2(corner) + Vector2(x + 0.5, y + 0.5)) / 16.0
+						colours.append(image.get_pixelv(Vector2i(camera.unproject_position(Vector3(at.x, 0.0, at.y)))))
+					cells += 1
+					if colours[0] != colours[1]:
+						off.append("%d,%d" % [x, y])
+		print("compare, %s: %s; colours the drawing lacks: %s" % [name,
+			"round, order checked by the probe" if isRound else "%d of %d cells differ %s" % [off.size(), cells, ", ".join(off)],
+			strange if not strange.is_empty() else "none"])
+		if not off.is_empty() or not strange.is_empty():
+			_failures += 1
+
+		framing = _seenFrom(framing, LOW_PITCH, framing[Uniforms.K_HEIGHT] / sin(deg_to_rad(framing[Uniforms.K_PITCH])))
+		screen.setFraming(framing, Vector2(COMPARE_AT) / 16.0)
+		await _save("tilted_%s" % name)
+
+
+## The colours on and two map pixels around a drawing, with how many picture pixels have each.
+func _coloursAround(image: Image, camera: Camera3D, rect: Rect2i) -> Dictionary:
+	var around := Rect2(rect.grow(2))
+	var from := camera.unproject_position(Vector3(around.position.x, 0.0, around.position.y) / 16.0)
+	var to := camera.unproject_position(Vector3(around.end.x, 0.0, around.end.y) / 16.0)
+	var colours := {}
+	for y in range(maxi(int(from.y), 0), mini(int(to.y), image.get_height())):
+		for x in range(int(from.x), int(to.x)):
+			var colour := image.get_pixel(x, y).to_html(false)
+			colours[colour] = int(colours.get(colour, 0)) + 1
+	return colours
 
 
 func _buffer(screen: Node) -> Image:

@@ -124,13 +124,20 @@
 		{"ID":"desert.decal.road_dots.2","KIND":"decal","LABEL":"road dots","CELL":[2,21],"SPAN":[1,1],"SOURCE":[752,240],"COUNT":2},
 		{"ID":"desert.decal.water_ripples.0","KIND":"decal","LABEL":"water ripples","CELL":[0,22],"SPAN":[1,1],"SOURCE":[912,624],"COUNT":2},
 		{"ID":"desert.decal.water_ripples.1","KIND":"decal","LABEL":"water ripples","CELL":[1,22],"SPAN":[1,1],"SOURCE":[976,496],"COUNT":1},
-		{"ID":"desert.tower","KIND":"prop","LABEL":"tower","CELL":[0,23],"SPAN":[1,1],"SOURCE":[601,266],"FRAME":[6,371,6,13],"FOOT":[2,12]},
-		{"ID":"desert.twin_tower","KIND":"prop","LABEL":"twin_tower","CELL":[1,23],"SPAN":[1,2],"SOURCE":[856,82],"FRAME":[16,378,16,22],"FOOT":[3,21]},
-		{"ID":"desert.long_house","KIND":"prop","LABEL":"long_house","CELL":[2,23],"SPAN":[1,1],"SOURCE":[856,292],"FRAME":[32,373,16,11],"FOOT":[7,10]},
-		{"ID":"desert.wide_house","KIND":"prop","LABEL":"wide_house","CELL":[3,23],"SPAN":[1,1],"SOURCE":[616,349],"FRAME":[48,374,16,10],"FOOT":[7,9]},
-		{"ID":"desert.hut","KIND":"prop","LABEL":"hut","CELL":[4,23],"SPAN":[1,1],"SOURCE":[864,185],"FRAME":[69,377,8,7],"FOOT":[3,6]},
-		{"ID":"desert.teal_house","KIND":"prop","LABEL":"teal_house","CELL":[5,23],"SPAN":[1,1],"SOURCE":[688,665],"FRAME":[85,377,8,7],"FOOT":[3,6]},
-		{"ID":"desert.shrine","KIND":"prop","LABEL":"shrine","CELL":[6,23],"SPAN":[1,1],"SOURCE":[816,192],"FRAME":[96,369,16,15],"FOOT":[7,14]},
+		{"ID":"desert.tower","KIND":"prop","LABEL":"tower","CELL":[0,23],"SPAN":[1,1],"SOURCE":[601,266],"FRAME":[6,371,6,13],"FOOT":[2,12],"FOLD":[{"SHAPE":"round","RECT":[0,0,6,13],"ROOF":4,"FLOOR":[0,4]}]},
+		{"ID":"desert.twin_tower","KIND":"prop","LABEL":"twin_tower","CELL":[1,23],"SPAN":[1,2],"SOURCE":[856,82],"FRAME":[16,378,16,22],"FOOT":[3,21],"FOLD":[
+			{"SHAPE":"round","RECT":[8,1,8,13],"ROOF":7,"FLOOR":[9,2]},
+			{"SHAPE":"round","RECT":[0,9,8,13],"ROOF":7,"FLOOR":[1,10]}
+		]},
+		{"ID":"desert.long_house","KIND":"prop","LABEL":"long_house","CELL":[2,23],"SPAN":[1,1],"SOURCE":[856,292],"FRAME":[32,373,16,11],"FOOT":[7,10],"FOLD":[{"SHAPE":"box","RECT":[0,0,16,11],"ROOF":6}]},
+		{"ID":"desert.wide_house","KIND":"prop","LABEL":"wide_house","CELL":[3,23],"SPAN":[1,1],"SOURCE":[616,349],"FRAME":[48,374,16,10],"FOOT":[7,9],"FOLD":[{"SHAPE":"box","RECT":[0,0,16,10],"ROOF":5}]},
+		{"ID":"desert.hut","KIND":"prop","LABEL":"hut","CELL":[4,23],"SPAN":[1,1],"SOURCE":[864,185],"FRAME":[69,377,8,7],"FOOT":[3,6],"FOLD":[{"SHAPE":"box","RECT":[0,0,8,7],"ROOF":3}]},
+		{"ID":"desert.teal_house","KIND":"prop","LABEL":"teal_house","CELL":[5,23],"SPAN":[1,1],"SOURCE":[688,665],"FRAME":[85,377,8,7],"FOOT":[3,6],"FOLD":[{"SHAPE":"box","RECT":[0,0,8,7],"ROOF":4}]},
+		{"ID":"desert.shrine","KIND":"prop","LABEL":"shrine","CELL":[6,23],"SPAN":[1,1],"SOURCE":[816,192],"FRAME":[96,369,16,15],"FOOT":[7,14],"FOLD":[
+			{"SHAPE":"box","RECT":[0,5,16,10],"ROOF":8},
+			{"SHAPE":"box","RECT":[3,0,10,5],"ROOF":2},
+			{"SHAPE":"flat","RECT":[13,4,1,1]}
+		]},
 		{"ID":"desert.canal_lock","KIND":"prop","LABEL":"canal_lock","CELL":[7,23],"SPAN":[1,1],"SOURCE":[824,304],"FRAME":[117,376,8,8],"FOOT":[3,7]},
 		{"ID":"desert.rock","KIND":"prop","LABEL":"rock","CELL":[8,23],"SPAN":[1,1],"SOURCE":[840,177],"FRAME":[128,372,16,12],"FOOT":[9,11]},
 		{"ID":"desert.peak","KIND":"prop","LABEL":"peak","CELL":[9,23],"SPAN":[1,1],"SOURCE":[1073,290],"FRAME":[145,374,15,10],"FOOT":[7,9]},

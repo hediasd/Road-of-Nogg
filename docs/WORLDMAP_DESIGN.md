@@ -1101,7 +1101,8 @@ for any region, so ground, props, shadow partners and palette need no special ca
   the matching quarter elsewhere, so that repainting a tile on the sheet shows as painted.
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
-  ones on top, so keep them sorted by the second number.
+  ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`
+  is a building: it stands up in the same place instead and is not in the ground picture.
 - `BUTTONS` stand on `CENTRE`. A whole number there is the edge between two pixels: an 8 px
   drawing centred on 25 covers pixels 21 to 28. Its `PIECE` must have a `FOLD` (below). `ID` is how code finds a button. It is a
   working label, not a name shown to the player.
@@ -1110,9 +1111,9 @@ Since the layout names ground tiles by number, do not renumber the entries in `d
 
 ### What the caller draws
 
-Path and buttons are not in the ground picture. A `layout` region's record has one extra key,
+Path, buttons and buildings are not in the ground picture. A `layout` region's record has one extra key,
 `pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `frame` on the
-sheet, `fold`, `centre` on the map), and `sheet`, the sheet's image from the same read.
+sheet, `fold`, `centre` on the map), `buildings` (`piece`, `frame`, `rect`, `fold`) and `sheet`, the sheet's image from the same read.
 
 Make the pieces' texture from that `sheet` image rather than loading the PNG as a resource. Both
 the ground and the pieces then show the same save. The imported copy only follows the file while
@@ -1136,12 +1137,26 @@ part. No pixel is ever added: each face of the solid is one painted pixel in its
 
 - `box`: the top `ROOF` rows lie flat as the roof, the rows below stand as the front wall at the
   bottom edge of `RECT`. A wall of `n` rows is `n x tan(60 degrees)` map pixels tall, because from 60
-  degrees that looks `n` pixels high. Sides and back, which the drawing does not show, repeat the
-  wall's second pixel from the outline, row by row (the only pixel, in a box one pixel wide).
+  degrees that looks `n` pixels high. The sides, which the drawing does not show, repeat the wall's
+  second pixel from the outline, row by row, or the outline's where the second is transparent.
+  The back repeats the left side. A box with a transparent pixel in its roof gets no back: the camera
+  never turns, so it could only be seen from inside, through that gap.
+- `round`: a 12-sided tower as wide as `RECT`. The wall rows are bent round it with every column kept
+  where it is, and the far half repeats them. The `ROOF` rows are the ring on top: each of its columns
+  runs from rim to rim, from its first painted pixel to its last, so the round shape cuts no pixel
+  off. It is open onto a floor 2 map pixels down in the colour of the drawing's pixel `FLOOR`.
 - `flat`: the pixels lie on the ground.
 
 The level button is five boxes side by side, one per step of its outline. Its cream top lies one row
 of rim above the ground. The four yellow-orange pixels below the rim lie flat at its foot.
+
+A transparent pixel is a gap in the solid too. From the default camera the ground shows through a
+house's windows and doorways just where it does in the flat drawing. Only a tower's ring differs: it
+shows its floor.
+
+`worldmap/WorldMapBuildings.gd` makes the solids and knows nothing about single buildings.
+`probe_world_map_screen.gd` looks at every drawing with a `FOLD` from 60 degrees and compares it with
+the sheet; `capture_world_map_screen.gd` renders each beside the flat drawing.
 
 ### Mistakes
 

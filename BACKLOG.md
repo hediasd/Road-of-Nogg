@@ -303,19 +303,11 @@ and hex washes are unchanged (render the donor and every caller).
 
 ### Stand the world map's props up in 3D
 
-The world map's props are drawn flat into its ground. On 2026-12-16 the user
-reviewed a throwaway prototype on this same map, then still a test called
-`desert_sketch`, and picked a look to build once there was a real map. Since
-2026-12-25 it is the real one (region `world_map`), so this no longer waits:
+The town's buildings and the level buttons stand up since 2026-12-25 (`FOLD` in
+`docs/WORLDMAP_DESIGN.md` section 14). Rocks, peaks, plants and the canal lock are
+still drawn flat into the ground. What is left of the look the user picked on
+2026-12-16 from a throwaway prototype on this map:
 
-- Buildings fold into boxes: roof rows lie flat on top, wall rows stand at the
-  base line, and wall height is the painted rows / 16 × tan(60°), so the default
-  60° camera still shows exactly the painted pixels.
-- Towers (the desert tower and both halves of the twin tower) are 12-sided
-  cylinders with the wall art projected straight on and the painted ring as the
-  lid, open onto a warm `e69900` floor 2 px down.
-- The pool building's pool lies flat in a 2 px basin; its small house is a
-  separate box.
 - Rocks and peaks use the DS Pokémon tree trick: the whole sprite sits on one
   quad hinged at its bottom edge and leaning back 70° from the ground, of
   length rows / 16 × sin 60° / sin(70° + 60°). Do not lay a base row flat as
@@ -326,15 +318,16 @@ reviewed a throwaway prototype on this same map, then still a test called
   around the summit (centre: middle of the top opaque row); in each row, pixels
   right of the left edge mirrored about that centre are shadow. Future mountain
   art will not paint this shadow, so the props must cast one onto the ground.
-- Props need the ground's fog, day tint and cloud shadows, with the fixed
-  shadow partners of `data/worldmap/palette.json` (white walls go khaki).
+- Buildings and mountains need the ground's cloud shadows, with the fixed shadow
+  partners of `data/worldmap/palette.json` (white walls go khaki). The buildings
+  already have its fog and day tint. Clouds are off on the world map today.
 
-Not decided: whether palms, cacti and scrub become leaning cards too. The
-prototype script was `debug/fold/fold_proto.gd`, which is git-ignored and may
-be gone; the numbers above are enough to rebuild it. Acceptance: from the
-default camera the map matches the painted art; tilting the camera shows
-solid buildings and leaning mountains with shadows on the ground, and nothing
-goes off-palette under clouds.
+Not decided: whether palms, cacti and scrub become leaning cards too, and whether
+buildings cast a shadow. The prototype script was `debug/fold/fold_proto.gd`, which
+is git-ignored and may be gone; the numbers above are enough to rebuild it.
+Acceptance: from the default camera the map matches the painted art; tilting the
+camera shows leaning mountains with shadows on the ground, and nothing goes
+off-palette under clouds.
 
 ### Measure again whether an element may rise only so far in a round
 

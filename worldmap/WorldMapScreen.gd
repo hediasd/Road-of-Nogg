@@ -1,7 +1,7 @@
 ## The world map screen, the scene the game opens on: the map and nothing else.
 ##
-## Loads the `world_map` region, sets the shared map scene up with it, and stands the path and the
-## level buttons on top. Set up once: nothing here moves yet, and nothing takes input.
+## Loads the `world_map` region, sets the shared map scene up with it, and stands the path, the level
+## buttons and the buildings on top. Set up once: nothing here moves yet, and nothing takes input.
 ##
 ## Clouds are off, so their nodes stay unconfigured, which draws none and casts no shadow.
 
@@ -23,7 +23,7 @@ const FRAMING_OVERRIDES := {
 	Uniforms.K_CLOUDS: Uniforms.CLOUDS_OFF,
 }
 
-## The path and the level buttons. Null when the region could not be loaded.
+## The path, the level buttons and the buildings. Null when the region could not be loaded.
 var pieces: PiecesScript
 
 @onready var _viewport: SubViewport = $World

@@ -2,7 +2,8 @@
 ## does not add up is refused.
 ##
 ##  1. REGION. `world_map` loads at 256x176 px and 16x11 walk tiles with an opaque ground, and
-##     brings its path tiles and level buttons as positions. Neither is in the ground picture.
+##     brings its path tiles, level buttons and buildings as positions. None is in the ground
+##     picture, and the ground under a building is whole.
 ##  2. SAVED SHEET. A change saved to the sheet is in the next load, with no import and no build.
 ##     Shown on a copy of the sheet under user://; Henri's own file is only ever read.
 ##  3. REFUSED. An unknown piece, a cel off the sheet, a missing cel and every other mistake a
@@ -76,9 +77,20 @@ func _checkRegion() -> void:
 		var disc := sheet.get_pixelv(button["frame"].get_center())
 		_require(disc.a > 0.0 and ground.get_pixelv(Vector2i(button["centre"])) != disc,
 			"button '%s' is in the ground" % button["id"])
+	# The same map without its buildings must have the same ground.
+	var folded := {}
+	for entry: Dictionary in _json(DESCRIPTOR)["ENTRIES"]:
+		folded[entry["ID"]] = entry.has("FOLD")
+	var standing: Array = layout["PROPS"].filter(func(prop): return folded[prop["PIECE"]])
+	_require(not standing.is_empty() and pieces["buildings"].map(func(b): return b["piece"])
+			== standing.map(func(prop): return prop["PIECE"]),
+		"%d buildings for %d props that stand up" % [pieces["buildings"].size(), standing.size()])
+	layout["PROPS"] = layout["PROPS"].filter(func(prop): return not folded[prop["PIECE"]])
+	var bare := SheetLayout.read(_write("bare.json", layout))
+	_require(bare["success"] and bare["image"].get_data() == ground.get_data(), "a building is in the ground")
 	if _failures == 0:
-		print("  ok    256x176 px, 16x11 tiles, %d path tiles (%d px) and 4 buttons kept out of the ground" % [
-			pieces["path"].size(), dots])
+		print("  ok    256x176 px, 16x11 tiles, %d path tiles (%d px), 4 buttons and %d buildings kept out of the ground" % [
+			pieces["path"].size(), dots, standing.size()])
 
 
 func _checkSavedSheet() -> void:
@@ -146,6 +158,8 @@ func _checkRefused() -> void:
 		["a fold beside its drawing", "outside the drawing", "desert.road_stop",
 			func(e): e["FOLD"][0]["RECT"] = [8, 0, 1, 5]],
 		["an unknown shape", "needs a SHAPE", "desert.road_stop", func(e): e["FOLD"][0]["SHAPE"] = "dome"],
+		["a tower with a floor of no colour", "FLOOR must be a painted pixel", "desert.tower",
+			func(e): e["FOLD"][0]["FLOOR"] = [0, 0]],
 		["a box that is all roof", "one of wall", "desert.road_stop", func(e): e["FOLD"][0]["ROOF"] = 5],
 	]
 	for case: Array in descriptors:
