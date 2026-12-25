@@ -139,11 +139,11 @@
 			{"SHAPE":"flat","RECT":[13,4,1,1]}
 		]},
 		{"ID":"desert.canal_lock","KIND":"prop","LABEL":"canal_lock","CELL":[7,23],"SPAN":[1,1],"SOURCE":[824,304],"FRAME":[117,376,8,8],"FOOT":[3,7]},
-		{"ID":"desert.rock","KIND":"prop","LABEL":"rock","CELL":[8,23],"SPAN":[1,1],"SOURCE":[840,177],"FRAME":[128,372,16,12],"FOOT":[9,11]},
-		{"ID":"desert.peak","KIND":"prop","LABEL":"peak","CELL":[9,23],"SPAN":[1,1],"SOURCE":[1073,290],"FRAME":[145,374,15,10],"FOOT":[7,9]},
-		{"ID":"desert.palm","KIND":"prop","LABEL":"palm","CELL":[10,23],"SPAN":[1,1],"SOURCE":[936,344],"FRAME":[163,376,8,8],"FOOT":[5,7]},
-		{"ID":"desert.cactus","KIND":"prop","LABEL":"cactus","CELL":[11,23],"SPAN":[1,1],"SOURCE":[761,280],"FRAME":[181,377,6,7],"FOOT":[3,6]},
-		{"ID":"desert.scrub","KIND":"prop","LABEL":"scrub","CELL":[12,23],"SPAN":[1,1],"SOURCE":[768,288],"FRAME":[196,376,8,8],"FOOT":[4,7]},
+		{"ID":"desert.rock","KIND":"prop","LABEL":"rock","CELL":[8,23],"SPAN":[1,1],"SOURCE":[840,177],"FRAME":[128,372,16,12],"FOOT":[9,11],"FOLD":[{"SHAPE":"card","RECT":[0,0,16,12],"LEAN":70,"SHADOW":true}]},
+		{"ID":"desert.peak","KIND":"prop","LABEL":"peak","CELL":[9,23],"SPAN":[1,1],"SOURCE":[1073,290],"FRAME":[145,374,15,10],"FOOT":[7,9],"FOLD":[{"SHAPE":"card","RECT":[0,0,15,10],"LEAN":70,"SHADOW":true}]},
+		{"ID":"desert.palm","KIND":"prop","LABEL":"palm","CELL":[10,23],"SPAN":[1,1],"SOURCE":[936,344],"FRAME":[163,376,8,8],"FOOT":[5,7],"FOLD":[{"SHAPE":"card","RECT":[0,0,8,8],"LEAN":90}]},
+		{"ID":"desert.cactus","KIND":"prop","LABEL":"cactus","CELL":[11,23],"SPAN":[1,1],"SOURCE":[761,280],"FRAME":[181,377,6,7],"FOOT":[3,6],"FOLD":[{"SHAPE":"card","RECT":[0,0,6,7],"LEAN":90}]},
+		{"ID":"desert.scrub","KIND":"prop","LABEL":"scrub","CELL":[12,23],"SPAN":[1,1],"SOURCE":[768,288],"FRAME":[196,376,8,8],"FOOT":[4,7],"FOLD":[{"SHAPE":"card","RECT":[0,0,8,8],"LEAN":90}]},
 		{"ID":"desert.road_stop","KIND":"prop","LABEL":"road_stop","CELL":[13,23],"SPAN":[1,1],"SOURCE":[820,208],"FRAME":[213,376,8,8],"FOOT":[3,7],"FOLD":[
 			{"SHAPE":"box","RECT":[0,1,1,5],"ROOF":4},
 			{"SHAPE":"box","RECT":[1,0,1,7],"ROOF":6},

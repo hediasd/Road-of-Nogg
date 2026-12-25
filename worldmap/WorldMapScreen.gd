@@ -1,7 +1,7 @@
 ## The world map screen, the scene the game opens on: the map and nothing else.
 ##
 ## Loads the `world_map` region, sets the shared map scene up with it, and stands the path, the level
-## buttons and the buildings on top. Clouds drift over it and their shadows fall on it.
+## buttons, the buildings, the plants and the mountains on top. Clouds drift over it and their shadows fall on it.
 ##
 ## MOUSE. Hold the left button to drag the ground along with the pointer. Hold the right one to turn
 ## (sideways) and tilt (up and down). The wheel zooms. The camera looks at a point of the map, which
@@ -182,6 +182,7 @@ func _placeCamera() -> void:
 	(_ground.material_override as ShaderMaterial).set_shader_parameter(PiecesScript.U_FOG_AHEAD, ahead)
 	for cloud: MeshInstance3D in _clouds.get_children():
 		(cloud.material_override as ShaderMaterial).set_shader_parameter(PiecesScript.U_FOG_AHEAD, ahead)
+	pieces.faceCamera(_yaw)
 	pieces.matchGround(_ground)
 
 

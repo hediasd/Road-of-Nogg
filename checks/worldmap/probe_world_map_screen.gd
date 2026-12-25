@@ -11,7 +11,9 @@
 ##     another. Seen from that tilt a house shows its drawing just like a button. A round tower bends
 ##     it, so there every painted pixel must show, in its column and in the painted order, and
 ##     nothing the drawing does not hold. Every drawing with a FOLD is checked, placed or not.
-##  5. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
+##  5. CARDS. One per plant and mountain of the layout, in its place, at least 5 of them. Turned with
+##     the camera it reaches no building. Each is checked against its drawing like a house.
+##  6. SHEET. All use the one texture, whose pixels are those of desert.png on disk.
 
 extends SceneTree
 
@@ -58,8 +60,8 @@ func _run() -> void:
 	quit(1 if _failures > 0 else 0)
 
 
-## 6. MOUSE. Dragging with the left button keeps the grabbed ground under the pointer, however the
-##    camera is turned; the right button turns and tilts; the wheel zooms, within its limits.
+## 7. MOUSE. Dragging with the left button keeps the grabbed ground under the pointer, however the
+##    camera is turned; the right button turns and tilts, and the cards turn along; the wheel zooms, within its limits.
 func _checkMouse(screen: Node) -> void:
 	print("-- mouse and clouds --")
 	# Headless opens a tiny window, where a short drag would already cross the map.
@@ -76,6 +78,8 @@ func _checkMouse(screen: Node) -> void:
 		await process_frame
 		_require(held.distance_to(screen.groundAt(to)) < 0.05, "the ground slid %.3f tiles off the pointer" % held.distance_to(screen.groundAt(to)))
 	_require(absf(camera.rotation.y) > 0.5, "the right button did not turn the camera")
+	for card: MeshInstance3D in screen.pieces.cards():
+		_require(is_equal_approx(card.rotation.y, camera.rotation.y), "%s does not face the camera" % card.name)
 	_require(camera.rotation_degrees.x > -59.0, "the right button did not tilt the camera")
 	for notch: int in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var height := camera.position.y
@@ -153,7 +157,8 @@ func _checkButtons(pieces: Node3D, expected: Array) -> void:
 
 
 func _checkBuildings(pieces: Node3D, props: Array) -> void:
-	var standing := props.filter(func(prop): return _entries[prop["PIECE"]].has("FOLD"))
+	var raised := props.filter(func(prop): return _entries[prop["PIECE"]].has("FOLD"))
+	var standing := raised.filter(func(prop): return not _isCard(prop["PIECE"]))
 	var nodes: Array = pieces.buildings()
 	print("-- %d buildings --" % nodes.size())
 	if not _require(nodes.size() == standing.size() and not nodes.is_empty(),
@@ -173,6 +178,7 @@ func _checkBuildings(pieces: Node3D, props: Array) -> void:
 			for other in footprints:
 				_require(not footprint.intersects(other), "%s cuts into its neighbour: %s and %s" % [id, footprint, other])
 			footprints.append(footprint)
+	_checkCards(pieces.cards(), raised.filter(func(prop): return _isCard(prop["PIECE"])), footprints)
 	var checked := 0
 	for id: String in _entries:
 		if _entries[id].has("FOLD"):
@@ -181,6 +187,33 @@ func _checkBuildings(pieces: Node3D, props: Array) -> void:
 				_checkSolid(id, Buildings.solid(_sheet, _frame(id), fold), id, Vector2.ZERO)
 				checked += 1
 	print("  %d drawings raised" % checked)
+
+
+func _isCard(id: String) -> bool:
+	return _entries[id]["FOLD"][0]["SHAPE"] == "card"
+
+
+func _checkCards(nodes: Array, expected: Array, buildings: Array[Rect2]) -> void:
+	print("-- %d cards --" % nodes.size())
+	if not _require(nodes.size() == expected.size() and nodes.size() >= 5,
+			"%d cards, the layout has %d" % [nodes.size(), expected.size()]):
+		return
+	for index in nodes.size():
+		var id: String = expected[index]["PIECE"]
+		var entry: Dictionary = _entries[id]
+		var size := Vector2(_frame(id).size)
+		var foot := Vector2(expected[index]["AT"][0] - entry["FOOT"][0] + size.x * 0.5,
+			expected[index]["AT"][1] - entry["FOOT"][1] + size.y)
+		var at: Vector3 = nodes[index].global_position
+		_require(_near(Vector2(at.x, at.z), foot * PIXEL) and _onGround(at.y), "%s stands at %s" % [id, at])
+		var box: AABB = nodes[index].mesh.get_aabb()
+		var lean: float = deg_to_rad(entry["FOLD"][0]["LEAN"])
+		var tall := size.y * PIXEL * sin(PI / 3.0) / sin(PI / 3.0 + lean) * sin(lean)
+		_require(is_equal_approx(box.size.y, tall), "%s is %.3f tall, not %.3f" % [id, box.size.y, tall])
+		# Where its foot can reach as it turns.
+		var turning := Rect2(foot, Vector2.ZERO).grow(size.x * 0.5)
+		for building in buildings:
+			_require(not turning.intersects(building), "%s at %s turns into a building" % [id, foot])
 
 
 ## A solid seen from the art's own tilt must be its drawing. Every face must be one painted pixel of

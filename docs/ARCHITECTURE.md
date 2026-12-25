@@ -320,7 +320,7 @@ starts no battle.
 |---|---|---|
 | Screen | `worldmap/WorldMapScreen.gd` | Loads region `world_map`, sets up the shared `scenes/WorldMap.tscn` rig with it fits the small render buffer to the window, moves the camera with the mouse and runs the clouds |
 | Layout | `data/worldmap/maps/world_map.json`, `worldmap/WorldMapSheetLayout.gd` | Which sheet piece goes where; ground, decals and props are put together in memory on every load |
-| Pieces | `worldmap/WorldMapPieces.gd` | Places the flat path tiles, the level buttons (found by their layout ID) and the raised buildings |
+| Pieces | `worldmap/WorldMapPieces.gd` | Places the flat path tiles, the level buttons (found by their layout ID), the raised buildings, and the plants and mountains as cards that turn with the camera |
 | Shapes | `worldmap/WorldMapBuildings.gd` | Turns a drawing on the sheet into a solid, by the `FOLD` in its descriptor entry; every face is a pixel of that drawing |
 
 The map format is in [`WORLDMAP_DESIGN.md`](./WORLDMAP_DESIGN.md), section 14.

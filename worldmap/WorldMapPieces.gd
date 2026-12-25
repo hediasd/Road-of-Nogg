@@ -1,11 +1,15 @@
 ## The world map's own objects, drawn from the biome sheet on top of the ground: the dotted path as
-## flat tiles, and the level buttons and the town's buildings as solids standing on it.
+## flat tiles, the level buttons and the town's buildings as solids standing on it, and plants and
+## mountains as cards.
 ##
 ## What goes where comes from the map's layout file, as the `pieces` of a layout region
 ## (`docs/WORLDMAP_DESIGN.md` section 14). Pixels, and so every colour, come from the sheet.
 ##
 ## A BUTTON and a BUILDING are their drawing on the sheet, stood up by `WorldMapBuildings`. Seen from
 ## the art's own tilt they look as painted.
+##
+## A CARD is one sheet with nothing behind it, so it turns with the camera (`faceCamera`) about the
+## middle of its foot, its painted shadow with it. From every side it looks as painted.
 ##
 ## Presentation only: no input, no state, no selection. `button()` finds a button by its layout ID.
 
@@ -21,6 +25,8 @@ const PIXEL := 1.0 / Uniforms.TILE_PIXELS
 ## How far every piece is lifted off the ground, in world units: 0.16 of a map pixel. Enough that
 ## flat pixels and the foot of a wall never fight the ground for depth, and far too little to see.
 const LIFT := 0.01
+## Cards a little higher, so a mountain's shadow turning over the path never fights it for depth.
+const CARD_LIFT := 0.015
 ## Keeps a UV this many sheet pixels inside its frame, so rounding cannot reach the next piece.
 const UV_INSET := 1.0 / 64.0
 
@@ -39,6 +45,7 @@ var _sheetSize := Vector2.ONE
 var _path: Array[MeshInstance3D] = []
 var _buttons := {}
 var _buildings: Array[MeshInstance3D] = []
+var _cards: Array[MeshInstance3D] = []
 
 
 ## Builds everything anew from a region's `pieces`. Call `matchGround` afterwards.
@@ -49,6 +56,7 @@ func build(pieces: Dictionary) -> void:
 	_path.clear()
 	_buttons.clear()
 	_buildings.clear()
+	_cards.clear()
 	var sheet: Image = pieces["sheet"]
 	_sheetSize = Vector2(sheet.get_size())
 	_material = ShaderMaterial.new()
@@ -69,6 +77,13 @@ func build(pieces: Dictionary) -> void:
 	for index in (pieces["buildings"] as Array).size():
 		var building: Dictionary = pieces["buildings"][index]
 		var rect: Rect2i = building["rect"]
+		if building["fold"][0]["shape"] == "card":
+			var foot := Vector2(rect.size.x * 0.5, rect.size.y)
+			var card := _add("card_%d" % index,
+				Buildings.solid(sheet, building["frame"], building["fold"], foot), Vector2(rect.position) + foot)
+			card.position.y = CARD_LIFT
+			_cards.append(card)
+			continue
 		_buildings.append(_add("building_%d" % index,
 			Buildings.solid(sheet, building["frame"], building["fold"]), Vector2(rect.position)))
 
@@ -89,6 +104,12 @@ func matchGround(ground: WorldMapGround) -> void:
 		node.extra_cull_margin = minf(curve * reach * reach, 16384.0)
 
 
+## Turns every card to a camera that is turned by `yaw` radians.
+func faceCamera(yaw: float) -> void:
+	for card in _cards:
+		card.rotation.y = yaw
+
+
 ## The button with this layout ID, or null. Its origin is the button's centre on the ground.
 func button(id: String) -> MeshInstance3D:
 	return _buttons.get(id)
@@ -107,6 +128,11 @@ func pathTiles() -> Array[MeshInstance3D]:
 ## its drawing on the map.
 func buildings() -> Array[MeshInstance3D]:
 	return _buildings
+
+
+## Plants and mountains in the order the layout lists them. A card's origin is the middle of its foot.
+func cards() -> Array[MeshInstance3D]:
+	return _cards
 
 
 func _add(nodeName: String, mesh: Mesh, mapPx: Vector2) -> MeshInstance3D:

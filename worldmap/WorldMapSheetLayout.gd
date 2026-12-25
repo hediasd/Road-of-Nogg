@@ -18,7 +18,7 @@ const FORMAT_VERSION := 1
 const TILE := Uniforms.TILE_PIXELS
 const CEL := Uniforms.CEL_PIXELS
 ## What a part of a FOLD can be.
-const SHAPES := ["box", "round", "flat"]
+const SHAPES := ["box", "round", "flat", "card"]
 ## The quarters of a ground tile as a cel names them: "012c" is the bottom-left of ground tile 012.
 const QUARTERS := {
 	"a": Vector2i(0, 0), "b": Vector2i(1, 0),
@@ -38,7 +38,8 @@ const QUARTERS := {
 ##   - `buttons`: one per level button, in layout order: `id`, `frame` (Rect2i on the sheet),
 ##     `fold` (how that drawing becomes a solid, see `_foldOf`) and `centre` (Vector2, map pixels;
 ##     a whole number is the edge between two pixels).
-##   - `buildings`: one per prop whose piece has a FOLD, in layout order: `piece`, `frame`, `rect`
+##   - `buildings`: one per prop whose piece has a FOLD, plants and mountains included, in layout
+##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
@@ -235,7 +236,7 @@ static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i
 	return placed
 
 
-## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor}` per part, in
+## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in
 ## the drawing's own pixels. The shapes are described in `docs/WORLDMAP_DESIGN.md` §14. Every painted
 ## pixel must belong to exactly one part, or the solid would lose or repeat some of the drawing.
 static func _foldOf(id: String, frame: Rect2i, where: String, sheet: Dictionary,
@@ -255,16 +256,24 @@ static func _foldOf(id: String, frame: Rect2i, where: String, sheet: Dictionary,
 		if not rect.has_area() or not Rect2i(Vector2i.ZERO, frame.size).encloses(rect):
 			errors.append("%s: RECT %s lies outside the drawing" % [part, rect])
 			return []
-		if shape != "flat" and (roof < 1 or roof >= rect.size.y):
+		if ["box", "round"].has(shape) and (roof < 1 or roof >= rect.size.y):
 			errors.append("%s: ROOF must leave at least one row of roof and one of wall" % part)
 		var floorPx := _pair(raw.get("FLOOR"))
 		if shape == "round" and (not _isPair(raw.get("FLOOR")) or not Rect2i(Vector2i.ZERO, frame.size).has_point(floorPx)
 				or image.get_pixelv(frame.position + floorPx).a == 0.0):
 			errors.append("%s: FLOOR must be a painted pixel of the drawing" % part)
+		var lean := float(raw.get("LEAN", 0.0))
+		if shape == "card":
+			if lean <= 0.0 or lean > 90.0:
+				errors.append("%s: LEAN must be more than 0 and at most 90 degrees" % part)
+			# A card turns with the camera, which nothing else in a drawing does.
+			if sheet["entries"][id]["FOLD"].size() != 1:
+				errors.append("%s: a card must be the drawing's only part" % part)
 		for y in range(rect.position.y, rect.end.y):
 			for x in range(rect.position.x, rect.end.x):
 				owners[Vector2i(x, y)] = int(owners.get(Vector2i(x, y), 0)) + 1
-		fold.append({"shape": shape, "rect": rect, "roof": roof, "floor": floorPx})
+		fold.append({"shape": shape, "rect": rect, "roof": roof, "floor": floorPx,
+			"lean": lean, "shadow": bool(raw.get("SHADOW", false))})
 	if not fold.is_empty():
 		for y in frame.size.y:
 			for x in frame.size.x:

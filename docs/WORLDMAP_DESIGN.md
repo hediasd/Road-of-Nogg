@@ -1108,7 +1108,7 @@ for any region, so ground, props, shadow partners and palette need no special ca
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`
-  is a building: it stands up in the same place instead and is not in the ground picture.
+  (a building, plant or mountain) stands up in the same place instead and is not in the ground picture.
 - `BUTTONS` stand on `CENTRE`. A whole number there is the edge between two pixels: an 8 px
   drawing centred on 25 covers pixels 21 to 28. Its `PIECE` must have a `FOLD` (below). `ID` is how code finds a button. It is a
   working label, not a name shown to the player.
@@ -1117,7 +1117,7 @@ Since the layout names ground tiles by number, do not renumber the entries in `d
 
 ### What the caller draws
 
-Path, buttons and buildings are not in the ground picture. A `layout` region's record has one extra key,
+Path, buttons and everything with a `FOLD` are not in the ground picture. A `layout` region's record has one extra key,
 `pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `frame` on the
 sheet, `fold`, `centre` on the map), `buildings` (`piece`, `frame`, `rect`, `fold`) and `sheet`, the sheet's image from the same read.
 
@@ -1152,6 +1152,15 @@ part. No pixel is ever added: each face of the solid is one painted pixel in its
   runs from rim to rim, from its first painted pixel to its last, so the round shape cuts no pixel
   off. It is open onto a floor 2 map pixels down in the colour of the drawing's pixel `FLOOR`.
 - `flat`: the pixels lie on the ground.
+- `card`: the whole drawing on one sheet hinged at its bottom edge, `LEAN` degrees off the ground, and
+  always the drawing's only part. Plants stand upright (90), rocks and peaks lean back (70), the
+  user's choice of 2026-12-16. `n` rows are `n x sin 60 / sin(LEAN + 60)` map pixels long, so from 60
+  degrees the card looks as painted. With `"SHADOW": true` the shadow painted beside a mountain stays
+  on the ground: the mountain is a cone around the middle of its top row, and in each row whatever
+  lies further right of that middle than the left edge lies left of it is shadow.
+
+A card has nothing behind it and would vanish from the side, so `WorldMapPieces.faceCamera` turns it
+with the camera about the middle of its foot, the painted shadow with it.
 
 The level button is five boxes side by side, one per step of its outline. Its cream top lies one row
 of rim above the ground. The four yellow-orange pixels below the rim lie flat at its foot.

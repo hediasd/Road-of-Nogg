@@ -1,4 +1,5 @@
-## Stands a drawing of the biome sheet up as a solid: the town's buildings and the level buttons.
+## Stands a drawing of the biome sheet up: the town's buildings and the level buttons as solids,
+## plants and mountains as cards.
 ##
 ## Seen from the tilt the art is painted for, a solid looks like its drawing. How it folds is data,
 ## the FOLD of its descriptor entry (`docs/WORLDMAP_DESIGN.md` section 14): the shapes here know
@@ -54,6 +55,8 @@ func _build(sheet: Image, frame: Rect2i, fold: Array, pivot: Vector2) -> ArrayMe
 				_round(part["rect"], part["roof"], part["floor"])
 			"flat":
 				_flat(part["rect"], 0.0, 0)
+			"card":
+				_card(part["rect"], part["lean"], part["shadow"])
 	return _tool.commit()
 
 
@@ -90,6 +93,36 @@ func _box(rect: Rect2i, roof: int) -> void:
 		# Only from behind: from the front, a window in the roof shows the ground, as painted.
 		_face(west, Vector3(x1, high, back), Vector3(x0, high, back),
 			Vector3(x0, low, back), Vector3(x1, low, back), true)
+
+
+## The rect's painted pixels on one sheet hinged at their bottom edge, `lean` degrees off the ground: 90
+## is upright, less leans back. Its length is what looks as long as the drawing from the art's tilt.
+## With `shadow`, the pixels right of the mountain's body are the shadow it is painted with, and stay
+## on the ground where they are painted.
+func _card(rect: Rect2i, lean: float, shadow: bool) -> void:
+	var tilt := deg_to_rad(ART_PITCH_DEGREES)
+	var angle := deg_to_rad(lean)
+	var perRow := sin(tilt) / sin(angle + tilt) * PIXEL
+	var up := Vector3(0.0, sin(angle), -cos(angle)) * perRow
+	var foot := (rect.end.y - _pivot.y) * PIXEL
+	# Twice the middle of the summit, the top painted row. No row is painted above it.
+	var summit := -1
+	for y in range(rect.position.y, rect.end.y):
+		var row := range(rect.position.x, rect.end.x).filter(func(x): return _isPainted(Vector2i(x, y)))
+		if row.is_empty():
+			continue
+		if summit < 0:
+			summit = row[0] + row[-1]
+		# The body is a cone: it reaches as far right of the summit as it does left.
+		var bodyEnd: int = summit - row[0] if shadow else row[-1]
+		var low := Vector3(0.0, 0.0, foot) + up * (rect.end.y - y - 1)
+		for x: int in row:
+			if x > bodyEnd:
+				_flat(Rect2i(x, y, 1, 1), 0.0, 0)
+				continue
+			var left := Vector3((x - _pivot.x) * PIXEL, 0.0, 0.0) + low
+			var right := left + Vector3(PIXEL, 0.0, 0.0)
+			_face(Vector2i(x, y), left + up, right + up, right, left)
 
 
 ## The pixel a box's side repeats in this row: the wall just inside the outline, or the outline

@@ -301,31 +301,16 @@ Two pieces still assume hex cells and are not reachable today:
 Acceptance: an un-parked area effect on a square battle washes square cells,
 and hex washes are unchanged (render the donor and every caller).
 
-### Stand the world map's props up in 3D
+### Decide the last props of the world map
 
-The town's buildings and the level buttons stand up since 2026-12-25 (`FOLD` in
-`docs/WORLDMAP_DESIGN.md` section 14). Rocks, peaks, plants and the canal lock are
-still drawn flat into the ground. What is left of the look the user picked on
-2026-12-16 from a throwaway prototype on this map:
+Buildings, level buttons, plants and mountains stand up since 2026-12-25 (`FOLD` in
+`docs/WORLDMAP_DESIGN.md` section 14). Two choices are the user's:
 
-- Rocks and peaks use the DS Pokémon tree trick: the whole sprite sits on one
-  quad hinged at its bottom edge and leaning back 70° from the ground, of
-  length rows / 16 × sin 60° / sin(70° + 60°). Do not lay a base row flat as
-  DS trees do: at low camera tilts a flat row shrinks below one pixel and
-  vanishes, which reads as the mountain being cut off. Standing them upright,
-  voxels and stepped terrain were all rejected.
-- A mountain's painted shadow stays flat on the ground. The body is a cone
-  around the summit (centre: middle of the top opaque row); in each row, pixels
-  right of the left edge mirrored about that centre are shadow. Future mountain
-  art will not paint this shadow, so the props must cast one onto the ground.
-- Raised mountains need the ground's cloud shadows, with the fixed shadow partners
-  of `data/worldmap/palette.json`, as the buildings already have.
+- whether the canal lock, still flat in the ground picture, stands up too;
+- whether props cast a shadow on the ground. Rocks and peaks keep the one painted beside them.
+  Future mountain art will not paint it, so that art needs a cast shadow.
 
-Not decided: whether palms, cacti and scrub become leaning cards too, and whether
-buildings cast a shadow. The prototype script was `debug/fold/fold_proto.gd`, which
-is git-ignored and may be gone; the numbers above are enough to rebuild it.
-Acceptance: from the default camera the map matches the painted art; tilting the
-camera shows leaning mountains with shadows on the ground, and nothing goes
+Acceptance: from the default camera the map still matches the painted art, and nothing goes
 off-palette under clouds.
 
 ### Measure again whether an element may rise only so far in a round
