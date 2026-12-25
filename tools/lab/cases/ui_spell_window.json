@@ -1,7 +1,7 @@
 {
 	"station": "ui",
-	"title": "UI: the spell window",
+	"title": "UI: the spell window, three by three, its bar climbs",
 	"view": [1280, 720],
-	"setup": {"state": "spell_window", "slot": 0, "spell": "Bramble Crown"},
+	"setup": {"state": "spell_window", "slot": 0, "spell": "Bramble Crown", "charges": 2},
 	"shots": [0.0]
 }

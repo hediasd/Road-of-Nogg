@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: choosing a team, over the battle",
+	"view": [1280, 720],
+	"setup": {"state": "battle_select"},
+	"shots": [0.0]
+}

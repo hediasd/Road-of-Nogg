@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: aiming at around the caster",
+	"view": [1280, 720],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Cheers"},
+	"shots": [0.0]
+}

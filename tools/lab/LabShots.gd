@@ -11,7 +11,8 @@ const Paths = preload("res://battle/BattleOutputPaths.gd")
 
 
 ## Renders one case's pictures in the Lab and prints what happened when. Returns whether
-## nothing was wrong with it.
+## nothing was wrong with it. Pictures that all come before the first event show nothing of
+## it, so that is wrong too: it happens when an action has become slower since.
 static func take(lab: Node, path: String) -> bool:
 	var case := LabCase.read(path)
 	var problems: Array[String] = await lab.open_case(case)
@@ -48,9 +49,12 @@ static func take(lab: Node, path: String) -> bool:
 	print("LAB %s: %d pictures in %s" % [case["name"], pictures.size(), folder])
 	for beat: Dictionary in lab.beats:
 		print("  %.3f  %s  %s" % [beat["at"], beat["what"], beat["detail"]])
-	if lab.station.problem != "":
-		printerr("LAB %s: %s" % [case["name"], lab.station.problem])
-	return problems.is_empty() and lab.station.problem == ""
+	var problem: String = lab.station.problem
+	if problem == "" and lab.beats.size() > 1 and shots[-1] < lab.beats[0]["at"]:
+		problem = "its pictures end at %s s, before anything happens; change its shots" % shots[-1]
+	if problem != "":
+		printerr("LAB %s: %s" % [case["name"], problem])
+	return problems.is_empty() and problem == ""
 
 
 static func _sheet(pictures: Array[Image]) -> Image:

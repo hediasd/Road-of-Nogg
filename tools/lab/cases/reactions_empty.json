@@ -3,9 +3,10 @@
 	"title": "Reactions: a spell that catches nobody",
 	"view": [1280, 720],
 	"setup": {
-		"way": "hand",
-		"event": "empty",
-		"action": "Ice Plow"
+		"way": "action",
+		"fighter": 6,
+		"action": "Ice Plow",
+		"aim": "0,4"
 	},
-	"shots": [0.0, 0.17, 0.5]
+	"shots": [0.0, 0.5, 1.0, 1.5, 1.7, 2.0]
 }

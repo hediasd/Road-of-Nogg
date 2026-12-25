@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: aiming at the caster's lane",
+	"view": [1280, 720],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Chill"},
+	"shots": [0.0]
+}

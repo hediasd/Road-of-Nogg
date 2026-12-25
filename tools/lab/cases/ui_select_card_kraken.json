@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the card of a spell on the caster's own side",
+	"view": [1280, 720],
+	"setup": {"state": "select_card", "slot": 5, "spell": "Ooze Shield"},
+	"shots": [0.0]
+}

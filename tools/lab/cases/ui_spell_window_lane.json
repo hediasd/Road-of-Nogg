@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the spell window, a lane",
+	"view": [1280, 720],
+	"setup": {"state": "spell_window", "slot": 6, "spell": "Ice Plow"},
+	"shots": [0.0]
+}

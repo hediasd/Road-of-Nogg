@@ -32,6 +32,11 @@ static func kept() -> Array[String]:
 	return _files(CASES, "*")
 
 
+## The files of every moment saved from a battle, by name.
+static func saved() -> Array[String]:
+	return _files(Paths.pathFor(Paths.LAB, MOMENTS), "*")
+
+
 static func last_path() -> String:
 	return Paths.pathFor(Paths.LAB, LAST)
 

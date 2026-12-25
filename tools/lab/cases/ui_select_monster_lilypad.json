@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: choosing a team, the last of the pool",
+	"view": [1280, 720],
+	"setup": {"state": "select_empty", "slot": 9},
+	"shots": [0.0]
+}

@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the team on Auto",
+	"view": [1280, 720],
+	"setup": {"state": "battle_auto", "slot": 2},
+	"shots": [0.0, 1.0, 1.85, 3.3, 4.4, 5.0]
+}

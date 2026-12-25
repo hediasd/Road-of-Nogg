@@ -11,7 +11,9 @@
 extends Node
 
 const NoggThemeScript = preload("res://ui/NoggTheme.gd")
+const BattleRules = preload("res://battle/formation/FormationRules.gd")
 const BATTLE := "res://scenes/FormationBattle.tscn"
+const ROW_NAMES := ["front", "middle", "back"]
 
 ## One thing visible started, for the Lab's event list.
 signal beat(what: String, detail: String)
@@ -63,11 +65,32 @@ func close() -> void:
 		child.queue_free()
 
 
-## Puts up a formation battle of its own, on the team selection, and returns it.
+## Puts up a formation battle of its own, on the team selection, and returns it. Every event
+## it shows becomes a `beat`.
 func add_battle() -> Node:
 	var battle := (load(BATTLE) as PackedScene).instantiate()
 	add_child(battle)
 	# The battle takes the size of its numbers from the window's height. Its screen is the
 	# case's view here, whatever the window's size.
 	NoggThemeScript.configure_for_window_height(int(get_viewport().get_visible_rect().size.y))
+	battle.playback.started.connect(func(event: Dictionary, _seconds: float) -> void: _tell(battle, event))
 	return battle
+
+
+## The event list's line for an event of `battle`.
+func _tell(battle: Node, event: Dictionary) -> void:
+	var words: Array[String] = []
+	if int(event["target"]) != -1:
+		var entry: Dictionary = battle.playback.units[int(event["target"])]["entry"]
+		words.append("%s %s" % [entry["label"], entry["monster"]])
+	if event["kind"] in [BattleRules.EVENT_HIT, BattleRules.EVENT_HEAL]:
+		words.append(str(event["amount"]))
+	if event["crit"]:
+		words.append("critical")
+	if event["to"] != BattleRules.HERE:
+		words.append("to " + place_name(event["to"]))
+	beat.emit(event["kind"], ", ".join(words))
+
+
+static func place_name(tile: Vector2i) -> String:
+	return "the %s row, lane %d" % [ROW_NAMES[tile.x], tile.y + 1]

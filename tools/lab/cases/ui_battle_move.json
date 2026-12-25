@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: choosing a step",
+	"view": [1280, 720],
+	"setup": {"state": "battle_move", "slot": 2},
+	"shots": [0.0]
+}

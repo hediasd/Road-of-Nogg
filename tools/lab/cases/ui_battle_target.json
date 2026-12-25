@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: choosing a single target",
+	"view": [1280, 720],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Punch"},
+	"shots": [0.0]
+}

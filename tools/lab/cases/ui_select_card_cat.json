@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the card of a spell with a status",
+	"view": [1280, 720],
+	"setup": {"state": "select_card", "slot": 2, "spell": "Ember Strike"},
+	"shots": [0.0]
+}

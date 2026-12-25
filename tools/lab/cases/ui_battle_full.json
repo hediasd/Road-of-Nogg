@@ -1,7 +1,7 @@
 {
 	"station": "ui",
-	"title": "UI: twelve units, the menu open",
+	"title": "UI: a full board, a spell aimed and cast",
 	"view": [1280, 720],
 	"setup": {"state": "battle_full"},
-	"shots": [0.0]
+	"shots": [0.0, 1.1, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]
 }

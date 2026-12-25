@@ -85,7 +85,7 @@ Anything that saves pictures needs a renderer, so `--headless` will not do. Run 
 through the quiet launcher, which takes Godot's own arguments:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_battle.gd
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot_quiet.ps1 --script checks/battle/capture_formation_stage.gd
 ```
 
 It opens Godot on a Windows desktop that is never shown, so the run covers no
@@ -381,6 +381,7 @@ writes about a battle in future. The folder is gitignored and carries a tracked
 | `battle_output/demo/` | `demo_battle.gd` |
 | `battle_output/played/` | reserved for the playable scene |
 | `battle_output/lab/` | the Lab: one folder of pictures per case, and `last.json`, the last setup used |
+| `battle_output/lab/moments/` | F9 in a formation battle: one case per saved moment |
 
 A new writer asks `battle/BattleOutputPaths.gd` for its path instead
 of choosing one. An exported build cannot write to `res://`, so there the same
@@ -390,7 +391,16 @@ output: they stay in memory or under `user://`.
 ## The Lab: looking at one thing of the formation battle
 
 The Lab shows one reaction, spell or window without playing up to it. It runs
-the battle's own scene, so what it shows is what the battle shows.
+the battle's own scene, so what it shows is what the battle shows. It has three
+stations:
+
+- **Reactions:** a hit, a miss, a fall or a push made by hand, or a real spell cast
+  by the rules.
+- **UI:** one window, or the battle stopped at a menu, an aim, the end screen and
+  so on. The window states draw nothing of their own, so they follow the battle's
+  windows as those change.
+- **Moments:** a battle that was really played, put up again just before its last
+  action.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1
@@ -430,6 +440,33 @@ to `battle_output/lab/last.json`, which can be copied and given a title.
 ```
 
 `shots` are seconds of battle time after the play began, 0.0 the state before it.
+`-Shots` fails a case whose pictures all come before its first event: they show
+nothing of it.
+
+**To keep something seen while playing,** press F9 in a formation battle started
+from the project. The prompt names the file, `moment_1` for the first, and it is
+in `battle_output/lab/moments/`. Open it from the panel's list, where the saved
+moments come after the kept cases, or by name:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -Case moment_1
+```
+
+The rules replay the battle up to the last action and stop. Example: A2 casts Holy
+Cross, the numbers look wrong, you press F9; the Lab opens with A2 about to cast,
+and P plays the same cast with the same numbers as often as you like. "Stop before"
+goes back to an earlier action, and "Then play" can let the battle go on by hand.
+If a spell or a monster changed since, a replay that turns into another battle is
+refused and says where it went differently.
+
+`tools/lab/cases/moment_summon_and_fall.json` is such a moment, kept for good: a
+summon stands and a fighter has fallen. A new rule can refuse its commands; then
+`probe_lab.gd` says that it no longer opens. This plays that battle again and
+records it anew:
+
+```powershell
+./Godot_v4.4-stable_win64.exe --headless --disable-crash-handler --path . --script res://checks/battle/probe_formation_battle.gd --rendering-method gl_compatibility --audio-driver Dummy -- --keep
+```
 
 **To add a station,** put a script in `tools/lab/stations/` that extends
 `tools/lab/LabStation.gd`, which says what each function owes the Lab.

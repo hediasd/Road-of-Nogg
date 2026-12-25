@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the spell window in a battle, many elements",
+	"view": [1280, 720],
+	"setup": {"state": "battle_window", "slot": 0, "spell": "Dark Nova", "more": 24, "charges": 2},
+	"shots": [0.0]
+}

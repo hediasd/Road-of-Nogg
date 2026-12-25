@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the end of a battle",
+	"view": [1280, 720],
+	"setup": {"state": "battle_over", "slot": 0},
+	"shots": [0.0]
+}

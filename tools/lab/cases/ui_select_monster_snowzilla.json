@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: choosing a team, a short list and a passive",
+	"view": [1280, 720],
+	"setup": {"state": "select_empty", "slot": 7},
+	"shots": [0.0]
+}

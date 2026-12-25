@@ -216,12 +216,13 @@ func open(_setup: Dictionary) -> void:
 	if real and Spells.hasReference(setup["action"]):
 		roster[FIGHTER]["extra_spells"].append(setup["action"])
 	var battle = add_battle()
+	if real and battle.rules.setup(roster, setup["seed"]):
+		# Before the board is put up, so its bars are seen full from the start.
+		battle.rules.stand_ready(FIGHTER)
+		roster = []
 	if not battle.stand(roster, FIGHTER, setup.get("seed", 1)):
 		problem = "The rules refuse these fighters"
 		return
-	if real:
-		battle.rules.stand_ready(FIGHTER)
-	battle.playback.started.connect(_on_started)
 	_battle = battle
 	await get_tree().create_timer(SETTLE).timeout
 
@@ -292,19 +293,3 @@ func _beside(unit: Dictionary) -> Vector2i:
 		if _battle.rules.unit_at(unit["team"], tile) == -1:
 			return tile
 	return unit["tile"]
-
-
-# --- The event list ----------------------------------------------------------
-
-func _on_started(event: Dictionary, _seconds: float) -> void:
-	var words: Array[String] = []
-	if int(event["target"]) != -1:
-		var entry: Dictionary = _battle.playback.units[int(event["target"])]["entry"]
-		words.append("%s %s" % [entry["label"], entry["monster"]])
-	if event["kind"] in WITH_AMOUNT:
-		words.append(str(event["amount"]))
-	if event["crit"]:
-		words.append("critical")
-	if event["to"] != Rules.HERE:
-		words.append("to %s, lane %d" % [ROWS[event["to"].x].to_lower(), event["to"].y + 1])
-	beat.emit(event["kind"], ", ".join(words))

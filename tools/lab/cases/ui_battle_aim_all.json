@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: aiming at the whole side",
+	"view": [1280, 720],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Corallitic Acid Reflux"},
+	"shots": [0.0]
+}

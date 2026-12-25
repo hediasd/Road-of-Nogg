@@ -23,7 +23,6 @@ const Rules = preload("res://battle/formation/FormationRules.gd")
 const ACTION := "action"
 const BOTH := "both"
 const BY_HAND := "hand"
-const ROWS := ["front", "middle", "back"]
 ## Seconds until the acting unit's board has faded in and nothing moves any more.
 const SETTLE := 0.25
 
@@ -122,21 +121,17 @@ func _name(rules: Rules, command: Dictionary) -> String:
 		"turn":
 			return line + "'s turn"
 		"move":
-			return "%s steps to %s" % [line, _place(command["tile"])]
+			return "%s steps to %s" % [line, place_name(command["tile"])]
 		"undo":
 			return line + " steps back"
 	line += ": " + rules.action_label(command["action"])
 	if command["aim"] is int:
 		return "%s on %s" % [line, _label(rules, command["aim"])]
-	return "%s at %s" % [line, _place(command["aim"])] if command["aim"] is Vector2i else line
+	return "%s at %s" % [line, place_name(command["aim"])] if command["aim"] is Vector2i else line
 
 
 func _label(rules: Rules, unit: int) -> String:
 	return str(rules.fighter(unit)["label"]) if unit >= 0 and unit < rules.fighters.size() else "?"
-
-
-static func _place(tile: Vector2i) -> String:
-	return "the %s row, lane %d" % [ROWS[tile.x], tile.y + 1]
 
 
 func _last_action() -> int:
@@ -170,7 +165,6 @@ func open(_setup: Dictionary) -> void:
 		problem = "The rules refuse this battle"
 		return
 	battle.order = _moment.get("order", battle.order)
-	battle.playback.started.connect(_on_started)
 	_battle = battle
 	await get_tree().create_timer(SETTLE).timeout
 
@@ -208,19 +202,3 @@ func play() -> void:
 		beat.emit("differs", "it went differently when it was saved")
 	if setup["then"] != ACTION:
 		await _battle.go_on()
-
-
-# --- The event list ----------------------------------------------------------
-
-func _on_started(event: Dictionary, _seconds: float) -> void:
-	var words: Array[String] = []
-	if int(event["target"]) != -1:
-		var entry: Dictionary = _battle.playback.units[int(event["target"])]["entry"]
-		words.append("%s %s" % [entry["label"], entry["monster"]])
-	if event["kind"] in [Rules.EVENT_HIT, Rules.EVENT_HEAL]:
-		words.append(str(event["amount"]))
-	if event["crit"]:
-		words.append("critical")
-	if event["to"] != Rules.HERE:
-		words.append("to " + _place(event["to"]))
-	beat.emit(event["kind"], ", ".join(words))

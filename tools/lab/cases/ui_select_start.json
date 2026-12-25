@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: a full team, the cursor on Start",
+	"view": [1280, 720],
+	"setup": {"state": "select_start"},
+	"shots": [0.0]
+}

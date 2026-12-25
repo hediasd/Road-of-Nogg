@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the spell window, a single target, the bars full",
+	"view": [1280, 720],
+	"setup": {"state": "spell_window", "slot": 0, "spell": "Thornlash", "charges": 3},
+	"shots": [0.0]
+}

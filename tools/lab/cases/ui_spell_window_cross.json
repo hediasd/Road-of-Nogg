@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the spell window, a cross",
+	"view": [1280, 720],
+	"setup": {"state": "spell_window", "slot": 3, "spell": "Holy Cross"},
+	"shots": [0.0]
+}

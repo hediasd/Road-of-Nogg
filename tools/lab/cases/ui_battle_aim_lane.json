@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: aiming at a lane",
+	"view": [1280, 720],
+	"setup": {"state": "battle_aim", "slot": 0, "spell": "Ice Plow"},
+	"shots": [0.0]
+}

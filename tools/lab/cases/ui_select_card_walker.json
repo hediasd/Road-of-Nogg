@@ -1,0 +1,7 @@
+{
+	"station": "ui",
+	"title": "UI: the card of a spell on everybody",
+	"view": [1280, 720],
+	"setup": {"state": "select_card", "slot": 0, "spell": "Roses at Summers End"},
+	"shots": [0.0]
+}

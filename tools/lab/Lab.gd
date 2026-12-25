@@ -50,7 +50,7 @@ var quiet := false
 var clock: LabTime
 ## The open station, or null.
 var station
-## What started in the last play: {"at", "what", "detail"}.
+## What started since the open case was opened: {"at", "what", "detail"}.
 var beats: Array[Dictionary] = []
 var playing := false
 
@@ -142,6 +142,8 @@ func open_case(case: Dictionary) -> Array[String]:
 	await close_case()
 	if mine != _opening:
 		return problems
+	beats.clear()
+	_show_beats()
 	await clock.restart_shaders()
 	if mine != _opening:
 		return problems
@@ -154,7 +156,6 @@ func open_case(case: Dictionary) -> Array[String]:
 	problems.append_array(LabCase.fit(opened, case["setup"]))
 	_viewport.size = Vector2i(case["view"][0], case["view"][1])
 	station = opened
-	station.beat.connect(_on_beat)
 	_viewport.add_child(station)
 	clock.mode = LabTime.Mode.HURRY
 	await get_tree().process_frame
@@ -163,6 +164,8 @@ func open_case(case: Dictionary) -> Array[String]:
 	await station.open(station.setup)
 	if mine != _opening:
 		return problems
+	# Only now: what a battle does on the way to the opened state is not told.
+	station.beat.connect(_on_beat)
 	clock.mode = LabTime.Mode.HOLD
 	# What was laid out last finds its place.
 	await get_tree().process_frame
@@ -185,9 +188,7 @@ func play_case() -> void:
 	if mine != _opening:
 		return
 	clock.elapsed = 0.0
-	beats.clear()
 	playing = true
-	_show_beats()
 	await station.play()
 	if mine != _opening:
 		return
@@ -233,12 +234,8 @@ func _go(plays: bool, tells_problems: bool = true) -> void:
 		_show_fields()
 		LabCase.write(LabCase.last_path(), _to_file())
 	_show_problems(problems if tells_problems or station == null or station.problem != "" else [])
-	if station == null or station.problem != "":
+	if station == null or station.problem != "" or not plays:
 		clock.mode = LabTime.Mode.RUN
-	elif not plays:
-		clock.mode = LabTime.Mode.RUN
-		beats.clear()
-		_show_beats()
 	else:
 		await play_case()
 		while _looping and mine == _opening and clock.elapsed < float(beats[-1]["at"]) + LOOP_REST:
@@ -265,7 +262,7 @@ func _pick_station(station_id: String) -> void:
 	_go(_looping)
 
 
-## The next case or the one before, among the kept ones.
+## The next case or the one before, in the list's order.
 func _pick_beside(step: int) -> void:
 	if not _cases.is_empty():
 		_pick(_cases[posmod(_picker.selected - 1 + step, _cases.size()) if _picker.selected > 0 else 0])
@@ -473,7 +470,7 @@ func _build_panel(from_command: bool) -> void:
 
 
 func _build_cases(panel: Container) -> void:
-	_cases = LabCase.kept()
+	_cases = LabCase.kept() + LabCase.saved()
 	var top := HBoxContainer.new()
 	panel.add_child(top)
 	_picker = OptionButton.new()
@@ -483,7 +480,8 @@ func _build_cases(panel: Container) -> void:
 	_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_picker.add_item("(a setup of your own)")
 	for path in _cases:
-		_picker.add_item(LabCase.read(path)["title"])
+		var case := LabCase.read(path)
+		_picker.add_item(case["title"] if path.begins_with(LabCase.CASES) else "%s: %s" % [case["name"], case["title"]])
 	_picker.item_selected.connect(func(index: int) -> void:
 		if index > 0:
 			_pick(_cases[index - 1]))
