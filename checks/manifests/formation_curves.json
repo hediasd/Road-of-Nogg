@@ -1,0 +1,5 @@
+{
+	"probes": [
+		{"script": "res://checks/battle/probe_formation_curves.gd", "marker": "FORMATION_CURVES_OK", "timeout": 60, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+	]
+}
