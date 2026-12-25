@@ -9,6 +9,9 @@ yet and are not implied by anything below.
 Every number was derived in `debug/worldmap/worldmap-framing.html`, which carries the
 live explorer and the reasoning. This note records the conclusions and the contracts.
 
+The game's own map, region `world_map`, is not a painted PNG. It is laid out as data and put
+together from Henri's desert sheet when it loads: see §14.
+
 ## 1. The tile law
 
 **A tile is 16 map pixels and one world unit, always.** Fixed 2026-09-05, and it is what makes
@@ -1058,3 +1061,69 @@ directly for this section, resolving that gap:
   from *above*, not the camera ending up *underneath*. The shipped presets are unaffected
   (curvature 0.0008 and 0.0039, far below where the estimate's error becomes visible); this
   only bites a curvature the console's own slider can reach but no preset uses.
+
+## 14. The world map is laid out as data
+
+A region in `regions.json` has a `KIND`, which says what its truth is:
+
+| `KIND` | truth | picture |
+|---|---|---|
+| `painted` | the PNG named by `TEXTURE` | that PNG |
+| `authored` | tile data under `data/authored/` | `TEXTURE`, baked from it and committed |
+| `layout` | the file named by `LAYOUT`, and the biome sheet it takes pieces from | assembled in memory on every load, never saved |
+
+`world_map` is the only `layout` region. `worldmap/WorldMapSheetLayout.gd` reads
+`data/worldmap/maps/world_map.json`, copies the pieces from `assets/worldmap/biomes/desert.png`
+and gives `WorldMapRegionCatalog.loadRegion` a finished ground. Callers get the same record as
+for any region, so ground, props, shadow partners and palette need no special case.
+
+### The layout file
+
+```json
+{
+	"FORMAT_VERSION": 1,
+	"SHEET": "res://data/worldmap/biomes/desert.json",
+	"TILES": [16, 11],
+	"GROUND": ["000a 000b 007a 007b", "000c 000d 007c 007d"],
+	"DECALS": [{"PIECE": "desert.decal.dunes.0", "AT": [0, 112]}],
+	"PROPS": [{"PIECE": "desert.rock", "AT": [52, 16]}],
+	"PATH": [{"PIECE": "desert.decal.road_dots.2", "AT": [32, 93]}],
+	"BUTTONS": [{"ID": "button_1", "TOP": "desert.road_stop_top", "SIDE": "desert.road_stop_side", "CENTRE": [25, 97]}]
+}
+```
+
+- `SHEET` is the sheet's descriptor. Every piece is named by its `ID` there, never by a pixel.
+- `TILES` is the size in walk tiles (§1). All positions are whole map pixels from the top-left
+  corner; 16 of them are one tile.
+- `GROUND` has one string per row of cels, two rows and two columns per tile. `012c` is a quarter
+  of `desert.ground.012`: `a` top left, `b` top right, `c` bottom left, `d` bottom right. A whole
+  ground tile therefore reads `012a 012b` above `012c 012d`. Use whole tiles where one fits, and
+  the matching quarter elsewhere, so that repainting a tile on the sheet shows as painted.
+- `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
+- `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
+  ones on top, so keep them sorted by the second number.
+- `BUTTONS` are round and stand on `CENTRE`. A whole number there is the edge between two pixels:
+  an 8 px disc centred on 25 covers pixels 21 to 28. `ID` is how code finds a button. It is a
+  working label, not a name shown to the player.
+
+Since the layout names ground tiles by number, do not renumber the entries in `desert.json`.
+
+### What the caller draws
+
+Path and buttons are not in the ground picture. A `layout` region's record has one extra key,
+`pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `top` and `side`
+frames on the sheet, `centre` on the map), and `sheet`, the sheet's image from the same read.
+
+Make the pieces' texture from that `sheet` image rather than loading the PNG as a resource. Both
+the ground and the pieces then show the same save. The imported copy only follows the file while
+the editor is open, and its import settings let the editor compress it, which changes colours, once
+a 3D material uses it.
+
+A change saved to the sheet is on the map the next time it loads. An exported game has no loose
+PNG and uses the imported copy.
+
+### Mistakes
+
+An unknown piece, a cel off the sheet, a missing cel, a row of the wrong length, a transparent
+pixel in the ground or a piece outside the map gives no region, and one warning that lists
+everything wrong in the file. `probe_world_map_layout.gd` breaks a layout in each of these ways.

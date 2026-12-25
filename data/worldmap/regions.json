@@ -87,10 +87,10 @@
 		"VOID_COLOR": "37aeae"
 	},
 	{
-		"NAME": "desert_sketch",
-		"DESCRIPTION": "A small desert sketch map composed 2026-12-13 from the desert biome sheet by tools/compose_desert_sketch.py: every ground cel and every decal and prop is cut from that sheet, none drawn. 16x11 walk tiles, the size the road scene frames beside its panel. One town at tile (5, 6), four level discs at (1.5, 6), (1.5, 2), (10, 2) and (10, 7). Everything the player picks stays west of tile 10, because the road scene panel covers the east side, which holds only the peaks and the bay, joined by straight dotted roads so each leg is one road segment; the road crosses the river on a canal lock. Rocks in the north-west, peaks on grass in the north-east, sea along the south. Road desert_sketch_road walks it. Its name, and the town's and levels' names, are Henri's to give.",
-		"KIND": "painted",
-		"TEXTURE": "res://assets/worldmap/regions/desert_sketch.png",
+		"NAME": "world_map",
+		"DESCRIPTION": "The game's world map: a small desert, laid out in data/worldmap/maps/world_map.json from the pieces of Henri's sheet assets/worldmap/biomes/desert.png and put together when it loads. No picture of it is stored. 16x11 walk tiles. A town at tile (5, 6) and four level buttons joined by a dotted path that crosses the river on a canal lock; rocks in the north-west, peaks on grass in the north-east, sea along the south and a bay in the south-east. Its name, and the town's and levels' names, are Henri's to give.",
+		"KIND": "layout",
+		"LAYOUT": "res://data/worldmap/maps/world_map.json",
 		"TILES_WIDE": 16,
 		"TILES_TALL": 11,
 		"GRID": 16,

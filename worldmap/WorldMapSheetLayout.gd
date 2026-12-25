@@ -1,0 +1,258 @@
+## A world map laid out as data: which piece of a biome sheet goes where.
+##
+## The layout file (`data/worldmap/maps/<map>.json`) names pieces; the pixels stay on the sheet.
+## `read()` puts ground, decals and props together into one picture IN MEMORY, from the sheet as it
+## is on disk at that moment, and hands the path and the level buttons over as positions, because
+## they are drawn as their own objects. Nothing here writes a file. The format is described in
+## `docs/WORLDMAP_DESIGN.md` §14.
+##
+## Every mistake in the file is an error and no map: a piece that quietly went missing would only
+## be noticed by somebody who remembers it. All mistakes are reported together, so a layout can be
+## fixed in one go.
+
+extends RefCounted
+
+const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
+
+const FORMAT_VERSION := 1
+const TILE := Uniforms.TILE_PIXELS
+const CEL := Uniforms.CEL_PIXELS
+## The quarters of a ground tile as a cel names them: "012c" is the bottom-left of ground tile 012.
+const QUARTERS := {
+	"a": Vector2i(0, 0), "b": Vector2i(1, 0),
+	"c": Vector2i(0, 1), "d": Vector2i(1, 1),
+}
+
+
+## Reads a layout and assembles its map. On success:
+##
+## - `image`: ground, decals and props, one opaque RGBA8 picture of `map_px` pixels.
+## - `map_px`: Vector2i.
+## - `pieces`: what the caller draws itself.
+##   - `sheet`: the sheet's Image, read once, so pieces and ground come from the same save.
+##   - `sheet_path`: where it is.
+##   - `path`: one Dictionary per path tile, in layout order: `piece` (its ID), `frame` (Rect2i on
+##     the sheet) and `rect` (Rect2i on the map, same size).
+##   - `buttons`: one per level button, in layout order: `id`, `top` and `side` (Rect2i on the
+##     sheet) and `centre` (Vector2, map pixels; a whole number is the edge between two pixels).
+##
+## On failure `success` is false and `error` lists everything that is wrong, one per line.
+static func read(path: String) -> Dictionary:
+	var errors := PackedStringArray()
+	var layout := _readObject(path, errors)
+	if not errors.is_empty():
+		return _failure(path, errors)
+	if _whole(layout.get("FORMAT_VERSION")) != FORMAT_VERSION:
+		errors.append("FORMAT_VERSION is %s, this reads %d" % [layout.get("FORMAT_VERSION"), FORMAT_VERSION])
+		return _failure(path, errors)
+
+	var sheet := _openSheet(str(layout.get("SHEET", "")), errors)
+	var tiles := _pair(layout.get("TILES"))
+	if tiles.x <= 0 or tiles.y <= 0:
+		errors.append("TILES must be two positive whole numbers")
+	if not errors.is_empty():
+		return _failure(path, errors)
+
+	var mapPx: Vector2i = tiles * TILE
+	var image := Image.create(mapPx.x, mapPx.y, false, Image.FORMAT_RGBA8)
+	_layGround(layout.get("GROUND"), tiles, sheet, image, errors)
+	for list in ["DECALS", "PROPS"]:
+		for placed in _place(layout, list, sheet, mapPx, errors):
+			image.blend_rect(sheet["image"], placed["frame"], placed["rect"].position)
+	var pathTiles := _place(layout, "PATH", sheet, mapPx, errors)
+	var buttons := _placeButtons(layout, sheet, mapPx, errors)
+	if not errors.is_empty():
+		return _failure(path, errors)
+	return {
+		"success": true,
+		"error": "",
+		"image": image,
+		"map_px": mapPx,
+		"pieces": {
+			"sheet": sheet["image"],
+			"sheet_path": sheet["path"],
+			"path": pathTiles,
+			"buttons": buttons,
+		},
+	}
+
+
+## The sheet's pixels as last saved. While the game runs from the project this decodes the PNG
+## itself, because the imported copy only follows the file when the editor is open. An exported
+## game holds nothing but the imported copy.
+static func loadSheet(path: String) -> Image:
+	var image: Image
+	if FileAccess.file_exists(path):
+		image = Image.new()
+		if image.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:
+			return null
+	else:
+		if not ResourceLoader.exists(path):
+			return null
+		var texture := ResourceLoader.load(path) as Texture2D
+		image = texture.get_image() if texture != null else null
+		if image == null:
+			return null
+		if image.is_compressed():
+			image.decompress()
+	image.clear_mipmaps()
+	image.convert(Image.FORMAT_RGBA8)
+	return image
+
+
+## The descriptor's entries by ID plus the sheet's pixels: `{image, path, biome, entries}`.
+static func _openSheet(descriptorPath: String, errors: PackedStringArray) -> Dictionary:
+	var before := errors.size()
+	var descriptor := _readObject(descriptorPath, errors)
+	if errors.size() > before:
+		return {}
+	var path := str(descriptor.get("SHEET", ""))
+	var image := loadSheet(path)
+	if image == null:
+		errors.append("cannot read the sheet '%s' named by %s" % [path, descriptorPath])
+		return {}
+	var size := Vector2i(_whole(descriptor.get("COLUMNS")), _whole(descriptor.get("ROWS"))) * TILE
+	if image.get_size() != size:
+		errors.append("the sheet %s is %s px, its descriptor says %s" % [path, image.get_size(), size])
+		return {}
+	var entries := {}
+	for entry in descriptor.get("ENTRIES", []):
+		entries[str(entry["ID"])] = entry
+	return {"image": image, "path": path, "biome": str(descriptor.get("BIOME", "")), "entries": entries}
+
+
+## Ground is one string per row of cels, its cels separated by spaces.
+static func _layGround(raw: Variant, tiles: Vector2i, sheet: Dictionary, image: Image,
+		errors: PackedStringArray) -> void:
+	var size := tiles * Uniforms.CELS_PER_TILE
+	var rows: Array = raw if raw is Array else []
+	if rows.size() != size.y:
+		errors.append("GROUND has %d rows, the map is %d cels tall" % [rows.size(), size.y])
+		return
+	var before := errors.size()
+	for y in size.y:
+		var cels := str(rows[y]).split(" ", false)
+		if cels.size() != size.x:
+			errors.append("GROUND row %d has %d cels, the map is %d wide" % [y, cels.size(), size.x])
+			continue
+		for x in size.x:
+			var cel := cels[x]
+			var id := "%s.ground.%s" % [sheet["biome"], cel.left(-1)]
+			var where := "GROUND row %d, cel %d ('%s')" % [y, x, cel]
+			if not QUARTERS.has(cel.right(1)):
+				errors.append("%s: must be a ground tile's number and a quarter a, b, c or d" % where)
+				continue
+			var frame := _frameOf(id, ["ground"], where, sheet, errors)
+			if frame.has_area():
+				image.blit_rect(sheet["image"],
+					Rect2i(frame.position + QUARTERS[cel.right(1)] * CEL, Vector2i(CEL, CEL)),
+					Vector2i(x, y) * CEL)
+	# A tile rubbed out on the sheet is still an entry, but would leave a hole in the ground.
+	if errors.size() == before and image.detect_alpha() != Image.ALPHA_NONE:
+		errors.append("GROUND uses a tile that has transparent pixels on the sheet")
+
+
+## A list of `{"PIECE": id, "AT": [x, y]}`. AT is the map pixel the piece hangs from: a 16 px
+## tile's top-left corner, or the pixel a prop's FOOT stands on.
+static func _place(layout: Dictionary, list: String, sheet: Dictionary, mapPx: Vector2i,
+		errors: PackedStringArray) -> Array[Dictionary]:
+	var placed: Array[Dictionary] = []
+	var raw: Variant = layout.get(list)
+	if not raw is Array:
+		errors.append("%s is missing or not a list" % list)
+		return placed
+	var kinds := ["prop"] if list == "PROPS" else ["decal"]
+	for index in (raw as Array).size():
+		var item: Dictionary = raw[index] if raw[index] is Dictionary else {}
+		var id := str(item.get("PIECE", ""))
+		var where := "%s %d" % [list, index]
+		var frame := _frameOf(id, kinds, where, sheet, errors)
+		if not frame.has_area():
+			continue
+		if not _isPair(item.get("AT")):
+			errors.append("%s (%s): AT must be two whole numbers" % [where, id])
+			continue
+		var rect := Rect2i(_pair(item["AT"]) - _pair(sheet["entries"][id].get("FOOT", [0, 0])), frame.size)
+		if not Rect2i(Vector2i.ZERO, mapPx).encloses(rect):
+			errors.append("%s (%s): covers %s, outside the %s px map" % [where, id, rect, mapPx])
+			continue
+		placed.append({"piece": id, "frame": frame, "rect": rect})
+	return placed
+
+
+static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i,
+		errors: PackedStringArray) -> Array[Dictionary]:
+	var placed: Array[Dictionary] = []
+	var raw: Variant = layout.get("BUTTONS")
+	if not raw is Array:
+		errors.append("BUTTONS is missing or not a list")
+		return placed
+	var ids := {}
+	for index in (raw as Array).size():
+		var item: Dictionary = raw[index] if raw[index] is Dictionary else {}
+		var id := str(item.get("ID", ""))
+		var where := "BUTTONS %d (%s)" % [index, id]
+		if id.is_empty() or ids.has(id):
+			errors.append("%s: ID is missing or used twice" % where)
+		ids[id] = true
+		var top := _frameOf(str(item.get("TOP", "")), ["prop"], where, sheet, errors)
+		var side := _frameOf(str(item.get("SIDE", "")), ["prop"], where, sheet, errors)
+		var centre := _pair(item.get("CENTRE"))
+		if not _isPair(item.get("CENTRE")) or not Rect2i(Vector2i.ZERO, mapPx).has_point(centre):
+			errors.append("%s: CENTRE must be two whole numbers inside the %s px map" % [where, mapPx])
+		placed.append({"id": id, "top": top, "side": side, "centre": Vector2(centre)})
+	return placed
+
+
+## Where a piece is on the sheet, or an empty Rect2i with the reason in `errors`.
+static func _frameOf(id: String, kinds: Array, where: String, sheet: Dictionary,
+		errors: PackedStringArray) -> Rect2i:
+	var entry: Dictionary = sheet["entries"].get(id, {})
+	if entry.is_empty():
+		errors.append("%s: the sheet has no piece '%s'" % [where, id])
+		return Rect2i()
+	if not kinds.has(str(entry.get("KIND", ""))):
+		errors.append("%s: '%s' is a %s piece, not %s" % [where, id, entry.get("KIND", ""), kinds[0]])
+		return Rect2i()
+	var frame := Rect2i(_pair(entry.get("CELL")) * TILE, _pair(entry.get("SPAN")) * TILE)
+	if entry.has("FRAME"):
+		var box: Array = entry["FRAME"]
+		frame = Rect2i(int(box[0]), int(box[1]), int(box[2]), int(box[3]))
+	var image: Image = sheet["image"]
+	if not frame.has_area() or not Rect2i(Vector2i.ZERO, image.get_size()).encloses(frame):
+		errors.append("%s: '%s' lies outside the sheet, at %s" % [where, id, frame])
+		return Rect2i()
+	return frame
+
+
+static func _readObject(path: String, errors: PackedStringArray) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		errors.append("there is no file '%s'" % path)
+		return {}
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path)) != OK:
+		errors.append("%s line %d: %s" % [path, parser.get_error_line(), parser.get_error_message()])
+		return {}
+	if not parser.data is Dictionary:
+		errors.append("%s is not a JSON object" % path)
+		return {}
+	return parser.data
+
+
+## JSON numbers arrive as floats. -1 for anything that is not a whole number.
+static func _whole(value: Variant) -> int:
+	if (value is float or value is int) and value == floorf(value):
+		return int(value)
+	return -1
+
+
+static func _isPair(value: Variant) -> bool:
+	return value is Array and value.size() == 2 and _whole(value[0]) >= 0 and _whole(value[1]) >= 0
+
+
+static func _pair(value: Variant) -> Vector2i:
+	return Vector2i(_whole(value[0]), _whole(value[1])) if _isPair(value) else Vector2i.ZERO
+
+
+static func _failure(path: String, errors: PackedStringArray) -> Dictionary:
+	return {"success": false, "error": "%s:\n  %s" % [path, "\n  ".join(errors)]}

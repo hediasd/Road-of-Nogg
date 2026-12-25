@@ -11,13 +11,16 @@ class_name WorldMapRegionCatalog
 extends RefCounted
 
 ## What a region's truth IS. A painted region is its PNG; an authored region is its tile data,
-## and its PNG is baked from that. See the `KIND` note in `reloadCatalog`.
+## and its PNG is baked from that; a layout region has no PNG at all, only a list of sheet pieces
+## that is put together when it loads. See the `KIND` note in `reloadCatalog`.
 const KIND_PAINTED := "painted"
 const KIND_AUTHORED := "authored"
+const KIND_LAYOUT := "layout"
 
 const JSON_PATH := "res://data/worldmap/regions.json"
 const JsonCatalogLoaderScript = preload("res://content/JsonCatalogLoader.gd")
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
+const SheetLayout = preload("res://worldmap/WorldMapSheetLayout.gd")
 
 static var list: Array = []
 static var _index: Dictionary = {}
@@ -37,7 +40,9 @@ static func reloadCatalog(path: String = JSON_PATH) -> bool:
 	var newIndex: Dictionary = {}
 	for reference in loaded["list"]:
 		var nameKey := str(reference["NAME"])
-		var texturePath := str(reference.get("TEXTURE", ""))
+		var kind := str(reference.get("KIND", KIND_PAINTED))
+		# A layout region names its layout file where the others name their picture.
+		var sourcePath := str(reference.get("LAYOUT" if kind == KIND_LAYOUT else "TEXTURE", ""))
 		var blocksWide := int(reference.get("TILES_WIDE", 0))
 		var blocksTall := int(reference.get("TILES_TALL", 0))
 		# The grid the ART was drawn on, which is NOT the walk grid and never sizes the world.
@@ -46,19 +51,19 @@ static func reloadCatalog(path: String = JSON_PATH) -> bool:
 		# stays readable. `TILE_PIXELS` is accepted as the old spelling so an unmigrated entry
 		# still loads.
 		var grid := int(reference.get("GRID", reference.get("TILE_PIXELS", Uniforms.TILE_PIXELS)))
-		if texturePath.is_empty() or blocksWide <= 0 or blocksTall <= 0 or grid <= 0:
+		if sourcePath.is_empty() or blocksWide <= 0 or blocksTall <= 0 or grid <= 0:
 			push_warning("WorldMapRegionCatalog: invalid entry '%s'" % nameKey)
 			return false
 		reference["ART_BLOCKS"] = Vector2i(blocksWide, blocksTall)
 		reference["GRID"] = grid
-		# PAINTED or AUTHORED. A painted region is a hand-drawn PNG and is the truth about
+		# PAINTED, AUTHORED or LAYOUT. A painted region is a hand-drawn PNG and is the truth about
 		# itself -- `temp` and `temp2` are painted and nothing about how they load changes. An
 		# authored region's truth is its tile data under `data/authored/`, and its
 		# TEXTURE is a BUILD ARTIFACT baked from that data: generated, never hand-edited, and
-		# regenerable from the source alone. Defaulted to painted so every existing entry keeps
-		# its behaviour without being touched.
-		var kind := str(reference.get("KIND", KIND_PAINTED))
-		if kind != KIND_PAINTED and kind != KIND_AUTHORED:
+		# regenerable from the source alone. A layout region's truth is its layout file and the
+		# biome sheet the pieces come from; its picture exists only in memory. Defaulted to
+		# painted so every existing entry keeps its behaviour without being touched.
+		if not [KIND_PAINTED, KIND_AUTHORED, KIND_LAYOUT].has(kind):
 			push_warning(
 				"WorldMapRegionCatalog: region '%s' has unknown KIND '%s'" % [nameKey, kind]
 			)
@@ -210,12 +215,18 @@ static func mapPixelsFor(regionID: String) -> Vector2i:
 ## dimensions. Returns `{}` on any failure -- unknown id, missing texture, or a size
 ## mismatch -- logging the reason via `push_warning` in each case, so a caller can test
 ## with a single emptiness check without needing three different error paths.
+##
+## A layout region's texture is assembled here, afresh on every call, so a change saved to its
+## sheet is in the next load. It also brings `pieces`, which the other kinds do not have: what the
+## caller draws on top of the ground itself. See `WorldMapSheetLayout.read` for what is in it.
 static func loadRegion(regionID: String) -> Dictionary:
 	if not _index.has(regionID):
 		push_warning("WorldMapRegionCatalog: unknown region '%s'" % regionID)
 		return {}
 
 	var reference: Dictionary = _index[regionID]
+	if str(reference["KIND"]) == KIND_LAYOUT:
+		return _loadLayoutRegion(regionID, reference)
 	var texturePath := str(reference["TEXTURE"])
 	var texture := ResourceLoader.load(texturePath) as Texture2D
 	if texture == null:
@@ -251,12 +262,31 @@ static func loadRegion(regionID: String) -> Dictionary:
 		)
 		return {}
 
+	return _regionRecord(regionID, reference, texture)
+
+
+static func _loadLayoutRegion(regionID: String, reference: Dictionary) -> Dictionary:
+	var layout := SheetLayout.read(str(reference["LAYOUT"]))
+	if not layout["success"]:
+		push_warning("WorldMapRegionCatalog: region '%s' cannot be laid out. %s" % [regionID, layout["error"]])
+		return {}
+	var expected := mapPixelsFor(regionID)
+	if layout["map_px"] != expected:
+		push_warning("WorldMapRegionCatalog: region '%s' is laid out at %s px, the catalog declares %s px"
+			% [regionID, layout["map_px"], expected])
+		return {}
+	var record := _regionRecord(regionID, reference, ImageTexture.create_from_image(layout["image"]))
+	record["pieces"] = layout["pieces"]
+	return record
+
+
+static func _regionRecord(regionID: String, reference: Dictionary, texture: Texture2D) -> Dictionary:
 	return {
 		"id": regionID,
 		"texture": texture,
 		# World extent in walk tiles -- a float, and not the block count for art on a finer grid.
 		"tiles": reference["TILES"],
-		"map_px": blocks * grid,
+		"map_px": mapPixelsFor(regionID),
 		"fog_color": reference["FOG_COLOR"],
 		"void_color": reference["VOID_COLOR"],
 		"kind": reference["KIND"],

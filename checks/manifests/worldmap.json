@@ -19,6 +19,7 @@
 		{"script": "res://checks/worldmap/probe_subtriangles.gd", "marker": "WORLD MAP SUBTRIANGLES OK", "timeout": 120, "expect": "pass", "gate": false, "renderer": false, "note": "slot (0, 0, 1) came back as '-', expected 't001'"},
 		{"script": "res://checks/worldmap/probe_tile_format.gd", "marker": "WORLD MAP TILE FORMAT OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
 		{"script": "res://checks/worldmap/probe_tileset_ids.gd", "marker": "WORLD MAP TILESET IDS OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
-		{"script": "res://checks/worldmap/probe_water_layer.gd", "marker": "WORLD MAP WATER LAYER OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
+		{"script": "res://checks/worldmap/probe_water_layer.gd", "marker": "WORLD MAP WATER LAYER OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""},
+		{"script": "res://checks/worldmap/probe_world_map_layout.gd", "marker": "WORLD MAP LAYOUT OK", "timeout": 120, "expect": "pass", "gate": true, "renderer": false, "note": ""}
 	]
 }

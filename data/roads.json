@@ -4,7 +4,7 @@
 		"FORMAT_VERSION": 1,
 		"REVISION": 1,
 		"TITLE": "TBC",
-		"REGION": "desert_sketch",
+		"REGION": "world_map",
 		"SEED": 20261213,
 		"START": [5.0, 6.0],
 		"FIELD_SIZE": 4,
