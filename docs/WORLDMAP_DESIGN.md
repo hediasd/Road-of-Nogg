@@ -1095,7 +1095,7 @@ for any region, so ground, props, shadow partners and palette need no special ca
 	"DECALS": [{"PIECE": "desert.decal.dunes.0", "AT": [0, 112]}],
 	"PROPS": [{"PIECE": "desert.rock", "AT": [52, 16]}],
 	"PATH": [{"PIECE": "desert.decal.road_dots.2", "AT": [32, 93]}],
-	"BUTTONS": [{"ID": "button_1", "PIECE": "desert.road_stop", "CENTRE": [25, 97]}]
+	"BUTTONS": [{"ID": "button_1", "PIECE": "desert.road_stop", "CENTRE": [25, 97], "PLANE": "grass"}]
 }
 ```
 
@@ -1122,7 +1122,8 @@ for any region, so ground, props, shadow partners and palette need no special ca
   (a building, plant or mountain) stands up in the same place instead and is not in the ground picture.
 - `BUTTONS` stand on `CENTRE`. A whole number there is the edge between two pixels: an 8 px
   drawing centred on 25 covers pixels 21 to 28. Its `PIECE` must have a `FOLD` (below). `ID` is how code finds a button. It is a
-  working label, not a name shown to the player.
+  working label, not a name shown to the player. `PLANE` names the ground of the battle the button
+  opens, one of `data/formation_planes.json`; a button without it does nothing when clicked.
 
 Since the layout names ground tiles by number, do not renumber the entries in `desert.json`.
 
@@ -1130,7 +1131,7 @@ Since the layout names ground tiles by number, do not renumber the entries in `d
 
 Path, buttons and everything with a `FOLD` are not in the ground picture. A `layout` region's record has one extra key,
 `pieces`, holding `path` (sheet `frame` and map `rect` per tile), `buttons` (`id`, `frame` on the
-sheet, `fold`, `centre` on the map), `buildings` (`piece`, `frame`, `rect`, `fold`), `coast` (below) and `sheet`, the sheet's image from the same read.
+sheet, `fold`, `centre` on the map, `plane`), `buildings` (`piece`, `frame`, `rect`, `fold`), `coast` (below) and `sheet`, the sheet's image from the same read.
 
 Make the pieces' texture from that `sheet` image rather than loading the PNG as a resource. Both
 the ground and the pieces then show the same save. The imported copy only follows the file while
@@ -1220,7 +1221,8 @@ the sheet; `capture_world_map_screen.gd` renders each beside the flat drawing.
 
 On `WorldMapScreen.tscn` the left button drags the ground with the pointer, the right one turns and
 tilts, and the wheel zooms. The limits are constants at the top of `WorldMapScreen.gd`. The point the
-camera looks at never leaves the map.
+camera looks at never leaves the map. A left press that lets go without having moved is a click: on a
+level button with a `PLANE` it opens the battle, and the map keeps its view for when the player returns.
 
 The clouds are the `temp2` set with the default framing's numbers (§12). They thin out as the camera
 comes down to their height, so a close view is clear and only their shadows are left. A building takes

@@ -37,8 +37,9 @@ const QUARTERS := {
 ##   - `path`: one Dictionary per path tile, in layout order: `piece` (its ID), `frame` (Rect2i on
 ##     the sheet) and `rect` (Rect2i on the map, same size).
 ##   - `buttons`: one per level button, in layout order: `id`, `frame` (Rect2i on the sheet),
-##     `fold` (how that drawing becomes a solid, see `_foldOf`) and `centre` (Vector2, map pixels;
-##     a whole number is the edge between two pixels).
+##     `fold` (how that drawing becomes a solid, see `_foldOf`), `centre` (Vector2, map pixels;
+##     a whole number is the edge between two pixels) and `plane` (the ground of the battle it
+##     opens, a name from `data/formation_planes.json`, or "" when it opens none).
 ##   - `buildings`: one per prop whose piece has a FOLD, plants and mountains included, in layout
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
@@ -241,7 +242,10 @@ static func _placeButtons(layout: Dictionary, sheet: Dictionary, mapPx: Vector2i
 		var centre := _pair(item.get("CENTRE"))
 		if not _isPair(item.get("CENTRE")) or not Rect2i(Vector2i.ZERO, mapPx).has_point(centre):
 			errors.append("%s: CENTRE must be two whole numbers inside the %s px map" % [where, mapPx])
-		placed.append({"id": id, "frame": frame, "fold": fold, "centre": Vector2(centre)})
+		if item.has("PLANE") and (not item["PLANE"] is String or item["PLANE"].is_empty()):
+			errors.append("%s: PLANE must be the name of a battle's ground" % where)
+		placed.append({"id": id, "frame": frame, "fold": fold, "centre": Vector2(centre),
+			"plane": str(item.get("PLANE", ""))})
 	return placed
 
 

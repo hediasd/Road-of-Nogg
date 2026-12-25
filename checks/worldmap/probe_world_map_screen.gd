@@ -20,9 +20,14 @@
 ##     frame shows equally long, every column of seafront.png on disk is in one, and in each the
 ##     foam of the right column starts at most one row from that of the left, on both sides.
 ##     Beyond the waves, still water covers just the sea that is near enough to land, on the map and past it.
+##  9. BATTLES. A click on a button with a PLANE opens a battle on that ground and hides the map, a
+##     drag that starts on it does not, and a button without one does nothing. Going back, from the
+##     team selection or from a battle that is over, shows the map from where it was left. There is
+##     one button per plane of the battle.
 
 extends SceneTree
 
+const PlaneScript = preload("res://battle/formation/FormationPlane.gd")
 const SheetLayout = preload("res://worldmap/WorldMapSheetLayout.gd")
 const Buildings = preload("res://worldmap/WorldMapBuildings.gd")
 const SCENE := "res://scenes/WorldMapScreen.tscn"
@@ -63,6 +68,7 @@ func _run() -> void:
 		_checkBuildings(screen.pieces, layout["PROPS"])
 		_checkSheet(screen.pieces)
 		_checkCoast(screen, layout["COAST"])
+		await _checkBattles(screen, layout["BUTTONS"])
 		await _checkMouse(screen)
 	print("")
 	print("probe_world_map_screen: %s" % ("PASS" if _failures == 0 else "%d FAILURE(S)" % _failures))
@@ -106,6 +112,66 @@ func _checkMouse(screen: Node) -> void:
 	var middle: Vector2 = screen.groundAt(from)
 	_require(Rect2(-0.1, -0.1, 16.2, 11.2).has_point(middle), "the map can be dragged out of sight: %s" % middle)
 	_require(screen.get_node("World/WorldMap/Clouds").visibleCount() > 0, "there are no clouds")
+
+
+func _checkBattles(screen: Node, buttons: Array) -> void:
+	print("-- battles --")
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	var camera: Camera3D = screen.get_node("World/WorldMap/Camera")
+	var display: Control = screen.get_node("Display")
+	var opened := []
+	for entry: Dictionary in buttons:
+		var id: String = entry["ID"]
+		# Where its middle shows, in the small picture and so in the window.
+		var buffer: Vector2 = Vector2(screen.get_node("World").size)
+		var at := camera.unproject_position(screen.pieces.button(id).global_position) * (Vector2(root.size) / buffer)
+		_drag(at, Vector2(40.0, 0.0), MOUSE_BUTTON_LEFT)
+		_drag(at + Vector2(40.0, 0.0), Vector2(-40.0, 0.0), MOUSE_BUTTON_LEFT)
+		_require(_battleOn(screen) == null, "%s: dragging the map by it opened a battle" % id)
+		var view := camera.global_transform
+		at = camera.unproject_position(screen.pieces.button(id).global_position) * (Vector2(root.size) / buffer)
+		_click(at)
+		await process_frame
+		var battle := _battleOn(screen)
+		if not entry.has("PLANE"):
+			_require(battle == null, "%s opened a battle but has no PLANE" % id)
+			continue
+		if not _require(battle != null, "a click on %s opened no battle" % id):
+			continue
+		opened.append(battle._stage.plane)
+		_require(battle._stage.plane == entry["PLANE"], "%s opened a battle on '%s'" % [id, battle._stage.plane])
+		_require(not display.visible, "%s: the map shows behind the battle" % id)
+		if opened.size() == 1:
+			# Over: a click goes back, and letting go of the button there must not open the next one.
+			battle.start_battle(battle.pool.roster(battle._team) + battle.ENEMIES)
+			battle._generation += 1
+			battle._phase = battle.PHASE_OVER
+			_click(at)
+		else:
+			var key := InputEventKey.new()
+			key.keycode = KEY_ESCAPE
+			key.physical_keycode = KEY_ESCAPE
+			key.pressed = true
+			root.push_input(key, true)
+		await process_frame
+		await process_frame
+		_require(_battleOn(screen) == null and display.visible, "%s: the player cannot go back to the map" % id)
+		_require(camera.global_transform.is_equal_approx(view), "%s: the map moved during the battle" % id)
+	var planes := PlaneScript.names()
+	planes.sort()
+	opened.sort()
+	_require(opened == planes, "the buttons open battles on %s, the planes are %s" % [opened, planes])
+	print("  opened: %s" % [opened])
+
+
+func _battleOn(screen: Node) -> Node:
+	return screen.get_node_or_null("FormationBattle")
+
+
+func _click(at: Vector2) -> void:
+	_press(at, MOUSE_BUTTON_LEFT)
+	_press(at, MOUSE_BUTTON_LEFT, false)
 
 
 func _press(at: Vector2, button: MouseButton, pressed := true) -> void:

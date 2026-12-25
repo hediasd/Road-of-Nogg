@@ -138,6 +138,7 @@ func _checkRefused() -> void:
 		["a prop in the path", "is a prop piece, not decal", func(l): l["PATH"][0]["PIECE"] = "desert.hut"],
 		["a decal off the map", "outside the", func(l): l["DECALS"][0]["AT"] = [250, 0]],
 		["a piece with no place", "AT must be", func(l): l["DECALS"][0].erase("AT")],
+		["a button whose plane is no name", "PLANE must be", func(l): l["BUTTONS"][0]["PLANE"] = 3],
 		["two buttons with one ID", "used twice", func(l): l["BUTTONS"][1]["ID"] = l["BUTTONS"][0]["ID"]],
 		["a missing list", "PATH is missing", func(l): l.erase("PATH")],
 		["a map without a coast", "COAST is missing", func(l): l.erase("COAST")],

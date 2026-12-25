@@ -7,6 +7,9 @@
 ## MOUSE. Hold the left button to drag the ground along with the pointer. Hold the right one to turn
 ## (sideways) and tilt (up and down). The wheel zooms. The camera looks at a point of the map, which
 ## never leaves it, so the map cannot be lost.
+##
+## BATTLES. A click on a level button whose layout entry has a PLANE opens a formation battle on that
+## ground. The battle lies over the map, which rests unseen and is as it was when the player comes back.
 
 extends Node
 
@@ -15,6 +18,7 @@ const FramingCatalog = preload("res://worldmap/WorldMapFramingCatalog.gd")
 const RegionCatalog = preload("res://worldmap/WorldMapRegionCatalog.gd")
 const PiecesScript = preload("res://worldmap/WorldMapPieces.gd")
 const CoastScript = preload("res://worldmap/WorldMapCoast.gd")
+const BATTLE := "res://scenes/FormationBattle.tscn"
 
 const REGION := "world_map"
 ## The framing that fits a small region whole, seen from higher up so that all of this one shows,
@@ -38,6 +42,12 @@ const CLOUDS_FADE := Vector2(7.5, 14.0)
 ## The ground reaches this far past the map, so its end never shows at the lowest tilt.
 const GROUND_REACH := 200.0
 
+## A press that moves further than this many window pixels before it ends is a drag, not a click.
+const CLICK_SLACK := 6.0
+## How far from its centre a level button can be clicked, in walk tiles: the disc's 4 map pixels and
+## one more all around.
+const BUTTON_REACH := 5.0 / 16.0
+
 ## The path, the level buttons and the buildings. Null when the region could not be loaded.
 var pieces: PiecesScript
 ## The waves. Null with it.
@@ -51,6 +61,15 @@ var _pitch := 60.0
 var _distance := 30.0
 ## The ground point the left button holds.
 var _held := Vector2.ZERO
+## Whether the left button went down on the map and is still held, where in the window, and whether
+## it has dragged the map since. A press that ended a battle is not the map's.
+var _holding := false
+var _pressedAt := Vector2.ZERO
+var _dragged := false
+## The ground of the battle each level button opens, by its layout ID; one that opens none is absent.
+var _planes := {}
+## The battle lying over the map, or null.
+var _battle: Node
 
 @onready var _viewport: SubViewport = $World
 @onready var _display: TextureRect = $Display
@@ -79,6 +98,9 @@ func _ready() -> void:
 	pieces.name = "Pieces"
 	$World/WorldMap.add_child(pieces)
 	pieces.build(region["pieces"])
+	for button: Dictionary in region["pieces"]["buttons"]:
+		if button["plane"] != "":
+			_planes[button["id"]] = button["plane"]
 	coast = CoastScript.new()
 	coast.name = "Coast"
 	$World/WorldMap.add_child(coast)
@@ -117,21 +139,66 @@ func groundAt(point: Vector2) -> Vector2:
 	return Vector2(hit.x, hit.z)
 
 
+## The level button under a point of the window that opens a battle, by its layout ID, or "".
+func battleButtonAt(point: Vector2) -> String:
+	var ground := groundAt(point)
+	for id: String in _planes:
+		var at: Vector3 = pieces.button(id).position
+		if ground.distance_to(Vector2(at.x, at.z)) <= BUTTON_REACH:
+			return id
+	return ""
+
+
+## Opens the battle of a level button over the map.
+func openBattle(id: String) -> void:
+	if _battle != null or not _planes.has(id):
+		return
+	_battle = (load(BATTLE) as PackedScene).instantiate()
+	_battle.plane = _planes[id]
+	_battle.embedded = true
+	_battle.left.connect(_closeBattle)
+	_showMap(false)
+	add_child(_battle)
+
+
+func _closeBattle() -> void:
+	_battle.queue_free()
+	_battle = null
+	_showMap(true)
+
+
+## The map is not drawn while a battle covers it.
+func _showMap(shown: bool) -> void:
+	_display.visible = shown
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+
 func _process(_delta: float) -> void:
-	if pieces == null:
+	if pieces == null or _battle != null:
 		return
 	# The wind moves the clouds every frame, and their shadows with them.
 	_ground.setCloudField(_clouds.field())
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if pieces == null:
+	if pieces == null or _battle != null:
 		return
 	var button := event as InputEventMouseButton
+	if button != null and not button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+		var id := battleButtonAt(button.position) if _holding and not _dragged else ""
+		_holding = false
+		if id != "" and id == battleButtonAt(_pressedAt):
+			get_viewport().set_input_as_handled()
+			openBattle(id)
+		return
 	if button != null and button.pressed:
 		match button.button_index:
 			MOUSE_BUTTON_LEFT:
 				_held = groundAt(button.position)
+				_pressedAt = button.position
+				_holding = true
+				_dragged = false
 			MOUSE_BUTTON_WHEEL_UP:
 				_zoom(ZOOM_STEP)
 			MOUSE_BUTTON_WHEEL_DOWN:
@@ -146,9 +213,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		_applyView()
 		_held = groundAt(motion.position)
 	elif motion.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		if not _holding:
+			return
+		# A hand that shakes while it clicks must not move the map.
+		_dragged = _dragged or motion.position.distance_to(_pressedAt) > CLICK_SLACK
+		if not _dragged:
+			return
 		var map := _ground.regionRect()
 		_focus = (_focus + _held - groundAt(motion.position)).clamp(map.position, map.end)
 		_placeCamera()
+	else:
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if battleButtonAt(motion.position) != ""
+			else Input.CURSOR_ARROW)
 
 
 func _zoom(factor: float) -> void:

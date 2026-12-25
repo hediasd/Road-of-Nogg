@@ -313,12 +313,22 @@ likewise stay dictionaries.
 ## The world map
 
 `scenes/WorldMapScreen.tscn` is the scene the game opens on. It shows the map
-and nothing else. The mouse moves the camera; the screen holds no game state and
-starts no battle.
+and nothing else. The mouse moves the camera. The screen holds no game state.
+
+A click on a level button that has a `PLANE` in the layout opens
+`scenes/FormationBattle.tscn` as a child of the screen, on that ground. The map
+is hidden and not drawn meanwhile. The battle never reaches back into the map:
+the screen sets its `plane` and `embedded` before adding it, and frees it when it
+says `left`, which is after somebody has won, or on Esc in the team selection.
+
+`battle/formation/FormationPlane.gd` draws the ground of the formation battle
+from `data/formation_planes.json`: each plane is a text grid of tiles of one
+sheet, plus its sides, tile lines and the things on its rim. A battle opened
+without a plane stands on `FormationPlane.DEFAULT`.
 
 | Concern | Owner | Notes |
 |---|---|---|
-| Screen | `worldmap/WorldMapScreen.gd` | Loads region `world_map`, sets up the shared `scenes/WorldMap.tscn` rig with it fits the small render buffer to the window, moves the camera with the mouse and runs the clouds |
+| Screen | `worldmap/WorldMapScreen.gd` | Loads region `world_map`, sets up the shared `scenes/WorldMap.tscn` rig with it fits the small render buffer to the window, moves the camera with the mouse, runs the clouds, and opens a level button's battle |
 | Layout | `data/worldmap/maps/world_map.json`, `worldmap/WorldMapSheetLayout.gd` | Which sheet piece goes where; ground, decals and props are put together in memory on every load |
 | Pieces | `worldmap/WorldMapPieces.gd` | Places the flat path tiles, the level buttons (found by their layout ID), the raised buildings, and the plants and mountains as cards that turn with the camera |
 | Coast | `worldmap/WorldMapCoast.gd`, `data/worldmap/seafront.json`, `assets/worldmap/seafront.png` | Lays the animated wave tile along the coastlines of the layout, turned to each side, and plays it |
