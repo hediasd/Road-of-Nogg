@@ -3,7 +3,7 @@
 //
 // UV is in PIXELS OF THE PIECE, not in parts of the sheet. The sheet is cut into columns of 8 px
 // tiles, and `frames` says which two stand side by side in each frame. UV2.x is how many frames this
-// part of the coast is behind, so that a wave can travel along the shore.
+// part of the coast is behind. Where UV2.y is 1 lies still water, and UV counts the sheet's pixels.
 //
 // FOG, DAY TINT, CURVE AND CLOUD SHADOWS ARE THE GROUND'S, transcribed from worldmap_piece.gdshader,
 // which has them from worldmap_ground.gdshader. If the ground's change, these must change too.
@@ -54,10 +54,13 @@ void vertex() {
 }
 
 void fragment() {
-	ivec2 texel_at = clamp(ivec2(floor(UV)), ivec2(0), ivec2(TILE * 2 - 1));
+	bool still = UV2.y > 0.5;
+	ivec2 texel_at = still ? ivec2(floor(UV)) : clamp(ivec2(floor(UV)), ivec2(0), ivec2(TILE * 2 - 1));
 	int behind = int(round(UV2.x)) % frame_count;
 	ivec2 columns = ivec2(frames[(frame + frame_count - behind) % frame_count]);
-	texel_at.x = texel_at.x < TILE ? columns.x * TILE + texel_at.x : columns.y * TILE + texel_at.x - TILE;
+	if (!still) {
+		texel_at.x = texel_at.x < TILE ? columns.x * TILE + texel_at.x : columns.y * TILE + texel_at.x - TILE;
+	}
 	vec3 colour = texelFetch(sheet, texel_at, 0).rgb;
 	vec2 on_map = (world_position.xz - region_origin) / region_size;
 	// Half of the outer coast lies past the map, where the ground takes no shadow.

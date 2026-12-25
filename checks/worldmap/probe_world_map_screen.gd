@@ -19,6 +19,7 @@
 ##     sea, corners included, where neighbouring pixels are never more than one row apart. Every
 ##     frame shows equally long, every column of seafront.png on disk is in one, and in each the
 ##     foam of the right column starts at most one row from that of the left, on both sides.
+##     Beyond the waves, still water covers just the sea that is near enough to land, on the map and past it.
 
 extends SceneTree
 
@@ -318,11 +319,9 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 	var bareLayout := _json(LAYOUT)
 	bareLayout["DECALS"] = []
 	bareLayout["PROPS"] = []
-	var file := FileAccess.open(BARE, FileAccess.WRITE)
-	file.store_string(JSON.stringify(bareLayout))
-	file.close()
-	var ground: Image = SheetLayout.read(BARE)["image"]
-	DirAccess.remove_absolute(BARE)
+	var shallowGround := _readGround(bareLayout)
+	bareLayout["COAST"]["SHALLOW_PX"] = 0
+	var ground := _readGround(bareLayout)
 	var box := coast.global_transform * coast.mesh.get_aabb()
 	_require(is_zero_approx(box.size.y) and _onGround(box.position.y), "the coast is not flat just above the ground: %s" % box)
 
@@ -332,6 +331,8 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var late: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	var behind := {}
+	var still := {}
+	var stillTile := Rect2(Vector2(waves["SHALLOW"][0], waves["SHALLOW"][1]) * 8.0, Vector2(8, 8))
 	var rows := {}
 	for start in range(0, points.size(), 6):
 		var from := Vector2(points[start].x, points[start].z) / PIXEL
@@ -342,6 +343,10 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 		for y in roundi(size.y):
 			for x in roundi(size.x):
 				var pixel := Vector2i(from.round()) + Vector2i(x, y)
+				if late[start].y > 0.5:
+					_require(not still.has(pixel) and stillTile.has_point(uvs[start]) and stillTile.has_point(uvs[start + 2]), "the still water at %s is laid twice or shows another tile" % pixel)
+					still[pixel] = true
+					continue
 				var shown := Vector2i((uvs[start] + right * (x + 0.5) + down * (y + 0.5)).floor())
 				_require(Rect2i(0, 0, 16, 16).has_point(shown), "%s shows %s, off the tile" % [pixel, shown])
 				_require(not rows.has(pixel), "%s is laid twice" % pixel)
@@ -353,6 +358,27 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 		for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 			_require(absi(rows[pixel] - rows.get(pixel + step, rows[pixel])) <= 1, "the waves break between %s and %s" % [pixel, pixel + step])
 			_require(absf(behind[pixel] - behind.get(pixel + step, behind[pixel])) <= 1.0, "%s and %s are frames apart" % [pixel, pixel + step])
+	for y in ground.get_height():
+		for x in ground.get_width():
+			var pixel := Vector2i(x, y)
+			var changed := shallowGround.get_pixel(x, y) != ground.get_pixel(x, y)
+			if rows.has(pixel):
+				_require(changed == (rows[pixel] >= 8), "under the waves at %s the ground is not shallow just where the sea is" % pixel)
+			elif changed:
+				still[pixel] = true
+	var reach: int = 8 + int(expected["SHALLOW_PX"])
+	var wrong := 0
+	for y in range(-reach - 4, ground.get_height() + reach + 4):
+		for x in range(-reach - 4, ground.get_width() + reach + 4):
+			var pixel := Vector2i(x, y)
+			var mouth := x >= RIVER.position.x and x < RIVER.end.x
+			var near := false
+			for step: Vector2i in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]:
+				near = near or _isLand(ground, pixel + step * reach)
+			if (near and not mouth and not rows.has(pixel) and not _isLand(ground, pixel)) != still.has(pixel):
+				wrong += 1
+	_require(wrong == 0 and not still.is_empty(), "%d pixels of still water are missing or out of place" % wrong)
+	print("-- %d px of still water --" % still.size())
 	var bare := 0
 	for y in ground.get_height():
 		for x in ground.get_width():
@@ -384,6 +410,15 @@ func _checkCoast(screen: Node, expected: Dictionary) -> void:
 		sheet.get_width() / 8 - used.size(), sheet.get_width() / 8])
 	var texture := coast.material_override.get_shader_parameter("sheet") as Texture2D
 	_require(texture.get_image().get_data() == sheet.get_data(), "the waves are not the sheet as saved")
+
+
+func _readGround(layout: Dictionary) -> Image:
+	var file := FileAccess.open(BARE, FileAccess.WRITE)
+	file.store_string(JSON.stringify(layout))
+	file.close()
+	var ground: Image = SheetLayout.read(BARE)["image"]
+	DirAccess.remove_absolute(BARE)
+	return ground
 
 
 ## The first row with foam in a column of the waves' sheet.

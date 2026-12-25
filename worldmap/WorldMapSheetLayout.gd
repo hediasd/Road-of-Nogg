@@ -13,6 +13,7 @@
 extends RefCounted
 
 const Uniforms = preload("res://worldmap/WorldMapGroundUniforms.gd")
+const CoastScript = preload("res://worldmap/WorldMapCoast.gd")
 
 const FORMAT_VERSION := 1
 const TILE := Uniforms.TILE_PIXELS
@@ -42,7 +43,9 @@ const QUARTERS := {
 ##     order: `piece`, `frame`, `rect`
 ##     (where its drawing lies on the map) and `fold`.
 ##   - `coast`: the waves, as `WorldMapCoast.build` takes them: `sheet` (Image), `frames`
-##     (Array[Vector2i], the two 8 px columns of the sheet each shows), `frame_ms` (int), `sway_frames` and `sway_px` (int) and `lines` (each an Array of Vector2i, map pixels).
+##     (Array[Vector2i], the two 8 px columns of the sheet each shows), `frame_ms` (int),
+##     `sway_frames` and `sway_px` (int), `lines` (each an Array of Vector2i, map pixels), and the still
+##     water past the map's edge: `shallows` (Array[Rect2i], map pixels) and `shallow_tile` (Vector2i).
 ##
 ## On failure `success` is false and `error` lists everything that is wrong, one per line.
 static func read(path: String) -> Dictionary:
@@ -64,6 +67,9 @@ static func read(path: String) -> Dictionary:
 	var mapPx: Vector2i = tiles * TILE
 	var image := Image.create(mapPx.x, mapPx.y, false, Image.FORMAT_RGBA8)
 	_layGround(layout.get("GROUND"), tiles, sheet, image, errors)
+	var coast := _readCoast(layout.get("COAST"), mapPx, errors)
+	if errors.is_empty():
+		_layShallows(coast, image)
 	var buildings: Array[Dictionary] = []
 	for list in ["DECALS", "PROPS"]:
 		for placed in _place(layout, list, sheet, mapPx, errors):
@@ -74,7 +80,6 @@ static func read(path: String) -> Dictionary:
 				image.blend_rect(sheet["image"], placed["frame"], placed["rect"].position)
 	var pathTiles := _place(layout, "PATH", sheet, mapPx, errors)
 	var buttons := _placeButtons(layout, sheet, mapPx, errors)
-	var coast := _readCoast(layout.get("COAST"), mapPx, errors)
 	if not errors.is_empty():
 		return _failure(path, errors)
 	return {
@@ -294,7 +299,35 @@ static func _readCoast(raw: Variant, mapPx: Vector2i, errors: PackedStringArray)
 	var swayPx := _whole(raw.get("SWAY_PX", TILE * 2))
 	if swayFrames < 0 or swayPx < TILE * 2:
 		errors.append("COAST: SWAY_FRAMES must be whole, and SWAY_PX at least %d whole pixels" % (TILE * 2))
-	return {"sheet": image, "frames": frames, "frame_ms": frameMs, "sway_frames": swayFrames, "sway_px": swayPx, "lines": lines}
+	var width := _whole(raw.get("SHALLOW_PX", 0))
+	var tile := _pair(waves.get("SHALLOW"))
+	if width < 0:
+		errors.append("COAST: SHALLOW_PX must be whole pixels")
+	elif width > 0:
+		if not _isPair(waves.get("SHALLOW")) or not Rect2i(Vector2i.ZERO, image.get_size() / CEL).has_point(tile):
+			errors.append("%s: SHALLOW must be one of the sheet's tiles, as column and row" % wavesPath)
+		for line: Array in lines:
+			for leg in line.size() - 1:
+				if (line[leg + 1] - line[leg]).length() < TILE + width:
+					errors.append("COAST: from %s to %s is too short for %d px of shallows" % [line[leg], line[leg + 1], width])
+	return {"sheet": image, "frames": frames, "frame_ms": frameMs, "sway_frames": swayFrames, "sway_px": swayPx,
+		"lines": lines, "shallow_px": width, "shallows": [] as Array[Rect2i], "shallow_tile": tile}
+
+
+## Paints the still water that lies on the map into the ground, and leaves the rest for the coast. The
+## waves float a little above the ground, so the water goes on under them: at a low angle the ground
+## shows past their edge. For the same reason the coast repeats the water in the map's outermost cels.
+static func _layShallows(coast: Dictionary, image: Image) -> void:
+	if coast["shallow_px"] == 0:
+		return
+	var map := Rect2i(Vector2i.ZERO, image.get_size())
+	var far: int = CoastScript.HALF + coast["shallow_px"]
+	for rect in CoastScript.shallows(coast["lines"], 0, far):
+		if map.encloses(rect):
+			var shown := Rect2i(coast["shallow_tile"] * CEL + Vector2i(Vector2(rect.position).posmod(CEL)), rect.size)
+			image.blit_rect(coast["sheet"], shown, rect.position)
+	coast["shallows"] = CoastScript.shallows(coast["lines"], CoastScript.HALF, far).filter(
+		func(rect: Rect2i) -> bool: return not map.grow(-CEL).encloses(rect))
 
 
 ## How a drawing stands up: its descriptor's FOLD as `{shape, rect, roof, floor, lean, shadow}` per part, in

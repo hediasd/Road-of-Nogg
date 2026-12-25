@@ -15,6 +15,10 @@
 ## pixel there takes the side that has it further out at sea. Where the sea cuts in, the side that has
 ## it further up the land. The foam then turns the corner in one line, on whole pixels.
 ##
+## SHALLOWS. Beyond the waves lies a band of still shallow water, one tile of the sheet repeated. On the
+## map `WorldMapSheetLayout` lays it into the ground picture, under the ripples; past the map's edge,
+## where there is no ground, it is part of this mesh.
+##
 ## Which line, sheet and frame times come from the layout file (`docs/WORLDMAP_DESIGN.md` section 14).
 ## Presentation only.
 
@@ -28,6 +32,7 @@ const COAST_SHADER = preload("res://assets/shaders/worldmap_coast.gdshader")
 const TILE := Uniforms.TILE_PIXELS
 ## From the coastline to either edge of the tile.
 const HALF := TILE / 2
+const CEL := 8
 const U_FRAME := "frame"
 ## As many as the shader has room for.
 const MOST_FRAMES := 32
@@ -62,6 +67,8 @@ func build(coast: Dictionary) -> void:
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for run in runs(coast["lines"]):
 		_addRun(tool, run, pingpong(int(run["walked"]) / int(coast["sway_px"]), coast["sway_frames"]))
+	for rect: Rect2i in coast["shallows"]:
+		_addShallow(tool, rect, coast["shallow_tile"])
 	mesh = tool.commit()
 	showAt(0.0)
 
@@ -124,6 +131,33 @@ static func runs(lines: Array) -> Array[Dictionary]:
 	return found
 
 
+## A band of the sea from `near` to `far` pixels off the coastline, cut along the map's 8 px cels. It
+## turns the corners squarely, like the waves. No two rectangles overlap.
+static func shallows(lines: Array, near: int, far: int) -> Array[Rect2i]:
+	var found: Array[Rect2i] = []
+	for line: Array in lines:
+		for index in line.size() - 1:
+			var from: Vector2i = line[index]
+			var to: Vector2i = line[index + 1]
+			var along := (to - from).sign()
+			var out := seaward(along)
+			# At a corner one side takes the square where the two bands meet, the other stops short of it.
+			if index > 0:
+				from += along * (-near if _sticksOut((from - line[index - 1]).sign(), along) else far)
+			if index < line.size() - 2:
+				to += along * (far if _sticksOut(along, (line[index + 2] - to).sign()) else -near)
+			var band := Rect2i(from + out * near, Vector2i.ZERO).expand(to + out * far)
+			for y in range(floori(float(band.position.y) / CEL) * CEL, band.end.y, CEL):
+				for x in range(floori(float(band.position.x) / CEL) * CEL, band.end.x, CEL):
+					found.append(Rect2i(x, y, CEL, CEL).intersection(band))
+	return found
+
+
+## Whether the land sticks out where a coast followed one way turns to another: it turns right.
+static func _sticksOut(before: Vector2i, after: Vector2i) -> bool:
+	return after == Vector2i(-before.y, before.x)
+
+
 ## The way to the sea for a coast followed in this direction with the land on its right.
 static func seaward(along: Vector2i) -> Vector2i:
 	return Vector2i(along.y, -along.x)
@@ -136,8 +170,7 @@ static func onTile(at: Vector2, out: Vector2i, line: Vector2i) -> Vector2:
 
 
 static func _corner(at: Vector2i, first: Vector2i, second: Vector2i, found: Array[Dictionary]) -> void:
-	# Following the coast with the land on the right, a right turn goes round land that sticks out.
-	var landSticksOut := second == Vector2i(-first.y, first.x)
+	var landSticksOut := _sticksOut(first, second)
 	for y in range(at.y - HALF, at.y + HALF):
 		var start := at.x - HALF
 		var showing := Vector2i.ZERO
@@ -174,4 +207,14 @@ static func _addRun(tool: SurfaceTool, run: Dictionary, behind: int) -> void:
 		var at := rect.position + rect.size * share
 		tool.set_uv(onTile(at, run["out"], run["line"]).clamp(inside.position, inside.end) - tileStart)
 		tool.set_uv2(Vector2(behind, 0.0))
+		tool.add_vertex(Vector3(at.x, 0.0, at.y) * PiecesScript.PIXEL)
+
+
+## Still water: UV2.y tells the shader that UV already counts the sheet's pixels.
+static func _addShallow(tool: SurfaceTool, rect: Rect2i, tile: Vector2i) -> void:
+	var shown := Rect2(Vector2(tile * CEL) + Vector2(rect.position).posmod(CEL), rect.size).grow(-PiecesScript.UV_INSET)
+	for share: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+		var at := Vector2(rect.position) + Vector2(rect.size) * share
+		tool.set_uv(shown.position + shown.size * share)
+		tool.set_uv2(Vector2(0.0, 1.0))
 		tool.add_vertex(Vector3(at.x, 0.0, at.y) * PiecesScript.PIXEL)

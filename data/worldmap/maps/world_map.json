@@ -28,6 +28,9 @@
 	],
 	"COAST": {
 		"WAVES": "res://data/worldmap/seafront.json",
+		"SWAY_FRAMES": 2,
+		"SWAY_PX": 48,
+		"SHALLOW_PX": 8,
 		"LINES": [
 			[[128, 152], [0, 152], [0, 0], [128, 0]],
 			[[136, 0], [256, 0], [256, 104], [200, 104], [200, 152], [136, 152]]

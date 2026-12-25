@@ -1114,6 +1114,8 @@ for any region, so ground, props, shadow partners and palette need no special ca
   behind for every `SWAY_PX` pixels (at least 32), up to that many frames, then catch up again. Without
   it the whole coast shows the same frame. A delay that kept growing was tried on 2026-12-25: the wave
   then circled the island without rest, and the user found it uncomfortable to look at for long.
+  `SHALLOW_PX` is the width of the still, light blue water beyond the waves. It repeats one 8 px tile of
+  the waves' sheet, `SHALLOW` in the waves file, as column and row. The ripples lie on top of it.
 - `DECALS` and `PATH` place 16 px tiles. `AT` is the top-left corner.
 - `PROPS` stand with their descriptor's `FOOT` pixel on `AT`. They are drawn in list order, later
   ones on top, so keep them sorted by the second number. A prop whose descriptor entry has a `FOLD`
@@ -1145,7 +1147,7 @@ bottom, the shore between the rows. Henri paints it. `data/worldmap/seafront.jso
 the two columns of tiles that stand side by side in each, counted from 0.
 
 ```json
-"FRAME_MS": 100,
+"FRAME_MS": 160,
 "FRAMES": [[11, 12], [12, 13], [13, 14]]
 ```
 
