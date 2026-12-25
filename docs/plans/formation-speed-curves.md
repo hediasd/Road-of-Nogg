@@ -45,15 +45,12 @@ landing. It still lands on the target at the same moment.
    changes Holy Cross, Ice Punch, Peck, Roses at Summers End and Wood Splinter
    alike. There is no "only this spell".
 
-### Open decision: blocks CRV-5 only
-
-What the height of the graph means. Recommended, and assumed by the text below:
-**how far along** the movement is, with the resulting speed drawn faintly behind
-it. The other choice is a graph of the speed itself, which the tool would have to
-rescale so that a movement still ends where it should. The saved data is "how far
-along" either way, so only the graph in CRV-5 depends on the answer. It goes into
-this section before CRV-5 is dispatched; if execution has begun by then, it goes
-into CRV-5's dispatch.
+2. The height of the graph is **how far along** the movement is. Henri tried a
+   working trial for one spell (`debug/curve_trial.gd`, not in Git) that offered
+   both this and a graph of the speed itself, drew their curves this way, and then
+   asked for the real thing to be started. Taken from that, not said in so many
+   words, so Henri may still overrule it; only the graph in CRV-5 depends on it.
+3. Start with a small piece and pause, to see before spending much.
 
 ### Defaults chosen by the plan author (Henri may overrule)
 
@@ -111,9 +108,8 @@ New scripts use `preload` and no `class_name`, like the rest of
 
 ## Overlap with other active plans
 
-- `docs/plans/formation-debug-lab.md` owns `tools/lab/` and
-  `battle/formation/FormationSpellEffects.gd` until that file is gone. **CRV-4 and
-  CRV-5 wait for it.** CRV-1, CRV-2 and CRV-3 do not.
+- The Lab's own cycle is closed, so `tools/lab/` and
+  `battle/formation/FormationSpellEffects.gd` are free.
 - `docs/plans/formation-shared-resonance.md` has SHR-6 open. It touches
   `FormationTeamBars.gd`, `BACKLOG.md` and its own file. Nothing here writes the
   first; only the last item here writes `BACKLOG.md`.
@@ -242,7 +238,6 @@ contract". `data/formation_curves.json` is `{}` and a line break.
 
 | Name | Label | Seconds | Rows | Free |
 |---|---|---|---|---|
-| `step` | Steps up and back | 0.14 | LINEAR | false |
 | `walk` | Walks to a tile | 0.22 | LINEAR | false |
 | `lunge` | Lunges | 0.20 | `[0,0,2,2], [0.5,1,2,-2], [1,0,-2,-2]` | false |
 | `flash` | Flashes | 0.32 | the same as `lunge` | false |
@@ -352,7 +347,6 @@ foe is the first living unit of team B.
 | move | "" | the actor moves to a free neighbouring tile |
 | summon | "" | a summon next to the actor, its entry passed in `fighters` |
 | leave | "" | the foe leaves |
-| step | — | instead of `play`: `playback.step(0, false)`, then `step(0, true)` |
 
 Per frame, for the actor, the foe and a summoned unit: the root's position minus
 its position at the start, the sprite's `modulate` and whether the root is
@@ -382,8 +376,7 @@ through `load`, not `preload`, since CRV-1 may not be committed yet.
 Record, then run each probe twice more to see that it passes. Keep
 `formation_motion.json` below 400 KB.
 
-Do not edit any script outside `checks/`. Do not use the Lab: another session owns
-it.
+Do not edit any script outside `checks/`.
 
 **Risk:** A recording that is not the same twice. The camera's orbit moves the
 numbers on screen; that is why glyphs are recorded relative to themselves.
@@ -411,13 +404,12 @@ out frame for frame the same.
 - `checks/battle/probe_formation_battle.gd` (only if it names a constant that goes)
 
 **End state:**
-- Each of the twelve movements of `FormationCurves.MOVEMENTS` plays by its curve
+- Each of the eleven movements of `FormationCurves.MOVEMENTS` plays by its curve
   and its `LENGTH`, or by its usual rows when it has none. There is one way to
   play a movement, not one with and one without a curve.
 - The motion times in `FormationPlayback.gd` that `MOVEMENTS` now holds are gone
   from it. Distances, delays, gaps and reading times stay.
-- What waits for a movement waits for its present length: `step` returns when the
-  unit has arrived; a strike lands when the lunge first is at its farthest; a push
+- What waits for a movement waits for its present length: a strike lands when the lunge first is at its farthest; a push
   starts when the knock is over; `play` returns when the last is over.
 - `moved` is emitted as each movement begins.
 - `probe_formation_motion.gd` passes with its fixture untouched.
@@ -456,8 +448,7 @@ and the unit must still end at its `rest`.
 **Model rationale:** It bends the clock of three kinds of effect from outside,
 without touching them, and moves the impact that the whole battle waits for.
 
-**Depends on:** CRV-1, CRV-2, and the closing of the Lab's cycle
-(`docs/plans/formation-debug-lab.md` is gone).
+**Depends on:** CRV-1, CRV-2.
 
 **Touches:**
 - `battle/formation/FormationSpellEffects.gd`
@@ -501,8 +492,7 @@ effect at that moment shows its usual impact.
 whether it is any good, joined to a panel, a clock and stations that already
 interact closely.
 
-**Depends on:** CRV-1, CRV-3, CRV-4, the closing of the Lab's cycle, and the open
-decision above.
+**Depends on:** CRV-1, CRV-3, CRV-4.
 
 **Touches:**
 - `tools/lab/` (all of it)
@@ -526,6 +516,7 @@ seconds below and per cent at the side.
 | click the line | a new dot there; the line does not change until it is dragged |
 | drag a dot | it moves; its neighbours limit its time |
 | drag a handle of the chosen dot | the slope there; with Alt only on that side, for a corner |
+| double click a dot | its slope follows from its neighbours again |
 | right click a dot, or Delete | it goes; the first and last stay |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | Ctrl+S | save |
@@ -545,6 +536,16 @@ the files the Lab watches; its own saving does not count as a change from outsid
 **Implementation (brief):** The picture named under "Decisions and defaults" is the
 accepted layout. The throwaway script that drew it is `debug/curve_editor_sketch.gd`
 (not in Git); its drawing may be copied, but it is a still picture, not a design.
+
+A working trial of the graph for one spell is `debug/curve_trial.gd` (not in Git
+either; its window opens with `debug/curve_trial.ps1`). Henri used it and had the
+real one started, so it is the reference for how the mouse feels. What it settled:
+a new dot's slope follows by itself from its neighbours, smooth and never past a
+dot's own height (its `Bend.settle`), so that dragging a dot is enough; dragging a
+handle makes that slope the user's own, and a double click on the dot gives it back.
+The file holds only slopes: a dot read from it counts as automatic when its slopes
+are within 0.001 of the ones that would follow by themselves. The curves Henri drew
+in it are in `debug/curve_trial.json`.
 
 The rule of the Lab holds: it shows what the battle's code plays. So the graph puts
 its curve into `FormationCurves` and plays the case again; it never moves anything
@@ -922,8 +923,8 @@ for the empty file and must pass as CRV-2 made them.
 | 6 | CRV-8, CRV-9 | different effect files, listed one by one |
 | 7 | CRV-10 | validation, standalone: acceptance is a judgement of look and use |
 
-CRV-1 to CRV-3 can run while the Lab's cycle is still open. CRV-4 and everything
-after it cannot.
+CRV-2 is best recorded right before wave 2: the battle's motions are still being
+changed by other sessions, and a recording of an older look would be a false alarm.
 
 ## Deliberately excluded
 
