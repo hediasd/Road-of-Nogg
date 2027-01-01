@@ -335,6 +335,7 @@ func _next_turn(generation: int) -> void:
 ## The next unit has its turn.
 func _begin_turn() -> void:
 	_actor = rules.begin_turn()
+	_boards.begin_turn(_actor)
 	_show_charges()
 	# Again, since a Defend ends as its turn begins.
 	_boards.sync(rules.fighters)
@@ -382,7 +383,6 @@ func _perform(actor: int, action: String, aim: Variant, generation: int) -> void
 	_close_windows()
 	_spell_set = 0
 	_spell_index = 0
-	_boards.set_target(-1)
 	await act(actor, action, aim)
 	if generation != _generation:
 		return
@@ -486,19 +486,12 @@ func _landing_of(actor: int, events: Array) -> Dictionary:
 	return {"team": team, "tiles": tiles, "targets": targets}
 
 
-## "A3: Dark Nova on B1, B3.", for the action being aimed as for the one playing.
-## Names that would not fit on the screen become a count.
+## "A3: Dark Nova", for the action being aimed as for the one playing. On whom it lands
+## the creatures' tags say.
 func action_line(action: String, landing: Dictionary, before: String = "") -> String:
 	var line: String = before + rules.action_label(action)
-	if rules.target_kind(action) in [RulesScript.TARGET_SELF, RulesScript.TARGET_SUMMON]:
-		return line + "."
-	var names: Array = (landing["targets"] as Array).map(
-		func(id: int) -> String: return str(playback.units[id]["entry"]["label"]))
-	if names.is_empty():
-		return line + " on nobody."
-	var full := "%s on %s." % [line, ", ".join(names)]
-	return full if _prompt.fits(full) else "%s on all %d." % [line, names.size()] \
-		if names.size() == rules.living(int(landing["team"])).size() else "%s on %d." % [line, names.size()]
+	var alone: bool = rules.target_kind(action) in [RulesScript.TARGET_SELF, RulesScript.TARGET_SUMMON]
+	return line if alone or not (landing["targets"] as Array).is_empty() else line + " on nobody."
 
 
 func _pause(seconds: float) -> void:
@@ -947,7 +940,6 @@ func _team_on_view() -> int:
 func _place_boards_and_bars() -> void:
 	var scale := float(_hud_scale())
 	var units: Array = []
-	var bars := {}
 	# What no feet bar is drawn under: the tags, and the bars of those whose tag says it.
 	var tagged: Array[Rect2i] = []
 	for id: int in playback.units:
@@ -963,13 +955,17 @@ func _place_boards_and_bars() -> void:
 			var box: Rect2 = _boards.tag_screen_box(id)
 			tagged.append(Rect2i(Rect2(box.position / scale, box.size / scale)))
 			tagged.append(bar)
-		elif hp > 0:
-			bars[id] = _to_screen(bar)
-	# The acting unit's tag stays up, but not over the tiles being chosen.
-	_boards.set_active(-1 if _phase in AIMING_PHASES + [PHASE_SELECT, PHASE_OVER] else _actor)
+	if _phase in AIMING_PHASES:
+		_boards.end_introduction()
+	var aimed := aimed_units()
+	if aimed.is_empty():
+		var landed: Array[int] = []
+		landed.assign(_landing.get("targets", []))
+		_boards.set_aimed(landed, true)
+	else:
+		_boards.set_aimed(aimed, false)
 	_boards.codes = _spell_window.visible
 	_boards.set_keep_out(_board_keep_out())
-	_boards.set_bars(bars)
 	var menus: Array[Rect2i] = []
 	for window in _windows():
 		if window.visible:
@@ -1154,7 +1150,6 @@ func set_auto(on: bool) -> void:
 	_auto_tag.visible = on
 	if on and _phase in PLAYER_PHASES:
 		_close_windows()
-		_boards.set_target(-1)
 		_pointing = false
 		# This leaves the player's phases before it waits, so nothing pressed from
 		# here on can act for this fighter as well.
@@ -1270,7 +1265,6 @@ func _first_aim(action: String) -> Variant:
 
 func _set_aim(aim: Variant) -> void:
 	_aim = aim
-	_boards.set_target(int(aim) if _phase == PHASE_TARGET else -1)
 	if rules.target_kind(_action) == RulesScript.TARGET_SUMMON:
 		_set_prompt("%s: choose a tile." % rules.action_label(_action))
 	else:
@@ -1288,7 +1282,6 @@ func _cancel_aim() -> void:
 	var moving := _phase == PHASE_MOVE
 	_phase = PHASE_COMMAND
 	_pointing = false
-	_boards.set_target(-1)
 	_show_menu()
 	if not moving:
 		_open_actions()

@@ -1,7 +1,8 @@
-## The formation battle's fonts, shared by the team selection screen, the spell
-## window and the creature tags. Names, spell names, descriptions and headings are
+## The formation battle's fonts, shared by the team selection screen and the spell
+## window. Monster names there, spell names, descriptions and headings are
 ## set in basis33, Henri's choice of 2026-12-21 over Nogg Herald; numbers and
-## menus stay in Nogg Terminal.
+## menus stay in Nogg Terminal, and so do the creature tags (`FormationTag`), which look like
+## the line at the top of the screen.
 
 extends RefCounted
 

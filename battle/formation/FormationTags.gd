@@ -1,22 +1,15 @@
-## The creatures' name tags (`FormationTag`): whose is up, what it says and where it hangs.
+## The creatures' name tags (`FormationTag`): whose is up, what it says and how it moves.
 ##
 ## A tag is up only while its creature matters:
-##   - the pointer is over the creature;
-##   - it is the creature's turn;
-##   - the creature is the selected target;
-##   - it was just hit or healed (for NEWS_TIME), unless `quiet`.
+##   - an action is aimed at it or lands on it, alone or with others, until just after;
+##   - its turn begins, for TURN_TIME;
+##   - the pointer is over it;
+##   - it was just hit or healed by something aimed elsewhere (for NEWS_TIME), unless `quiet`.
 ##
-## The camera never rests, so a tag must not look for its place anew every frame. It holds on
-## to one point of its creature's outline and hangs from it in one of a few slots, text and
-## line as one rigid piece: as the camera turns, the tag goes where the creature goes and
-## nothing in it moves. It changes its slot only when the slot has been bad for a while and
-## another is clearly better. It then goes and comes up again there, rather than slide across
-## the creatures between.
-##
-## What makes a slot bad, from worst to least: being off the screen, on a window or on
-## another tag; a line that runs over somebody else; covering a creature or a feet bar;
-## holding on to a part of the creature that somebody nearer hides; being far away; being on
-## the side where the others stand.
+## The tags stand in columns beside the crowd; `FormationTagColumns` says where. The text
+## stays put on the screen while the camera sways, and only its line follows the creature.
+## It glides when its place has moved away by more than SLACK. To get to the other side, or
+## past a neighbour, it goes and comes up again there, rather than slide across.
 ##
 ## It reads the units the scene built and never touches the rules. Screen pixels, except
 ## where it says art pixels.
@@ -24,6 +17,7 @@
 extends Control
 
 const TagScript = preload("res://battle/formation/FormationTag.gd")
+const ColumnsScript = preload("res://battle/formation/FormationTagColumns.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 
 const APPEAR_TIME := 0.18
@@ -38,35 +32,23 @@ const TREMBLE_HZ := 32.0
 ## A creature's screen box is at least this wide for the pointer.
 const HOVER_MIN_WIDTH := 36.0
 
-## [gap, rise] in art pixels, on either side; see `FormationTag.slot`.
-const REACHES := [[10, 0], [14, -8], [14, 8], [20, 0], [24, -18], [24, 18], [34, -24], [34, 24], [36, -8],
-	[36, -30], [36, 30], [46, -24], [46, 24], [52, -44], [52, 44], [56, -16], [56, 16], [66, -56], [66, 56]]
-## How far down the creature the line may hold on, as shares of its height.
+## How far down the creature the line may hold on, as shares of its height, the best first;
+## and how many of its heights a second the line's end moves from one to another.
 const HOLDS := [0.35, 0.6, 0.15, 0.03, 0.85]
-## Art pixels a tag keeps from windows and from other tags.
-const CLEARANCE := 3
-## What a slot costs: for each art pixel covered, or once. A tag covers about 2800.
-const COST_BLOCKED := 100000.0
-const COST_BODY := 2.0
-const COST_OWN_BODY := 3.0
-## For each art pixel of the line on somebody else, who would then seem to be the owner.
-const COST_LINE := 60.0
-const LINE_SAMPLE := 4
-const COST_BAR := 3.0
-const COST_HIDDEN_HOLD := 900.0
-const COST_LOW_HOLD := 15.0
-const COST_FAR := 7.0
-const COST_INWARD := 150.0
-## A tag looks for a better slot this often. How much better the best one is adds up, and
-## when that reaches PATIENCE, in cost times seconds, the tag goes there: soon from a very bad
-## slot, slowly from one a little worse, never for less than WORTH_IT. MOST_AT_ONCE keeps a
-## window that only passes by from sending it away.
-const LOOK_EVERY := 0.1
-const WORTH_IT := 300.0
-const PATIENCE := 1500.0
-const MOST_AT_ONCE := 5000.0
-## For taking the place of a less important tag that is up.
-const COST_OUSTING := 800.0
+const HOLD_SPEED := 3.0
+
+## How long a tag says whose turn begins, and stays after an action has landed.
+const TURN_TIME := 1.5
+const LINGER := 0.6
+## How far a tag may be off its place before it moves, in art pixels; when it is there; and
+## about how long it takes.
+const SLACK := 7.0
+const ARRIVED := 0.6
+const GLIDE := 0.30
+## A tag waits for the camera to swing to a new view, but not for its sway: until its
+## creature moves slower than this, in screen pixels a second, or for so long at most.
+const STEADY := 70.0
+const STEADY_WAIT := 0.9
 
 ## While set, a blow raises no tag. Several at once would bury the creatures they belong
 ## to; the numbers and the feet bars say it all.
@@ -78,19 +60,26 @@ var codes := false:
 			codes = value
 			for id: int in _states:
 				_states[id]["tag"].code = _states[id]["code"] if codes else ""
-				_states[id]["tag"].queue_redraw()
+				_states[id]["tag"].refresh()
 
 var _camera: Camera3D
 var _units := {}
 ## id -> {"tag", "team", "code", "hp", "shown", "most", "alive", "defending", "up", "news",
-## "tremble", "look", "slot" (null: none yet), "leaving", "bad", "outline"}.
+## "tremble", "outline"; "feet" and "waited", until the camera has settled; "side", "at",
+## "speed", "moving" and "share", where the tag is; "leaving", to come up elsewhere}.
 var _states := {}
-var _active := -1
-var _target := -1
+var _columns := ColumnsScript.new()
+## Whom the action is aimed at or lands on, whether that is still so, and how much longer
+## their tags stay once it is not.
+var _aimed: Array[int] = []
+var _aiming := false
+var _stay := 0.0
+## Whose turn began, and how long ago.
+var _beginner := -1
+var _begun := TURN_TIME
 var _hovered := -1
 var _pointer := Vector2(-1.0, -1.0)
 var _keep_out: Array[Rect2] = []
-var _bars := {}
 
 
 func _init() -> void:
@@ -106,8 +95,10 @@ func setup(camera: Camera3D, units: Dictionary, fighters: Array, sprites: Dictio
 	_states.clear()
 	_camera = camera
 	_units = units
-	_active = -1
-	_target = -1
+	_columns.clear()
+	_aimed = []
+	_aiming = false
+	_beginner = -1
 	_hovered = -1
 	for entry: Dictionary in fighters:
 		_add(entry, sprites.get(int(entry["id"])))
@@ -160,12 +151,23 @@ func _raise(id: int) -> void:
 		_states[id]["news"] = 0.0
 
 
-func set_active(id: int) -> void:
-	_active = id
+## A unit's turn begins: its tag says who it is for a moment.
+func begin_turn(id: int) -> void:
+	_beginner = id
+	_begun = 0.0
 
 
-func set_target(id: int) -> void:
-	_target = id
+## Takes that down early, say because tiles are being chosen.
+func end_introduction() -> void:
+	_begun = TURN_TIME
+
+
+## Whom an action is aimed at, or, while it plays, whom it `lands` on; told every frame.
+func set_aimed(ids: Array[int], lands: bool) -> void:
+	_aiming = not ids.is_empty()
+	if _aiming:
+		_aimed = ids
+		_stay = LINGER if lands else 0.0
 
 
 ## The pointer; a negative point means no pointer.
@@ -177,11 +179,6 @@ func set_pointer(point: Vector2) -> void:
 ## Boxes no tag may cover: the prompt and open windows.
 func set_keep_out(boxes: Array[Rect2]) -> void:
 	_keep_out = boxes
-
-
-## The feet bars, id -> box, which a tag had better not cover.
-func set_bars(boxes: Dictionary) -> void:
-	_bars = boxes
 
 
 # --- What the scene asks it ---------------------------------------------------
@@ -198,24 +195,22 @@ func shown_hp(id: int) -> int:
 	return roundi(_states[id]["shown"])
 
 
+## Whether a tag's text can be seen, or begins to.
 func is_shown(id: int) -> bool:
-	return _states.has(id) and float(_states[id]["up"]) > 0.5
+	return _states.has(id) and float(_states[id]["up"]) > TagScript.LINE_ARRIVES
 
 
 ## What a tag's text and bar cover.
 func tag_screen_box(id: int) -> Rect2:
 	var tag: TagScript = _states[id]["tag"]
-	var box := tag.text_box(tag.slot)
-	return Rect2(tag.position + Vector2(box.position) * tag.scale, Vector2(box.size) * tag.scale)
+	return Rect2(tag.position, Vector2(tag.text_size()) * tag.scale)
 
 
 func wants(id: int) -> bool:
-	if id == _hovered:
-		return true
 	var state: Dictionary = _states[id]
-	if not bool(state["alive"]):
-		return float(state["news"]) < NEWS_TIME
-	return id == _active or id == _target or float(state["news"]) < NEWS_TIME
+	if id in _aimed or float(state["news"]) < NEWS_TIME:
+		return true
+	return bool(state["alive"]) and (id == _hovered or (id == _beginner and _begun < TURN_TIME))
 
 
 ## The standing unit under a point, the nearest to the camera first, or -1; `team` narrows
@@ -251,25 +246,63 @@ func _process(delta: float) -> void:
 		return
 	# The pointer stays put while creatures move, so re-test what it is over.
 	_hovered = unit_at(_pointer)
-	var bodies := _bodies()
-	# The ids of the tags that have their place already.
-	var taken: Array[int] = []
-	for id: int in _by_importance():
+	# Its time runs from when it can be read.
+	if is_shown(_beginner):
+		_begun += delta
+	if not _aiming:
+		_stay -= delta
+		if _stay <= 0.0:
+			_aimed = []
+	var wanted: Array[int] = []
+	for id: int in _states:
 		var state: Dictionary = _states[id]
 		state["news"] = float(state["news"]) + delta
 		state["tremble"] = float(state["tremble"]) + delta
 		_count(state, delta)
-		_hang(id, state, delta, taken, bodies)
+		if wants(id):
+			wanted.append(id)
+		else:
+			state["waited"] = 0.0
+	var places := _places(_ready_ones(wanted, delta), delta)
+	for id: int in _states:
+		_move(id, _states[id], places.get(id, {}), delta)
 
 
-## The acting unit and the target keep their place; the others make way for them.
-func _by_importance() -> Array:
-	var ids := _states.keys()
-	ids.sort_custom(func(a: int, b: int) -> bool:
-		var ranks := [a, b].map(func(id: int) -> int: return [_active, _target, _hovered].find(id) + (0 if id in
-			[_active, _target, _hovered] else 9))
-		return ranks[0] < ranks[1] or (ranks[0] == ranks[1] and a < b))
-	return ids
+## Those whose tag is up, and the others once the camera has settled on them all, so that
+## the sides are chosen for the view that stays.
+func _ready_ones(wanted: Array[int], delta: float) -> Array[int]:
+	var settled := true
+	for id in wanted:
+		var state: Dictionary = _states[id]
+		if float(state["up"]) <= 0.0:
+			var feet := _feet(id)
+			if state["waited"] == 0.0 or feet.distance_to(state["feet"]) > STEADY * delta:
+				settled = false
+			state["feet"] = feet
+			state["waited"] = float(state["waited"]) + delta
+	return wanted.filter(func(id: int) -> bool:
+		return float(_states[id]["up"]) > 0.0 or settled or float(_states[id]["waited"]) > STEADY_WAIT)
+
+
+## Where the columns put these tags, in art pixels.
+func _places(ids: Array[int], delta: float) -> Dictionary:
+	var art := _art()
+	var tags := {}
+	for id in ids:
+		var tag: TagScript = _states[id]["tag"]
+		var holds := {}
+		for side: int in ColumnsScript.SIDES:
+			holds[side] = HOLDS.map(func(share: float) -> Vector2: return _hold(id, side, share) / art)
+		tags[id] = {"size": Vector2(tag.text_size()), "line": tag.line_y(), "holds": holds}
+	var bodies := {}
+	if not ids.is_empty():
+		var boxes := _bodies()
+		for id: int in boxes:
+			bodies[id] = Rect2(boxes[id].position / art, boxes[id].size / art)
+	var windows: Array[Rect2] = []
+	for box in _keep_out:
+		windows.append(Rect2(box.position / art, box.size / art))
+	return _columns.arrange(tags, bodies, windows, get_viewport_rect().size / art, delta)
 
 
 func _count(state: Dictionary, delta: float) -> void:
@@ -282,152 +315,74 @@ func _count(state: Dictionary, delta: float) -> void:
 		tag.most = now[1]
 		tag.alive = now[2]
 		tag.defending = now[3]
-		tag.queue_redraw()
+		tag.refresh()
 
 
-func _hang(id: int, state: Dictionary, delta: float, taken: Array[int], bodies: Dictionary) -> void:
+## Brings a tag up at its place, keeps it there, or lets it go when `place` is empty.
+func _move(id: int, state: Dictionary, place: Dictionary, delta: float) -> void:
 	var tag: TagScript = state["tag"]
-	var wanted := wants(id)
 	if float(state["up"]) <= 0.0:
 		state["leaving"] = false
-		state["slot"] = null
-		if not wanted:
+		if place.is_empty():
 			tag.visible = false
 			return
-	tag.scale = Vector2.ONE * _art()
-	state["look"] = float(state["look"]) - delta
-	if state["slot"] == null:
-		_take(state, _best(id, _around(id, taken, bodies), INF)["slot"])
-	elif wanted and not state["leaving"] and float(state["look"]) <= 0.0:
-		state["look"] = LOOK_EVERY
-		var around := _around(id, taken, bodies)
-		var now := _cost(id, state["slot"], around, INF)
-		# No slot costs less than nothing, so most of the time there is nothing to search.
-		var best := {} if now < WORTH_IT else _best(id, around, now - WORTH_IT)
-		if best.is_empty():
-			state["bad"] = 0.0
-		else:
-			state["bad"] = float(state["bad"]) + minf(now - float(best["cost"]), MOST_AT_ONCE) * LOOK_EVERY
-			state["leaving"] = float(state["bad"]) >= PATIENCE
-	var goal := 1.0 if wanted and not state["leaving"] else 0.0
-	var up := move_toward(float(state["up"]), goal, delta / (APPEAR_TIME if goal > 0.0 else VANISH_TIME))
-	if up != tag.up:
-		tag.up = up
-		tag.queue_redraw()
+		state["side"] = place["side"]
+		state["at"] = place["at"]
+		state["share"] = HOLDS[place["hold"]]
+		state["speed"] = Vector2.ZERO
+		state["moving"] = false
+	elif not place.is_empty() and (place["side"] != state["side"] or place["passed"]):
+		state["leaving"] = true
+	var stays: bool = not place.is_empty() and not state["leaving"]
+	if stays:
+		_glide(state, place["at"], delta)
+		state["share"] = move_toward(float(state["share"]), HOLDS[place["hold"]], HOLD_SPEED * delta)
+	var art := _art()
+	var up := move_toward(float(state["up"]), 1.0 if stays else 0.0, delta / (APPEAR_TIME if stays else VANISH_TIME))
+	# Its line may come first, but the text waits until its place is free.
+	if stays and float(state["up"]) <= TagScript.LINE_ARRIVES and _is_taken(id, Rect2(place["at"] * art,
+			Vector2(tag.text_size()) * art)):
+		up = minf(up, TagScript.LINE_ARRIVES)
 	state["up"] = up
-	tag.visible = up > 0.0
 	var shake := 0.0
 	if float(state["tremble"]) < TREMBLE_TIME:
-		shake = sin(float(state["tremble"]) * TAU * TREMBLE_HZ) * TREMBLE_REACH * _art() \
+		shake = sin(float(state["tremble"]) * TAU * TREMBLE_HZ) * TREMBLE_REACH \
 			* (1.0 - float(state["tremble"]) / TREMBLE_TIME)
-	tag.position = (_hold(id, state["slot"]) + Vector2(shake, 0.0)).round()
-	if goal > 0.0:
-		taken.append(id)
+	# By whole art pixels, as all text in the menus.
+	var at: Vector2 = (state["at"] + Vector2(shake, 0.0)).round()
+	var reach := Vector2i((_hold(id, state["side"], state["share"]) / art - at).round())
+	tag.scale = Vector2.ONE * art
+	tag.position = at * art
+	tag.visible = up > 0.0
+	if up != tag.up or reach != tag.reach or state["side"] != tag.side:
+		tag.up = up
+		tag.reach = reach
+		tag.side = state["side"]
+		tag.queue_redraw()
 
 
-func _take(state: Dictionary, slot: Dictionary) -> void:
-	state["slot"] = slot
-	state["bad"] = 0.0
-	state["tag"].slot = slot
-	state["tag"].queue_redraw()
+## Takes a tag toward its place like a spring that does not swing over, once it is too far
+## off; the rest of the time the text does not move at all.
+func _glide(state: Dictionary, goal: Vector2, delta: float) -> void:
+	var off := goal.distance_to(state["at"])
+	state["moving"] = off > (ARRIVED if state["moving"] else SLACK)
+	if not state["moving"]:
+		state["speed"] = Vector2.ZERO
+		return
+	var pull := 2.0 / GLIDE
+	var change: Vector2 = state["at"] - goal
+	var push: Vector2 = (state["speed"] + change * pull) * delta
+	var left := exp(-pull * delta)
+	state["speed"] = (state["speed"] - push * pull) * left
+	state["at"] = goal + (change + push) * left
 
 
-# --- Slots --------------------------------------------------------------------
-
-## The cheapest slot, or {} when none costs less than `limit`.
-func _best(id: int, around: Dictionary, limit: float) -> Dictionary:
-	var best := {}
-	for reach: Array in REACHES:
-		if float(reach[0]) * COST_FAR >= limit:
-			continue
-		for side: int in [-1, 1]:
-			for hold: float in HOLDS:
-				var slot := {"side": side, "gap": reach[0], "rise": reach[1], "hold": hold}
-				var cost := _cost(id, slot, around, limit)
-				if cost < limit:
-					limit = cost
-					best = {"cost": cost, "slot": slot}
-	return best
+func _is_taken(id: int, box: Rect2) -> bool:
+	return _states.keys().any(func(other: int) -> bool:
+		return other != id and is_shown(other) and tag_screen_box(other).intersects(box))
 
 
-## What a tag has to mind where it hangs, the same for all its slots: {"blocks": boxes it must
-## keep off, "ousted": the less important tags in sight, "own": its creature, "others":
-## [box, whether it is nearer to the camera], "bars", "out": the side away from the others}.
-func _around(id: int, taken: Array[int], bodies: Dictionary) -> Dictionary:
-	var clear := CLEARANCE * _art()
-	var feet := _feet(id)
-	var blocks: Array[Rect2] = []
-	for window in _keep_out:
-		blocks.append(window.grow(clear))
-	var ousted: Array[Rect2] = []
-	for other: int in _states:
-		if other == id:
-			continue
-		if taken.has(other):
-			blocks.append(tag_screen_box(other).grow(clear))
-		elif is_shown(other):
-			ousted.append(tag_screen_box(other))
-	var others: Array = []
-	var middle := 0.0
-	for other: int in bodies:
-		var body: Rect2 = bodies[other]
-		middle += body.get_center().x / bodies.size()
-		if other != id:
-			# Lower on the screen is nearer to the camera.
-			others.append([body, body.end.y > feet.y])
-	var bars: Array[Rect2] = []
-	for other: int in _bars:
-		if other != id:
-			bars.append(_bars[other])
-	return {"blocks": blocks, "ousted": ousted, "own": bodies.get(id, Rect2()), "others": others, "bars": bars,
-		"out": 1 if feet.x >= middle else -1}
-
-
-## What is in a slot's way; some number over `limit` once it is over it.
-func _cost(id: int, slot: Dictionary, around: Dictionary, limit: float) -> float:
-	var art := _art()
-	var pixel := art * art
-	var hold := _hold(id, slot)
-	var text := (_states[id]["tag"] as TagScript).text_box(slot)
-	var box := Rect2(hold + Vector2(text.position) * art, Vector2(text.size) * art)
-	var cost := float(slot["gap"]) * COST_FAR + HOLDS.find(slot["hold"]) * COST_LOW_HOLD
-	if slot["side"] != around["out"]:
-		cost += COST_INWARD
-	var view := Rect2(Vector2.ZERO, get_viewport_rect().size).grow(-PixelDraw.SCREEN_MARGIN * art)
-	var outside := box.get_area() - box.intersection(view).get_area()
-	if outside > 1.0:
-		cost += COST_BLOCKED + outside / pixel
-	for block: Rect2 in around["blocks"]:
-		if box.intersects(block):
-			cost += COST_BLOCKED + box.intersection(block).get_area() / pixel
-	cost += box.intersection(around["own"]).get_area() / pixel * COST_OWN_BODY
-	for other: Rect2 in around["ousted"]:
-		if box.intersects(other):
-			cost += COST_OUSTING
-	for bar: Rect2 in around["bars"]:
-		cost += box.intersection(bar).get_area() / pixel * COST_BAR
-	for other: Array in around["others"]:
-		if cost >= limit:
-			break
-		var body: Rect2 = other[0]
-		cost += box.intersection(body).get_area() / pixel * COST_BODY + line_over(hold, slot, body) * COST_LINE
-		if other[1] and body.has_point(hold):
-			cost += COST_HIDDEN_HOLD
-	return cost
-
-
-## How many art pixels of a slot's line, up to its text, lie on a box.
-func line_over(hold: Vector2, slot: Dictionary, box: Rect2) -> int:
-	var art := _art()
-	var side := float(slot["side"])
-	var rise := int(slot["rise"])
-	var on := 0
-	for k in range(0, int(slot["gap"]), LINE_SAMPLE):
-		var at := Vector2(side * k, signi(rise) * mini(k, absi(rise)))
-		if box.has_point(hold + at * art):
-			on += LINE_SAMPLE
-	return on
-
+# --- Creatures on the screen --------------------------------------------------
 
 ## The boxes of the creatures in sight, as drawn.
 func _bodies() -> Dictionary:
@@ -443,13 +398,14 @@ func _bodies() -> Dictionary:
 	return out
 
 
-## Where on the screen a slot's line holds on to its creature: on the edge of what is drawn.
-func _hold(id: int, slot: Dictionary) -> Vector2:
+## The point at a share of a creature's height where a line to one side holds on to it: on
+## the edge of what is drawn.
+func _hold(id: int, side: int, share: float) -> Vector2:
 	var outline: Dictionary = _states[id]["outline"]
 	var tall := _tall(id)
 	var pixel := tall / float(outline["size"].y)
-	var row := clampi(int(float(slot["hold"]) * outline["size"].y), 0, outline["size"].y - 1)
-	var column: int = outline["left" if slot["side"] < 0 else "right"][row]
+	var row := clampi(int(share * outline["size"].y), 0, outline["size"].y - 1)
+	var column: int = outline["left" if side < 0 else "right"][row]
 	return _feet(id) + Vector2((column + 0.5 - outline["size"].x * 0.5) * pixel, (row + 0.5) * pixel - tall)
 
 
@@ -483,9 +439,8 @@ func _add(entry: Dictionary, sprite: Texture2D) -> void:
 	add_child(tag)
 	_states[int(entry["id"])] = {"tag": tag, "team": tag.team, "code": str(entry["label"]), "hp": tag.shown,
 		"shown": float(tag.shown), "most": tag.most, "alive": tag.alive, "defending": tag.defending, "up": 0.0,
-		"news": NEWS_TIME, "tremble": TREMBLE_TIME, "slot": null, "leaving": false, "bad": 0.0,
-		# Each at a moment of its own, so that they do not all look in one frame.
-		"look": fmod(int(entry["id"]) * 0.037, LOOK_EVERY),
+		"news": NEWS_TIME, "tremble": TREMBLE_TIME, "feet": Vector2.ZERO, "waited": 0.0, "side": 1,
+		"at": Vector2.ZERO, "speed": Vector2.ZERO, "moving": false, "share": HOLDS[0], "leaving": false,
 		"outline": _outline(sprite)}
 
 

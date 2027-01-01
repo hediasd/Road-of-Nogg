@@ -1607,23 +1607,29 @@ box it replaces: without boxes the scene is less crowded, and it is easier to se
 what. Crimson Shroud's name tags are the reference. Other places that name something in
 the world should follow these rules.
 
-`FormationTag.gd` draws one tag, `FormationTags.gd` decides whose is up and where it
-hangs. All sizes are in art pixels: 3 screen pixels at 720 lines, 4 at 1080, the same grid
-as the menus.
+`FormationTag.gd` draws one tag, `FormationTags.gd` decides whose is up and moves it, and
+`FormationTagColumns.gd` decides where it stands. All sizes are in art pixels: 3 screen
+pixels at 720 lines, 4 at 1080, the same grid as the menus.
 
 **What each part is for, most important first**
 
 | Part | Look | Job |
 | --- | --- | --- |
-| Name | basis33 at 16, capitals 8 high, white (250, 250, 250) | Who it is |
-| HP now | Nogg Terminal at 12, white, on the bar | How much exactly |
+| Name | Nogg Terminal at 12, white (247, 247, 247) | Who it is |
+| HP now | the same, on the bar | How much exactly |
 | Bar | 74 x 8, the same for everyone so bars can be compared | How hurt, at a glance |
 | Line | 1 thick, no outline; player's side (70, 142, 255), enemy (255, 88, 74) | The team, and whose name it is |
 | Maximum HP | like the HP, greyer (206, 212, 224) | There to be read, not seen first |
 
-- **No box, frame or portrait.** The name and digits hold on any ground by a one-pixel
-  outline (8, 10, 14) on all eight sides.
-- **Names are never cut.** One wider than 98 takes two lines, 11 apart, as even as its
+- **No box, frame or portrait.**
+- **The text looks like the line at the top of the screen**: its font, its white and its
+  black one-pixel shadow down and to the right.
+- **A faint edge holds it on clouds and snow**, since it has no dark plate behind it: black
+  at 25%, on the four straight sides of each letter pixel and never on its corners, which
+  would box the letters in. The edge is one even tone: it is drawn solid into a group, and
+  the group is made see-through. Strokes that are see-through one by one add up where they
+  cross, and look like a bad JPEG.
+- **Names are never cut.** One wider than 112 takes two lines, 11 apart, as even as its
   words allow. This is the one exception to the "..." of section 10c.
 - **Gaps.** 4 from the name's baseline to the line, 8 from the line to the bar's top. The
   name and the HP are then one block, with the line as its middle.
@@ -1632,34 +1638,46 @@ as the menus.
 - **The bar's colour is the only warning.** Green (96, 208, 122) from half up, yellow
   (242, 200, 60) from a quarter up, red (240, 74, 62) below. Empty is (44, 46, 54).
 - **The line only guides.** It underlines the name, bends once and climbs to the creature
-  at 45 degrees, ending on the edge of what is drawn. It must not run over somebody else,
-  who would seem to be the owner.
+  at 45 degrees, ending on the edge of what is drawn.
 - **Words only when they matter.** "Defend" stands under the bar while it lasts. A fallen
   creature's tag turns grey. The unit's code ("A4") follows the name only while the spell
   window is open, which speaks of units by code.
-- **Nothing twice.** A creature whose tag is up has no feet bar. All others keep theirs.
+- **Nothing twice.** A creature whose tag is up has no feet bar; all others keep theirs.
+  The line at the top names the action and not whom it lands on.
 
-**When a tag is up:** on its creature's turn, under the mouse, as the chosen target, and
-for 0.9 s after a hit or a heal. An area that hits several raises none. It comes up in
-0.18 s, the line first and then the text, and goes in 0.10 s.
+**When a tag is up.** Only when it helps a decision or tells what just happened:
+
+| Moment | Tag |
+| --- | --- |
+| An action is aimed at it, alone or in an area | Up, and always on the screen |
+| The action lands | Stays up while the bars drain, and 0.6 s more |
+| Its turn begins | Up for 1.5 s, or until an action is being aimed |
+| The mouse is over it | Up |
+| Any other time | Only the bar at its feet |
+
+It comes up in 0.18 s, the line first and then the text, and goes in 0.10 s. After the
+camera swings to a new view, it waits up to 0.9 s for it to settle.
+
+**Where a tag stands.** Outside the crowd, on the side away from it:
+
+- One column at either side of the creatures concerned, 10 away from them, farther out when
+  it would stand on others. Never over a window or off the screen.
+- At least 10 between two tags, about one line of text.
+- A column follows its creatures' order from top to bottom, so its lines do not cross.
+- Who goes left and who goes right is chosen for all together: short, level lines that run
+  over nobody else. In a tight group a line cannot always keep off a neighbour.
+- Three tags fit at a side, so six at once. They need no smaller form.
 
 **While the camera moves.** The battle's camera never rests, so:
 
-- A tag is one rigid piece that holds on to a point of its creature. It never slides along
-  it and its line never changes shape.
-- It changes places only when another is clearly better. How much better adds up over
-  time: it leaves a blocked place after about 0.3 s, a slightly worse one after seconds.
-  It then goes and comes up in the new place.
-- It stays off the screen's edge, the windows, and the tag of anyone more important: first
-  the acting unit, then the target, then the one under the mouse.
+- The text stays still on the screen and the line follows the creature. The text glides
+  only when its place is more than 7 away.
+- A tag changes sides only when that has been clearly better for a while. To change sides,
+  or to pass a neighbour, it goes and comes up in the new place; it never slides across.
 
-Measured with three tags held up: none moves at the camera's own sway. In a full circle in
-24 seconds three together change places about 35 times, and one alone 4 to 11 times. A
-creature in the middle of a row cannot always keep its line off its neighbours. Judging
-places by where creatures will be a second later made this worse, not better.
-
-`checks/battle/capture_formation_tags.gd` pictures the tags and the full circle;
-`probe_formation_battle.gd` checks the names, the line, and that no tag slides.
+`checks/battle/capture_formation_tags.gd` pictures all this and the full circle;
+`probe_formation_battle.gd` checks the names, the line, that exactly those aimed at are
+named, and that no tag jumps, leaves the screen or stays on another.
 
 ## 11. Open knobs
 

@@ -125,53 +125,90 @@ func _check_tags() -> void:
 		var monster := str(entry["NAME"])
 		var lines: Array[String] = tag.name_lines(monster)
 		_require(lines.size() <= 2 and " ".join(lines) == monster, "the name %s is shown as %s" % [monster, lines])
-		_require(lines.all(func(line: String) -> bool: return tag.name_width(line) <= tag.NAME_ROOM or not " " in line),
+		_require(lines.all(func(line: String) -> bool: return tag.width(line) <= tag.NAME_ROOM or not " " in line),
 			"the name %s is too wide" % monster)
-	_require(tag.digits_width("9999/9999") + 2 <= tag.BAR.x, "9999/9999 does not fit on the bar")
+	_require(tag.width("9999/9999") + 2 <= tag.BAR.x, "9999/9999 does not fit on the bar")
 	tag.set_label("Snowzilla")
-	for reach: Array in Tags.REACHES:
-		for side in [-1, 1]:
-			var slot := {"side": side, "gap": reach[0], "rise": reach[1]}
-			var route: Array[Vector2i] = tag.line_route(slot)
-			var climb := (route[1] - route[2]).abs()
-			_require(route[2] == Vector2i.ZERO and climb.x == climb.y and route[0].y == route[1].y,
-				"the line of slot %s runs %s" % [slot, route])
-			_require((route[0].x - route[1].x) * side > 0 and not tag.text_box(slot).has_point(route[1]),
-				"the line of slot %s bends under its name: %s" % [slot, route])
+	var far: Vector2i = tag.text_size()
+	_require(Rect2i(Vector2i.ZERO, Vector2i(tag._edge_ink.size)) == Rect2i(Vector2i.ZERO, far),
+		"the edge of the text is cut at %s, not %s" % [tag._edge_ink.size, far])
+	for side in [-1, 1]:
+		for off in [Vector2i(12, 0), Vector2i(40, 20), Vector2i(40, -36), Vector2i(20, 60), Vector2i(90, -8)]:
+			tag.side = side
+			tag.reach = Vector2i(-off.x if side > 0 else far.x - 1 + off.x, tag.line_y() + off.y)
+			var route: Array[Vector2i] = tag.line_route()
+			_require(route[2] == tag.reach and route[1].y == tag.line_y() and route[0] == Vector2i(
+				far.x - 1 if side > 0 else 0, tag.line_y()), "the line to %s runs %s" % [tag.reach, route])
+			_require((route[0].x - route[1].x) * side > 0 and not Rect2i(Vector2i.ZERO, far).has_point(route[1]),
+				"the line to %s bends under its name: %s" % [tag.reach, route])
 	tag.free()
 
-	# Once around the board with three tags up, in 24 seconds.
-	_scene.start_battle(_scene.pool.roster([0, 3, 6, 2]) + Battle.ENEMIES)
+	# Once around the board with four aimed at, in 24 seconds.
+	var roster: Array = _scene.pool.roster([0, 3, 6, 2])
+	for entry: Dictionary in roster:
+		entry["extra_spells"] = ["Falling Ceiling"]
+	_scene.start_battle(roster + Battle.ENEMIES)
 	await _until(Battle.PHASE_COMMAND)
+	_scene.rules.stand_ready(_scene.rules.current_id)
+	_scene._choose_action("Falling Ceiling")
 	await _settle()
+	_check_aimed_tags()
 	_scene.process_mode = Node.PROCESS_MODE_DISABLED
 	var tags = _scene._boards
-	var up := [3, 4, 5]
+	var ids: Array = _scene.aimed_units()
+	_require(ids.size() == 4, "Falling Ceiling is aimed at %s" % [ids])
 	var last := {}
 	var meeting := 0
 	var longest := 0
+	var slowest := 0
 	for step in 720:
 		_scene._stage.hold(Vector2(step * 0.5, 0.0), 0.0)
-		for id: int in up:
-			tags._states[id]["news"] = -60.0
-		tags._process(1.0 / 30.0)
 		_scene._place_boards_and_bars()
+		var began := Time.get_ticks_usec()
+		tags._process(1.0 / 30.0)
+		slowest = maxi(slowest, Time.get_ticks_usec() - began)
 		var meets := false
-		for id: int in up:
-			var state: Dictionary = tags._states[id]
-			var at: Vector2 = state["tag"].position - tags._hold(id, state["slot"])
-			_require(not last.has(id) or last[id][0] != state["slot"] or at.distance_to(last[id][1]) <= 1.5,
-				"at %d degrees the tag of unit %d slid along its creature" % [step / 2, id])
-			last[id] = [state["slot"], at]
-			for other: int in up:
-				meets = meets or (other > id and tags.is_shown(id) and tags.is_shown(other)
-					and tags.tag_screen_box(id).intersects(tags.tag_screen_box(other)))
+		for id: int in ids:
+			var tag_box: Rect2 = tags.tag_screen_box(id)
+			if not tags.is_shown(id):
+				last.erase(id)
+				continue
+			_require(Rect2(Vector2.ZERO, tags.get_viewport_rect().size).encloses(tag_box),
+				"at %d degrees the tag of unit %d is off the screen" % [step / 2, id])
+			# A glide goes at most about a third of the way in a frame; a jump shows as more.
+			_require(not last.has(id) or tag_box.position.distance_to(last[id]) < 60.0,
+				"at %d degrees the tag of unit %d jumped while in sight" % [step / 2, id])
+			last[id] = tag_box.position
+			for other: int in ids:
+				meets = meets or (other > id and tags.is_shown(other) and tag_box.intersects(tags.tag_screen_box(other)))
 		meeting = meeting + 1 if meets else 0
 		longest = maxi(longest, meeting)
 	_require(longest <= 15, "two tags lay on each other for %.1f s" % (longest / 30.0))
+	print("FORMATION_BATTLE the tags' slowest frame: %.1f ms" % (slowest / 1000.0))
 	_scene.process_mode = Node.PROCESS_MODE_INHERIT
 	_scene.open_selection()
 	await _frames(3)
+
+
+## With the camera settled: everyone aimed at has its tag up, and nobody else; and the tags
+## keep off each other, the windows, the creatures aimed at and the screen's edge.
+func _check_aimed_tags() -> void:
+	var tags = _scene._boards
+	var ids: Array = _scene.aimed_units()
+	var bodies: Dictionary = tags._bodies()
+	var view := Rect2(Vector2.ZERO, tags.get_viewport_rect().size)
+	for id: int in _scene.playback.units:
+		_require(tags.is_shown(id) == (id in ids), "aiming at %s, the tag of unit %d is %s" % [
+			ids, id, "up" if tags.is_shown(id) else "not up"])
+		if not id in ids:
+			continue
+		var box: Rect2 = tags.tag_screen_box(id)
+		_require(view.encloses(box), "the tag of unit %d is off the screen: %s" % [id, box])
+		_require(not _scene._board_keep_out().any(func(window: Rect2) -> bool: return window.intersects(box)),
+			"the tag of unit %d lies on a window" % id)
+		for other: int in ids:
+			_require(other == id or not box.intersects(tags.tag_screen_box(other)),
+				"the tags of units %d and %d lie on each other" % [id, other])
 
 
 # --- 1 ---
@@ -543,7 +580,7 @@ func _check_windows() -> void:
 					"value %d of row %d does not fit at %s" % [i, row, view])
 				previous = box.end.x
 		_inside(canvas, _scene._auto_tag.window_rect(), "the Auto tag", view)
-		# Every owned monster's kit, in its window and in the prompt with the longest list of names.
+		# Every owned monster's kit, in its window and in the prompt.
 		for slot in _scene.pool.size():
 			var rules := Rules.new()
 			rules.setup(_scene.pool.roster([slot]) + Battle.ENEMIES, 1)
@@ -554,9 +591,7 @@ func _check_windows() -> void:
 			for index in sets.size():
 				_inside(canvas, _scene._spell_window._set_tab_rect(index), "slot %d's tab %d" % [slot, index], view)
 				for spell: Dictionary in sets[index]["spells"]:
-					# As if every name on a side at its fullest had to be told.
-					var line: String = _scene.action_line(spell["name"],
-						{"team": 1, "targets": [4, 5, 6, 7, 4, 5] if spell["reach"] in Rules.SHAPE_WORDS.values() else [4]}, "AS1: ")
+					var line: String = _scene.action_line(spell["name"], {"team": 1, "targets": []}, "AS1: ")
 					_require(_scene._prompt.fits(line), "the prompt is too long at %s: %s" % [view, line])
 					_check_name(spell, longest)
 		_scene._spell_window.close()
