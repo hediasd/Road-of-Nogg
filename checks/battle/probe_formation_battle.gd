@@ -16,9 +16,10 @@
 ## 6. WHOLE BATTLE. On Auto it ends, and leads back to the selection. Leaving in
 ##    the middle of a turn is safe.
 ## 7. WINDOWS. At 1280x720 and 1920x1080 every window keeps the screen margin, for
-##    every monster's kit, and Options' text stays inside and apart. A raised card's
-##    tether ends on its fighter, wherever that is, and never runs at an odd angle; the
-##    HP of every unit in the battle fits on its bar.
+##    every monster's kit, and Options' text stays inside and apart. A creature's tag
+##    shows its whole name, in two lines at most, and its HP on its bar. Its line ends on
+##    the creature and bends at 45 degrees only. While the camera turns around the board
+##    the tag keeps its place at the creature, and two tags never lie on each other for long.
 ## 8. STILL BOARD. A roster put up with `stand` stands still, the same every time, and no
 ##    key gives it a turn. `play` shows a list written by hand with an event of every kind,
 ##    each signalled once and in time, without the rules changing. `act` plays a real
@@ -42,6 +43,7 @@ const Rules = preload("res://battle/formation/FormationRules.gd")
 const Grid = preload("res://battle/formation/FormationGrid.gd")
 const AI = preload("res://battle/formation/FormationAI.gd")
 const PixelDraw = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
+const Tags = preload("res://battle/formation/FormationTags.gd")
 const LabCase = preload("res://tools/lab/LabCase.gd")
 const Paths = preload("res://battle/BattleOutputPaths.gd")
 const SCENE := "res://scenes/FormationBattle.tscn"
@@ -109,33 +111,67 @@ func _run() -> void:
 	await _check_summons()
 	await _check_whole_battle()
 	await _check_windows()
-	_check_cards()
+	await _check_tags()
 	await _check_still()
 	await _check_moment()
 	_finish()
 
 
-func _check_cards() -> void:
-	var size: Vector2i = Battle.Boards.FormationCard.SIZE
-	for x in range(-120, size.x + 121, 7):
-		for y in range(-90, size.y + 91, 7):
-			var to := Vector2i(x, y)
-			if Rect2i(Vector2i.ZERO, size).has_point(to):
-				continue
-			var route: Array[Vector2i] = Battle.Boards.tether_route(to)
-			_require(Rect2i(Vector2i.ZERO, size).has_point(route[0]) and absi(route[-1].x - to.x) <= 12
-				and route[-1].y == to.y, "the tether to %s runs %s" % [to, route])
-			for k in route.size() - 1:
-				var way := (route[k + 1] - route[k]).abs()
-				_require(way.x == 0 or way.y == 0 or way.x == way.y, "the tether to %s bends oddly: %s" % [to, route])
-	var card = Battle.Boards.FormationCard.new()
-	var fighters: Array = _scene.rules.fighters
-	_require(not fighters.is_empty(), "nobody's HP to check")
-	for fighter: Dictionary in fighters:
-		var value := "%d/%d" % [fighter["max_hp"], fighter["max_hp"]]
-		_require(card.text_width(value) + 2 <= size.x - 2 * (card.FRAME_BORDER + card.INSET) - 2,
-			"%s's HP, %s, does not fit on its bar" % [fighter["label"], value])
-	card.free()
+func _check_tags() -> void:
+	var tag = Tags.TagScript.new()
+	var catalog: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters.json"))
+	_require(catalog.size() > 30, "no monsters to name")
+	for entry: Dictionary in catalog:
+		var monster := str(entry["NAME"])
+		var lines: Array[String] = tag.name_lines(monster)
+		_require(lines.size() <= 2 and " ".join(lines) == monster, "the name %s is shown as %s" % [monster, lines])
+		_require(lines.all(func(line: String) -> bool: return tag.name_width(line) <= tag.NAME_ROOM or not " " in line),
+			"the name %s is too wide" % monster)
+	_require(tag.digits_width("9999/9999") + 2 <= tag.BAR.x, "9999/9999 does not fit on the bar")
+	tag.set_label("Snowzilla")
+	for reach: Array in Tags.REACHES:
+		for side in [-1, 1]:
+			var slot := {"side": side, "gap": reach[0], "rise": reach[1]}
+			var route: Array[Vector2i] = tag.line_route(slot)
+			var climb := (route[1] - route[2]).abs()
+			_require(route[2] == Vector2i.ZERO and climb.x == climb.y and route[0].y == route[1].y,
+				"the line of slot %s runs %s" % [slot, route])
+			_require((route[0].x - route[1].x) * side > 0 and not tag.text_box(slot).has_point(route[1]),
+				"the line of slot %s bends under its name: %s" % [slot, route])
+	tag.free()
+
+	# Once around the board with three tags up, in 24 seconds.
+	_scene.start_battle(_scene.pool.roster([0, 3, 6, 2]) + Battle.ENEMIES)
+	await _until(Battle.PHASE_COMMAND)
+	await _settle()
+	_scene.process_mode = Node.PROCESS_MODE_DISABLED
+	var tags = _scene._boards
+	var up := [3, 4, 5]
+	var last := {}
+	var meeting := 0
+	var longest := 0
+	for step in 720:
+		_scene._stage.hold(Vector2(step * 0.5, 0.0), 0.0)
+		for id: int in up:
+			tags._states[id]["news"] = -60.0
+		tags._process(1.0 / 30.0)
+		_scene._place_boards_and_bars()
+		var meets := false
+		for id: int in up:
+			var state: Dictionary = tags._states[id]
+			var at: Vector2 = state["tag"].position - tags._hold(id, state["slot"])
+			_require(not last.has(id) or last[id][0] != state["slot"] or at.distance_to(last[id][1]) <= 1.5,
+				"at %d degrees the tag of unit %d slid along its creature" % [step / 2, id])
+			last[id] = [state["slot"], at]
+			for other: int in up:
+				meets = meets or (other > id and tags.is_shown(id) and tags.is_shown(other)
+					and tags.tag_screen_box(id).intersects(tags.tag_screen_box(other)))
+		meeting = meeting + 1 if meets else 0
+		longest = maxi(longest, meeting)
+	_require(longest <= 15, "two tags lay on each other for %.1f s" % (longest / 30.0))
+	_scene.process_mode = Node.PROCESS_MODE_INHERIT
+	_scene.open_selection()
+	await _frames(3)
 
 
 # --- 1 ---
@@ -435,7 +471,7 @@ func _check_summons() -> void:
 
 
 func _check_summon(id: int, tile: Vector2i) -> void:
-	_require(_scene.playback.units.has(id) and _scene._boards.board_node(id) != null and not _scene._boards.is_down(id)
+	_require(_scene.playback.units.has(id) and _scene._boards.has_tag(id) and not _scene._boards.is_down(id)
 		and _tile(id) == tile, "summon %d is not on the board" % id)
 	if not _scene.playback.units.has(id):
 		return
@@ -609,7 +645,7 @@ func _check_still() -> void:
 	_require(var_to_str(_scene.rules.fighters) == before and _scene.rules.history.is_empty(),
 		"events written by hand changed the rules")
 	_require(not playback.root(2).visible and not playback.root(4).visible, "who fell or left is still seen")
-	_require(playback.units.has(40) and _scene._boards.board_node(40) != null
+	_require(playback.units.has(40) and _scene._boards.has_tag(40)
 		and playback.root(40).position == _scene._stage.tile_position(0, Vector2i(0, 0)), "the summon did not join")
 	_require(playback.root(3).position.distance_to(_scene._stage.tile_position(1, Vector2i(1, 1))) < 0.001,
 		"the pushed unit is elsewhere")

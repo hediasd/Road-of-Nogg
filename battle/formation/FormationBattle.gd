@@ -63,6 +63,7 @@ const Paths = preload("res://battle/BattleOutputPaths.gd")
 const PixelDrawScript = preload("res://battle/arc_prototype/hud/ArcPixelDraw.gd")
 const MenuScript = preload("res://battle/arc_prototype/hud/ArcActionMenu.gd")
 const FeetBarsScript = preload("res://battle/arc_prototype/hud/ArcFeetBars.gd")
+const TagsScript = preload("res://battle/formation/FormationTags.gd")
 const AnimationScript = preload("res://battle/formation/FormationAnimation.gd")
 
 const TEAM_A := RulesScript.TEAM_A
@@ -158,7 +159,8 @@ var playback
 var _stage
 ## Holds the units, in the stage's space.
 var _arena: Node3D
-var _boards: Boards
+## The name tags of the creatures that matter now.
+var _boards: TagsScript
 var _number_layer: Control
 var _hud_host: SubViewportContainer
 var _feet_bars
@@ -700,9 +702,6 @@ func _build_world() -> void:
 	_arena = Node3D.new()
 	_arena.name = "Arena"
 	_stage.add_child(_arena)
-	_boards = Boards.new()
-	_boards.name = "Boards"
-	_arena.add_child(_boards)
 	playback = PlaybackScript.new()
 	playback.name = "Playback"
 	playback.started.connect(_on_started)
@@ -714,6 +713,11 @@ func _build_ui() -> void:
 	number_canvas.name = "Numbers"
 	number_canvas.layer = NoggThemeScript.WORLD_EFFECT_LAYER
 	add_child(number_canvas)
+	# The numbers hop over the tags.
+	_boards = TagsScript.new()
+	_boards.name = "Tags"
+	_boards.set_anchors_preset(Control.PRESET_FULL_RECT)
+	number_canvas.add_child(_boards)
 	_number_layer = _full_rect()
 	number_canvas.add_child(_number_layer)
 
@@ -943,21 +947,29 @@ func _team_on_view() -> int:
 func _place_boards_and_bars() -> void:
 	var scale := float(_hud_scale())
 	var units: Array = []
-	var soft: Array[Rect2] = []
+	var bars := {}
+	# What no feet bar is drawn under: the tags, and the bars of those whose tag says it.
+	var tagged: Array[Rect2i] = []
 	for id: int in playback.units:
 		var entry: Dictionary = playback.units[id]["entry"]
-		# The HP its board shows, so the bar drains with it and not before the blow
+		# The HP its tag shows, so the bar drains with it and not before the blow
 		# lands.
 		var hp: int = 0 if _boards.is_down(id) else _boards.shown_hp(id)
 		var feet := feet_screen_position(id) / scale
+		var bar := FeetBarsScript.bar_rect(feet).grow_side(SIDE_LEFT, FeetBarsScript.CAP_W)
 		units.append({"id": id, "team": int(entry["team"]), "hp": hp,
 			"max_hp": int(entry["max_hp"]), "feet": feet})
-		if hp > 0:
-			soft.append(_to_screen(FeetBarsScript.bar_rect(feet).grow_side(SIDE_LEFT, FeetBarsScript.CAP_W)))
-	# The acting unit's board stays up, but not over the tiles being chosen.
+		if _boards.is_shown(id):
+			var box: Rect2 = _boards.tag_screen_box(id)
+			tagged.append(Rect2i(Rect2(box.position / scale, box.size / scale)))
+			tagged.append(bar)
+		elif hp > 0:
+			bars[id] = _to_screen(bar)
+	# The acting unit's tag stays up, but not over the tiles being chosen.
 	_boards.set_active(-1 if _phase in AIMING_PHASES + [PHASE_SELECT, PHASE_OVER] else _actor)
+	_boards.codes = _spell_window.visible
 	_boards.set_keep_out(_board_keep_out())
-	_boards.set_soft_keep_out(soft)
+	_boards.set_bars(bars)
 	var menus: Array[Rect2i] = []
 	for window in _windows():
 		if window.visible:
@@ -966,12 +978,7 @@ func _place_boards_and_bars() -> void:
 		menus.append(_auto_tag.window_rect())
 	if _team_bars.visible:
 		menus.append_array(_team_bars.tab_rects())
-	var boards: Array[Rect2i] = []
-	for id: int in playback.units:
-		if _boards.is_shown(id):
-			var box: Rect2 = _boards.board_screen_box(id)
-			boards.append(Rect2i(Rect2(box.position / scale, box.size / scale)))
-	_feet_bars.set_units(units, menus, boards)
+	_feet_bars.set_units(units, menus, tagged)
 
 
 ## A box in HUD canvas pixels as one in screen pixels.
@@ -979,10 +986,12 @@ func _to_screen(box: Rect2i) -> Rect2:
 	return Rect2(Vector2(box.position) * _hud_scale(), Vector2(box.size) * _hud_scale())
 
 
-## Screen boxes the world boards leave clear: the prompt band and any open window
+## Screen boxes the tags leave clear: the prompt's plate and any open window
 ## with the tabs above it.
 func _board_keep_out() -> Array[Rect2]:
-	var out: Array[Rect2] = [Rect2(0.0, 0.0, _view().x, _prompt_bottom())]
+	var out: Array[Rect2] = []
+	if _prompt.line != "":
+		out.append(_to_screen(_prompt.plate_rect()))
 	for window in _windows():
 		if window.visible:
 			out.append(_to_screen(window.covered_rect().grow_side(SIDE_TOP,
@@ -1575,160 +1584,6 @@ func _steer_aim(event: InputEvent) -> bool:
 
 # --- Pieces of its own -------------------------------------------------------
 
-## The arc prototype's world boards, for units that come and go. The base reads the
-## scene's unit table live and keeps its own table of boards, so a summon needs only
-## a board of its own added beside the others.
-class Boards:
-	extends "res://battle/arc_prototype/world/ArcWorldBoards.gd"
-
-	const FormationCard = preload("res://battle/formation/FormationBoardCard.gd")
-
-	## How far up a fighter its tether ends, as a share of its height, and how far the
-	## tether runs level out of the card at least, in card pixels.
-	const TETHER_HOLD := 0.9
-	const TETHER_STUB := 6
-
-	## While set, a blow raises no board. Several at once would bury the fighters they
-	## belong to; the numbers and the feet bars say it all.
-	var quiet := false
-
-	func hit(id: int, amount: int) -> void:
-		var news: float = _boards[id]["news_t"]
-		super(id, amount)
-		if quiet:
-			_boards[id]["news_t"] = news
-
-	func heal(id: int, amount: int) -> void:
-		var news: float = _boards[id]["news_t"]
-		super(id, amount)
-		if quiet:
-			_boards[id]["news_t"] = news
-
-	## As the base, with the formation battle's own card face.
-	func _make_board(f: Dictionary, sprite: Texture2D) -> Dictionary:
-		var made := super(f, sprite)
-		var old = made["card"]
-		var card = FormationCard.new()
-		for key in ["size", "label", "team", "sprite", "shown", "max_hp"]:
-			card.set(key, old.get(key))
-		var viewport: SubViewport = made["viewport"]
-		viewport.remove_child(old)
-		old.free()
-		viewport.add_child(card)
-		made["card"] = card
-		return made
-
-	## As the base, with the line from the board to its fighter drawn anew: it takes on
-	## the rule under the name, on the card's own pixels, and only ever runs level, at
-	## 45 degrees or upright, so its steps do not crawl while the camera orbits.
-	func _place(id: int, b: Dictionary, taken: Array[Rect2]) -> void:
-		super(id, b, taken)
-		var alpha := float(b["alpha"])
-		if alpha <= 0.0:
-			return
-		var board := b["board"] as Sprite3D
-		var depth := (board.global_position - _camera.global_position).dot(-_camera.global_transform.basis.z)
-		var corner := (_camera.unproject_position(board.global_position) - _board_screen_size() * 0.5).round()
-		var unit: Dictionary = _units[id]
-		var held := (unit["root"] as Node3D).global_position + Vector3.UP * float(unit["height"]) * TETHER_HOLD
-		var route := tether_route(Vector2i(((_camera.unproject_position(held) - corner) / _hud_scale()).round()))
-		var side: int = 0 if route[0].y != FormationCard.RULE_Y else (-1 if route[0].x == 0 else 1)
-		if b["card"].exit != side:
-			b["card"].exit = side
-			b["card"].queue_redraw()
-		var color: Color = FormationCard.TEAM_COLORS[int(b["team"])]
-		if not bool(b["alive"]):
-			color *= FormationCard.DOWN_TINT
-		var mesh := b["mesh"] as ImmediateMesh
-		mesh.clear_surfaces()
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-		for run in _runs(route):
-			_quad(mesh, run, color, corner, depth)
-		mesh.surface_end()
-		var material := b["material"] as StandardMaterial3D
-		material.vertex_color_use_as_albedo = true
-		material.vertex_color_is_srgb = true
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		material.albedo_color = Color(1.0, 1.0, 1.0, alpha)
-
-	## The tether's corners, from the card to `to`, in card pixels from the card's top left.
-	## Beside the card it leaves level with the rule under the name; with the fighter
-	## under or over the card it hangs straight from the frame. It starts under the card's
-	## last pixel, so no gap shows where the two meet.
-	static func tether_route(to: Vector2i) -> Array[Vector2i]:
-		var size: Vector2i = FormationCard.SIZE
-		if to.x > -TETHER_STUB and to.x < size.x + TETHER_STUB:
-			var x := clampi(to.x, 6, size.x - 7)
-			return [Vector2i(x, size.y - 1 if to.y > size.y / 2 else 0), Vector2i(x, to.y)]
-		var side := -1 if to.x < 0 else 1
-		var from := Vector2i(0 if side < 0 else size.x - 1, FormationCard.RULE_Y)
-		var across := absi(to.x - from.x)
-		var down := absi(to.y - from.y)
-		var slant := mini(down, across - TETHER_STUB)
-		var bend := Vector2i(to.x - side * slant, from.y)
-		return [from, bend, bend + Vector2i(side, signi(to.y - from.y)) * slant, to]
-
-	## The boxes that draw a route, as thick as the rule: one for every level or upright piece, one for
-	## every step of a slant.
-	static func _runs(route: Array[Vector2i]) -> Array[Rect2i]:
-		var out: Array[Rect2i] = []
-		var thick := Vector2i.ONE * FormationCard.RULE_H
-		for k in route.size() - 1:
-			var a := route[k]
-			var b := route[k + 1]
-			var step := (b - a).sign()
-			if step.x == 0 or step.y == 0:
-				out.append(Rect2i(a.min(b), (b - a).abs() + thick))
-				continue
-			while a != b + step:
-				out.append(Rect2i(a, thick))
-				a += step
-		return out
-
-	## A box of card pixels as a quad facing the camera, at the board's depth.
-	func _quad(mesh: ImmediateMesh, box: Rect2i, color: Color, corner: Vector2, depth: float) -> void:
-		var at: Array[Vector3] = []
-		for point: Vector2i in [box.position, Vector2i(box.end.x, box.position.y), box.end,
-				Vector2i(box.position.x, box.end.y)]:
-			at.append(_camera.project_position(corner + Vector2(point) * _hud_scale(), depth))
-		for k: int in [0, 1, 2, 0, 2, 3]:
-			mesh.surface_set_color(color)
-			mesh.surface_add_vertex(at[k])
-
-	## Gives a unit that joined in the middle of a battle its board, up for a
-	## moment. It must already be in the scene's unit table.
-	func join(entry: Dictionary, sprite: Texture2D) -> void:
-		var id := int(entry["id"])
-		_boards[id] = _make_board(entry, sprite)
-		_boards[id]["news_t"] = 0.0
-
-	## The unit fell or left: its board shows it down, then goes.
-	func lay_down(id: int) -> void:
-		_boards[id]["hp"] = 0
-		_boards[id]["shown"] = 0.0
-		_boards[id]["alive"] = false
-
-	func is_down(id: int) -> bool:
-		return not bool(_boards[id]["alive"])
-
-	## As the base, without the fallen, whose tile may be somebody else's by now;
-	## `team` narrows it to one side.
-	func unit_at(point: Vector2, team: int = -1) -> int:
-		if _camera == null or point.x < 0.0:
-			return -1
-		var best := -1
-		var best_depth := INF
-		for id: int in _units:
-			if not _boards.has(id) or is_down(id) or (team != -1 and int(_boards[id]["team"]) != team):
-				continue
-			if unit_screen_box(id).has_point(point):
-				var depth := _camera.global_position.distance_to((_units[id]["root"] as Node3D).global_position)
-				if depth < best_depth:
-					best = id
-					best_depth = depth
-		return best
-
-
 ## The arc prototype's prompt, which also says whether a line fits on the screen. One
 ## that does not, say for a long name, is cut and scrolls in the widest plate there is.
 class Prompt:
@@ -1744,6 +1599,10 @@ class Prompt:
 
 	func fits(value: String) -> bool:
 		return text_width(value) <= room()
+
+	func plate_rect() -> Rect2i:
+		var wide := (FRAME_BORDER + PAD) * 2 + mini(text_width(line), room())
+		return Rect2i((int(size.x) - wide) / 2, SCREEN_MARGIN, wide, FRAME_BORDER * 2 + 17)
 
 	func set_line(value: String) -> void:
 		if value != line:

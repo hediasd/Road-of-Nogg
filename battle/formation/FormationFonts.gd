@@ -1,5 +1,5 @@
 ## The formation battle's fonts, shared by the team selection screen, the spell
-## window and the raised cards. Names, spell names, descriptions and headings are
+## window and the creature tags. Names, spell names, descriptions and headings are
 ## set in basis33, Henri's choice of 2026-12-21 over Nogg Herald; numbers and
 ## menus stay in Nogg Terminal.
 

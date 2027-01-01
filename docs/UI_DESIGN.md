@@ -1592,17 +1592,74 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    icon twice beside it and about 1.3 times in a row of the battle's list: scaled at
    the output with nearest-pixel filtering, never repainted for it. A status is an
    icon alone; its name shows in a small window while the mouse is over it.
-   A fighter's raised card (`FormationBoardCard.gd`) sets its name and HP in white
-   with a one-pixel black outline, and the HP stands on its bar, whose colour alone
-   says how low it is. The line to the fighter starts as the rule under the name,
-   leaves the card level and bends at 45 degrees (`FormationBattle.Boards`). It only
-   guides the eye to the card's owner: one card pixel thin, without an outline.
-   `checks/battle/capture_formation_boards.gd` pictures them.
+   A creature's name and HP in the formation battle are a tag without a box; its
+   rules are in section 10d.
 
 Both lengths are layout tokens that scale with the UI. Size a window from its
 text measured in its own font plus the inset, never from a fixed pixel width,
 and measure a Label only after it has entered the tree: outside it the label
 has no theme and measures in the fallback font.
+
+## 10d. Creature tags
+
+How the formation battle shows a creature's name and HP. Chosen on 2027-01-01 over the
+box it replaces: without boxes the scene is less crowded, and it is easier to see what is
+what. Crimson Shroud's name tags are the reference. Other places that name something in
+the world should follow these rules.
+
+`FormationTag.gd` draws one tag, `FormationTags.gd` decides whose is up and where it
+hangs. All sizes are in art pixels: 3 screen pixels at 720 lines, 4 at 1080, the same grid
+as the menus.
+
+**What each part is for, most important first**
+
+| Part | Look | Job |
+| --- | --- | --- |
+| Name | basis33 at 16, capitals 8 high, white (250, 250, 250) | Who it is |
+| HP now | Nogg Terminal at 12, white, on the bar | How much exactly |
+| Bar | 74 x 8, the same for everyone so bars can be compared | How hurt, at a glance |
+| Line | 1 thick, no outline; player's side (70, 142, 255), enemy (255, 88, 74) | The team, and whose name it is |
+| Maximum HP | like the HP, greyer (206, 212, 224) | There to be read, not seen first |
+
+- **No box, frame or portrait.** The name and digits hold on any ground by a one-pixel
+  outline (8, 10, 14) on all eight sides.
+- **Names are never cut.** One wider than 98 takes two lines, 11 apart, as even as its
+  words allow. This is the one exception to the "..." of section 10c.
+- **Gaps.** 4 from the name's baseline to the line, 8 from the line to the bar's top. The
+  name and the HP are then one block, with the line as its middle.
+- **HP on its bar.** The digits cover the bar's upper part and leave three rows of it
+  clear. They end at the bar's right, so the maximum stays still while the HP counts.
+- **The bar's colour is the only warning.** Green (96, 208, 122) from half up, yellow
+  (242, 200, 60) from a quarter up, red (240, 74, 62) below. Empty is (44, 46, 54).
+- **The line only guides.** It underlines the name, bends once and climbs to the creature
+  at 45 degrees, ending on the edge of what is drawn. It must not run over somebody else,
+  who would seem to be the owner.
+- **Words only when they matter.** "Defend" stands under the bar while it lasts. A fallen
+  creature's tag turns grey. The unit's code ("A4") follows the name only while the spell
+  window is open, which speaks of units by code.
+- **Nothing twice.** A creature whose tag is up has no feet bar. All others keep theirs.
+
+**When a tag is up:** on its creature's turn, under the mouse, as the chosen target, and
+for 0.9 s after a hit or a heal. An area that hits several raises none. It comes up in
+0.18 s, the line first and then the text, and goes in 0.10 s.
+
+**While the camera moves.** The battle's camera never rests, so:
+
+- A tag is one rigid piece that holds on to a point of its creature. It never slides along
+  it and its line never changes shape.
+- It changes places only when another is clearly better. How much better adds up over
+  time: it leaves a blocked place after about 0.3 s, a slightly worse one after seconds.
+  It then goes and comes up in the new place.
+- It stays off the screen's edge, the windows, and the tag of anyone more important: first
+  the acting unit, then the target, then the one under the mouse.
+
+Measured with three tags held up: none moves at the camera's own sway. In a full circle in
+24 seconds three together change places about 35 times, and one alone 4 to 11 times. A
+creature in the middle of a row cannot always keep its line off its neighbours. Judging
+places by where creatures will be a second later made this worse, not better.
+
+`checks/battle/capture_formation_tags.gd` pictures the tags and the full circle;
+`probe_formation_battle.gd` checks the names, the line, and that no tag slides.
 
 ## 11. Open knobs
 
