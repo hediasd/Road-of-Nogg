@@ -1595,7 +1595,8 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    A fighter's raised card (`FormationBoardCard.gd`) sets its name and HP in white
    with a one-pixel black outline, and the HP stands on its bar, whose colour alone
    says how low it is. The line to the fighter starts as the rule under the name,
-   leaves the card level and bends at 45 degrees (`FormationBattle.Boards`).
+   leaves the card level and bends at 45 degrees (`FormationBattle.Boards`). It only
+   guides the eye to the card's owner: one card pixel thin, without an outline.
    `checks/battle/capture_formation_boards.gd` pictures them.
 
 Both lengths are layout tokens that scale with the UI. Size a window from its

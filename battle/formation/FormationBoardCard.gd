@@ -10,9 +10,10 @@ extends "res://battle/arc_prototype/world/ArcBoardCard.gd"
 
 const Fonts = preload("res://battle/formation/FormationFonts.gd")
 
-## The rule, in card pixels: its top, below the portrait, and its height.
+## The rule, in card pixels: its top, below the portrait, and its height. It only guides
+## the eye from the card to its fighter, so it stays thin and has no outline.
 const RULE_Y := FRAME_BORDER + INSET + PORTRAIT.y + 1
-const RULE_H := 2
+const RULE_H := 1
 const BAR_H := 7
 ## The digits' baseline above the bar's bottom, so they stick out over its top.
 const DIGIT_LIFT := 4
@@ -54,7 +55,6 @@ func _portrait(box: Rect2i, tint: Color) -> void:
 func _rule(inner: Rect2i, color: Color) -> void:
 	var from := 0 if exit < 0 else inner.position.x
 	var to := SIZE.x if exit > 0 else inner.end.x
-	fill(Rect2i(from, RULE_Y - 1, to - from, RULE_H + 2), SHADOW)
 	fill(Rect2i(from, RULE_Y, to - from, RULE_H), color)
 
 

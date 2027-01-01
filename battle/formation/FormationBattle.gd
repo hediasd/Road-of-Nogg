@@ -1639,13 +1639,10 @@ class Boards:
 		var color: Color = FormationCard.TEAM_COLORS[int(b["team"])]
 		if not bool(b["alive"]):
 			color *= FormationCard.DOWN_TINT
-		var runs := _runs(route)
 		var mesh := b["mesh"] as ImmediateMesh
 		mesh.clear_surfaces()
 		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-		for run in runs:
-			_quad(mesh, run.grow(1), Color.BLACK, corner, depth)
-		for run in runs:
+		for run in _runs(route):
 			_quad(mesh, run, color, corner, depth)
 		mesh.surface_end()
 		var material := b["material"] as StandardMaterial3D
