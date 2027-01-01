@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: the camera leaning, as in a turn",
+	"view": [1280, 720],
+	"setup": {"lean": -6, "turn": 20},
+	"shots": [0.0]
+}

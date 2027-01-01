@@ -38,6 +38,8 @@ const WINDOW := Vector2i(1280 + PANEL_WIDTH + 4, 910)
 const PANEL_FONT_SIZE := 13
 const LABEL_WIDTH := 110
 const LIST_HEIGHT := 170
+const NUMBER_WIDTH := 84
+const GROUP_COLOR := Color(0.75, 0.85, 1.0)
 ## Battle time between the end of a play and the next, while looping.
 const LOOP_REST := 0.5
 const OVER := "over"
@@ -80,6 +82,11 @@ var _state_line: Label
 var _problem_line: Label
 var _field_rows: VBoxContainer
 var _shown_fields := ""
+## The fields' controls by key, for a station that changes its own fields.
+var _controls := {}
+## Whether the setup was changed in place since it was last written.
+var _unwritten := false
+var _says_line: Label
 var _list: Tree
 var _cases: Array[String] = []
 
@@ -166,6 +173,7 @@ func open_case(case: Dictionary) -> Array[String]:
 		return problems
 	# Only now: what a battle does on the way to the opened state is not told.
 	station.beat.connect(_on_beat)
+	station.adjusted.connect(_on_adjusted)
 	clock.mode = LabTime.Mode.HOLD
 	# What was laid out last finds its place.
 	await get_tree().process_frame
@@ -272,8 +280,39 @@ func _set_field(key: String, value: Variant) -> void:
 	_case["setup"][key] = value
 	_case["title"] = ""
 	_picker.select(0)
+	if station != null:
+		station.setup[key] = value
+		if station.adjust(key, value):
+			_shown_fields = _fields_text(station.fields())
+			_unwritten = true
+			return
 	# A field that no longer fits this one goes back to its default without a word.
 	_go(_looping, false)
+
+
+## The view changed its own fields: the controls follow, and the setup keeps it.
+func _on_adjusted(values: Dictionary) -> void:
+	if quiet:
+		return
+	for key: String in values:
+		station.setup[key] = values[key]
+		_case["setup"][key] = values[key]
+		if _controls.has(key):
+			(_controls[key] as Range).set_value_no_signal(values[key])
+	_case["title"] = ""
+	_picker.select(0)
+	_shown_fields = _fields_text(station.fields())
+	_unwritten = true
+
+
+func _write_changes() -> void:
+	if _unwritten and station != null:
+		_unwritten = false
+		LabCase.write(LabCase.last_path(), _to_file())
+
+
+func _exit_tree() -> void:
+	_write_changes()
 
 
 ## The case as it stands, without what was set for fields it no longer has.
@@ -371,8 +410,11 @@ func _process(_delta: float) -> void:
 		return
 	_state_line.text = "%.3f s   %s" % [clock.elapsed, "paused" if clock.paused else _speed_name(clock.speed)]
 	_play_button.text = "Pause  (Space)" if playing and not clock.paused else "Play  (Space)"
+	_says_line.text = station.says() if station != null else ""
+	_says_line.visible = _says_line.text != ""
 	# By the wall clock, so it goes on while the battle's stands still.
 	if Time.get_ticks_msec() >= _look_at:
+		_write_changes()
 		_look_at = Time.get_ticks_msec() + int(DATA_EVERY * 1000.0)
 		_look_at_data()
 
@@ -460,6 +502,9 @@ func _build_panel(from_command: bool) -> void:
 	_problem_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_problem_line.add_theme_color_override("font_color", PROBLEM_COLOR)
 	panel.add_child(_problem_line)
+	_says_line = Label.new()
+	_says_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_says_line)
 	_field_rows = VBoxContainer.new()
 	panel.add_child(_field_rows)
 	if not from_command:
@@ -593,19 +638,27 @@ func _show_fields() -> void:
 	for station_id: String in _station_buttons:
 		_station_buttons[station_id].set_pressed_no_signal(station_id == _case["station"])
 	var fields: Array[Dictionary] = station.fields()
-	var shown := var_to_str([_case["station"], fields, station.setup])
+	var shown := _fields_text(fields)
 	if shown == _shown_fields:
 		return
 	_shown_fields = shown
+	_controls.clear()
 	for child in _field_rows.get_children():
 		child.queue_free()
 	for field in fields:
+		if field.has("group"):
+			var heading := Label.new()
+			heading.text = field["group"]
+			heading.add_theme_color_override("font_color", GROUP_COLOR)
+			_field_rows.add_child(heading)
 		var several := LabCase.is_several(field)
 		var row: BoxContainer = VBoxContainer.new() if several else HBoxContainer.new()
 		_field_rows.add_child(row)
 		var label := Label.new()
 		label.text = field["label"]
 		label.custom_minimum_size.x = LABEL_WIDTH
+		label.tooltip_text = field.get("tip", "")
+		label.mouse_filter = Control.MOUSE_FILTER_STOP if field.has("tip") else Control.MOUSE_FILTER_IGNORE
 		row.add_child(label)
 		var control := _control(field, station.setup[field["key"]])
 		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -626,6 +679,16 @@ func _control(field: Dictionary, value: Variant) -> Control:
 			number.get_line_edit().text_submitted.connect(func(_text: String) -> void:
 				number.get_line_edit().release_focus())
 			return number
+		"slider":
+			return _slider(field, value)
+		"color":
+			var picker := ColorPickerButton.new()
+			picker.focus_mode = Control.FOCUS_NONE
+			picker.edit_alpha = false
+			picker.color = Color(value)
+			picker.custom_minimum_size.y = 24
+			picker.color_changed.connect(func(to: Color) -> void: _set_field(key, to.to_html(false)))
+			return picker
 		"toggle":
 			var toggle := CheckBox.new()
 			toggle.focus_mode = Control.FOCUS_NONE
@@ -638,6 +701,38 @@ func _control(field: Dictionary, value: Variant) -> Control:
 		line.release_focus()
 		_set_field(key, text))
 	return line
+
+
+func _fields_text(fields: Array[Dictionary]) -> String:
+	return var_to_str([_case["station"], fields, station.setup])
+
+
+## A slider and its number, which can be typed. A right click goes back to the default.
+func _slider(field: Dictionary, value: float) -> Container:
+	var row := HBoxContainer.new()
+	var slider := HSlider.new()
+	slider.focus_mode = Control.FOCUS_NONE
+	# The wheel scrolls the panel.
+	slider.scrollable = false
+	slider.min_value = field["options"][0]
+	slider.max_value = field["options"][1]
+	slider.step = field["options"][2]
+	slider.value = value
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_FILL
+	slider.tooltip_text = "%s\nRight click: back to %s" % [field.get("tip", field["label"]), field["default"]]
+	slider.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			slider.value = field["default"])
+	row.add_child(slider)
+	var number := SpinBox.new()
+	number.custom_minimum_size.x = NUMBER_WIDTH
+	slider.share(number)
+	number.get_line_edit().text_submitted.connect(func(_text: String) -> void: number.get_line_edit().release_focus())
+	row.add_child(number)
+	slider.value_changed.connect(func(to: float) -> void: _set_field(field["key"], to))
+	_controls[field["key"]] = slider
+	return row
 
 
 func _one(field: Dictionary, value: Variant) -> OptionButton:

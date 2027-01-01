@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: a very round earth",
+	"view": [1280, 720],
+	"setup": {"bend": 12},
+	"shots": [0.0]
+}

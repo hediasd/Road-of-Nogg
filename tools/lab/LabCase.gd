@@ -166,6 +166,13 @@ static func _misfit(field: Dictionary, value: Variant) -> String:
 			var limits: Array = field["options"]
 			if not value is int or value < limits[0] or value > limits[1]:
 				return "%s is not a whole number from %d to %d" % [value, limits[0], limits[1]]
+		"slider":
+			var limits: Array = field["options"]
+			if not (value is int or value is float) or value < limits[0] or value > limits[1]:
+				return "%s is not a number from %s to %s" % [value, limits[0], limits[1]]
+		"color":
+			if not value is String or not Color.html_is_valid(value):
+				return "%s is not a colour" % [value]
 		"toggle":
 			if not value is bool:
 				return "%s is not true or false" % [value]

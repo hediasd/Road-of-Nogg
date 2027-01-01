@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: bent only straight ahead, so the horizon is a straight line",
+	"view": [1280, 720],
+	"setup": {"arc": 0},
+	"shots": [0.0]
+}

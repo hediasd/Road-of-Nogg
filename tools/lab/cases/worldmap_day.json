@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: by day",
+	"view": [1280, 720],
+	"setup": {"time": 12, "sky": "skies", "sky_row": 94, "sky_rows": 5.8, "cloud_piece": "white", "haze_color": "bae8e2"},
+	"shots": [0.0]
+}

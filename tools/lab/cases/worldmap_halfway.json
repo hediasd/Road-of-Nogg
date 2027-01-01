@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: halfway up, where the round earth flattens",
+	"view": [1280, 720],
+	"setup": {"tilt": 42, "distance": 30, "focus_y": 5.5},
+	"shots": [0.0]
+}

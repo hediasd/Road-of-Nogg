@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: by night, with the moon",
+	"view": [1280, 720],
+	"setup": {"time": 22, "sky": "skies3", "sky_row": 126, "sun": true, "clouds": 0, "haze_color": "0e1230"},
+	"shots": [0.0]
+}

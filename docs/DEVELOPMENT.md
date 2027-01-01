@@ -388,10 +388,10 @@ of choosing one. An exported build cannot write to `res://`, so there the same
 layout lives under `user://battle_output/`. Probe fixtures are not battle
 output: they stay in memory or under `user://`.
 
-## The Lab: looking at one thing of the formation battle
+## The Lab: looking at one thing of the formation battle or the world map
 
 The Lab shows one reaction, spell or window without playing up to it. It runs
-the battle's own scene, so what it shows is what the battle shows. It has three
+the game's own scenes, so what it shows is what the game shows. It has four
 stations:
 
 - **Reactions:** a hit, a miss, a fall or a push made by hand, or a real spell cast
@@ -401,6 +401,8 @@ stations:
   windows as those change.
 - **Moments:** a battle that was really played, put up again just before its last
   action.
+- **World map:** the map, with a control for everything about how it is looked at:
+  camera, round earth, sky, haze, light and blur.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1
@@ -443,6 +445,20 @@ to `battle_output/lab/last.json`, which can be copied and given a title.
 `-Shots` fails a case whose pictures all come before its first event: they show
 nothing of it.
 
+**To find a look for the world map,** open one of its cases and move the sliders. The
+map changes while you drag them, and the mouse moves the camera as in the game, with
+the sliders following. Numbers can be typed, a right click on a slider takes it back
+to the game's value, and resting on a name tells what it does. Example: from
+`worldmap_sunset_horizon`, moving Tilt from 32 to 60 flattens the earth and the sky is
+gone; "Is round: Never" does it at any tilt.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -Case worldmap_sunset_horizon
+```
+
+What was changed is the `setup` in `battle_output/lab/last.json`. Copied into
+`data/worldmap/view.json`, which has the same keys, it becomes the game's.
+
 **To keep something seen while playing,** press F9 in a formation battle started
 from the project. The prompt names the file, `moment_1` for the first, and it is
 in `battle_output/lab/moments/`. Open it from the panel's list, where the saved
@@ -470,7 +486,8 @@ records it anew:
 
 **To add a station,** put a script in `tools/lab/stations/` that extends
 `tools/lab/LabStation.gd`, which says what each function owes the Lab.
-`ReactionsStation.gd` is one to copy from. The Lab finds both by itself.
+`ReactionsStation.gd` is one to copy from. The Lab finds both by itself. A station
+that can change while it is open, as `WorldMapStation.gd` does, answers `adjust`.
 
 `checks/battle/probe_lab.gd` plays every case there is, so a new one is checked
 without being registered.
@@ -562,7 +579,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File checks/run_probe_sweep.ps1 -
 
 `probe_world_map_layout` checks the layout and how the ground is put together,
 and `probe_world_map_screen` checks the path, the buttons, the buildings, the plants and mountains, the
-mouse, and the battles the buttons open, in the real scene.
+mouse, the round earth, and the battles the buttons open, in the real scene.
 `probe_embedded_battle` proves the battle scene's embedding contract on its
 own.
 

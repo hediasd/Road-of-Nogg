@@ -1,0 +1,7 @@
+{
+	"station": "worldmap",
+	"title": "World map: as the game opens, a sunset over the round earth",
+	"view": [1280, 720],
+	"setup": {},
+	"shots": [0.0]
+}

@@ -17,6 +17,8 @@ const ROW_NAMES := ["front", "middle", "back"]
 
 ## One thing visible started, for the Lab's event list.
 signal beat(what: String, detail: String)
+## Fields changed by something in the view, like a camera the mouse moves: their values, by key.
+signal adjusted(values: Dictionary)
 
 ## The value of every field, by its key. The Lab fills it in field by field, so `fields` can
 ## go by it: it holds every field listed before the one being asked for.
@@ -40,10 +42,15 @@ func title() -> String:
 ##   choice  one of `options`, each a value or {"value", "label"} when it should read
 ##           otherwise. When `default` is a list, any number of them, as a list.
 ##   number  a whole number within `options`, [least, most]
+##   slider  a number within `options`, [least, most, step]
+##   color   a colour, as a text like "8a5a3c"
 ##   toggle  true or false
 ##   text    a line of text
 ## Which fields there are, what they offer and their defaults may all go by `setup`. A value
-## is a text, a whole number, a bool or a list of those, since a case is JSON.
+## is a text, a number, a bool or a list of those, since a case is JSON.
+##
+## A field may also have a `group`, a heading over it and those after it, and a `tip`, which
+## shows while the mouse rests on it.
 func fields() -> Array[Dictionary]:
 	return []
 
@@ -57,6 +64,17 @@ func open(_setup: Dictionary) -> void:
 ## once for a state that only stands still.
 func play() -> void:
 	pass
+
+
+## Shows a field's new value, which `setup` already holds, in what is open. Returns false when
+## it cannot; then the Lab opens the case again with it.
+func adjust(_key: String, _value: Variant) -> bool:
+	return false
+
+
+## A line for the panel about what is seen now. Asked for every frame.
+func says() -> String:
+	return ""
 
 
 ## Frees everything it built. Here, whatever was added as its child.
