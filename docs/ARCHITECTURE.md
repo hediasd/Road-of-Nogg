@@ -335,9 +335,12 @@ without a plane stands on `FormationPlane.DEFAULT`.
 | Layout | `data/worldmap/maps/world_map.json`, `worldmap/WorldMapSheetLayout.gd` | Which sheet piece goes where; ground, decals and props are put together in memory on every load |
 | Pieces | `worldmap/WorldMapPieces.gd` | Places the flat path tiles, the level buttons (found by their layout ID), the raised buildings, and the plants and mountains as cards that turn with the camera |
 | Coast | `worldmap/WorldMapCoast.gd`, `data/worldmap/seafront.json`, `assets/worldmap/seafront.png` | Lays the animated wave tile along the coastlines of the layout, turned to each side, and plays it |
+| View | `data/worldmap/view.json`, `worldmap/WorldMapView.gd` | Every number of how the map is looked at, and the table of settings the Lab makes its controls from |
+| Round earth | `worldmap/WorldMapBend.gd`, `worldmap/WorldMapRoundSky.gd`, `assets/shaders/worldmap_bend.gdshaderinc` | Where the bent ground is drawn and what the mouse points at on it; the sky over its horizon |
 | Shapes | `worldmap/WorldMapBuildings.gd` | Turns a drawing on the sheet into a solid, by the `FOLD` in its descriptor entry; every face is a pixel of that drawing |
 
-The map format is in [`WORLDMAP_DESIGN.md`](./WORLDMAP_DESIGN.md), section 14.
+The map format is in [`WORLDMAP_DESIGN.md`](./WORLDMAP_DESIGN.md), section 14, and the round earth in
+section 15.
 
 ## Embedded battles
 

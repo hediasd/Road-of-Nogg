@@ -3,6 +3,7 @@
 ## At 1280x720 in `debug/wm_rework/raised/` (gitignored):
 ##
 ##   map_default.png    the map as the game opens on it
+##   map_flat.png       the flat map from above, by day
 ##   map_low.png        the same distance, camera tilted down to 40 degrees
 ##   button_close.png   close up on the first button
 ##   town_close.png     close up on the town
@@ -23,6 +24,8 @@
 ##   - MATCH. The whole ground drawn a second time as path tiles, against the ground itself, in fog,
 ##     at a low tilt, and at dusk with a curved ground: colours must agree within 1 of 255, except
 ##     where two texels meet and rounding picks the other one, for at most 1 pixel in 100.
+##   - HORIZON. Where the ground's edge is drawn, against where the sums for the mouse and the sky have
+##     it (`WorldMapBend`), in several views, column by column: at most one pixel apart.
 ##
 ## Prints CAPTURE_WORLD_MAP_SCREEN_OK, or what failed and exits 1. Needs a renderer:
 ##
@@ -54,6 +57,10 @@ const VIEWS := [
 	["zoomed_in", TOWN, 20.0, 60.0, 9.0],
 ]
 const COMPARE_FOV := 3.4
+## Low enough for the earth to be fully round.
+const ROUND_PITCH := 30.0
+## Changes to the game's view that bend the horizon in other ways.
+const HORIZONS := [{}, {"lean": -6.0, "turn": 35.0}, {"arc": 0.0}, {"arc": 0.5}, {"bend": 12.0}, {"distance": 48.0}]
 const PANS := [Vector2.ZERO, Vector2(0.13, 0.07), Vector2(-0.31, 0.45), Vector2(1.77, -1.21), Vector2(-2.4, 2.03)]
 
 var _failures := 0
@@ -62,6 +69,8 @@ var _middle := Vector2.ZERO
 
 
 func _initialize() -> void:
+	# A hidden window may be given only two frames a second when it waits for the screen.
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_run()
 
 
@@ -82,6 +91,8 @@ func _run() -> void:
 	# Pictures are compared below, so the waves must stand still.
 	screen.coast.set_process(false)
 	await _save("map_default")
+	screen.setFraming(_framings["default"], _middle)
+	await _save("map_flat")
 	screen.setFraming(_framings["low"], _middle)
 	await _save("map_low")
 	var first: Vector3 = screen.pieces.button(screen.pieces.buttonIDs()[0]).position
@@ -104,8 +115,11 @@ func _run() -> void:
 	screen._clouds.visible = false
 	for name: String in _framings:
 		_framings[name][Uniforms.K_CLOUD_SHADOW] = 0.0
+	# The sky fills what is otherwise empty.
+	screen._roundSky.visible = false
 	await _measureFlicker(screen)
 	await _measureMatch(screen)
+	await _measureHorizon(screen)
 	await _compareDrawings(screen)
 	if _failures == 0:
 		print("CAPTURE_WORLD_MAP_SCREEN_OK")
@@ -121,6 +135,7 @@ func _open() -> Node:
 	_framings = {
 		"default": usual,
 		"low": _seenFrom(usual, LOW_PITCH, distance),
+		"round": _seenFrom(usual, ROUND_PITCH, distance),
 		"close": _seenFrom(usual, usual[Uniforms.K_PITCH], CLOSE_DISTANCE),
 	}
 	var dusk: Dictionary = _framings["default"].duplicate()
@@ -208,7 +223,40 @@ func _measureMatch(screen: Node) -> void:
 			_failures += 1
 
 
+func _measureHorizon(screen: Node) -> void:
+	var game: Dictionary = screen.view
+	screen.pieces.visible = false
+	for changes: Dictionary in HORIZONS:
+		var view := game.duplicate()
+		view.merge(changes, true)
+		view["map_clouds"] = 0.0
+		screen.setView(view)
+		var picture := await _buffer(screen)
+		var enlarged := Vector2(VIEW) / Vector2(picture.get_size())
+		var empty := picture.get_pixel(0, 0)
+		var worst := 0
+		var columns := 0
+		for x in range(0, picture.get_width(), 8):
+			var drawn := 0
+			while drawn < picture.get_height() and picture.get_pixel(x, drawn) == empty:
+				drawn += 1
+			var sums := 0
+			while sums < picture.get_height() and not screen.groundAt((Vector2(x, sums) + Vector2(0.5, 0.5)) * enlarged).is_finite():
+				sums += 1
+			if drawn > 0 and drawn < picture.get_height():
+				columns += 1
+				worst = maxi(worst, absi(drawn - sums))
+		print("horizon, %s: %d columns, up to %d pixels off" % [changes, columns, worst])
+		if worst > 1 or columns < 30:
+			_failures += 1
+	screen._roundSky.visible = true
+	screen.pieces.visible = true
+	screen.setView(game)
+
+
 func _compareDrawings(screen: Node) -> void:
+	# Enlarged by the lens, which the round earth would change.
+	screen.view = screen.view.merged({"when": "never"}, true)
 	var descriptor: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DESCRIPTOR))
 	var sheet := SheetLayout.loadSheet(descriptor["SHEET"])
 	for entry: Dictionary in descriptor["ENTRIES"]:

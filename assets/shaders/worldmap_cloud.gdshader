@@ -36,6 +36,8 @@ uniform vec2 fog_ahead = vec2(0.0, -1.0);
 uniform vec3 light_tint = vec3(1.0, 1.0, 1.0);
 
 uniform float curvature_k : hint_range(0.0, 0.02) = 0.0;
+// How round the curve is, as in the ground.
+uniform float curve_round : hint_range(0.0, 1.0) = 0.0;
 
 // Fog is evaluated once per CLOUD, at its centre, and carried down as a varying -- for the same
 // reason the props do it: a cloud is one object, not a surface, and a haze gradient running
@@ -57,7 +59,8 @@ void vertex() {
 	// GROUND-PLANE forward distance, not view-space depth -- the difference is roughly 3x at
 	// this pitch, and every fog number in WorldMapFramingCatalog was derived against the
 	// former. Yaw is pinned and forward is -Z, so ground distance is the world-Z difference.
-	float depth = dot(base_world.xz - camera_world.xz, fog_ahead);
+	vec2 away = base_world.xz - camera_world.xz;
+	float depth = mix(dot(away, fog_ahead), length(away), curve_round);
 	cloud_fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 
 	// The curve is taken at the GROUND POINT BENEATH the cloud, not at the cloud itself. Those
@@ -68,7 +71,7 @@ void vertex() {
 	// And it is taken once, from the centre, then applied to the whole quad: the curve must
 	// CARRY a sprite, not shear it. That is the same finding the prop shader records.
 	vec3 ground_below = vec3(base_world.x, 0.0, base_world.z);
-	float view_depth = -(VIEW_MATRIX * vec4(ground_below, 1.0)).z;
+	float view_depth = mix(-(VIEW_MATRIX * vec4(ground_below, 1.0)).z, length(away), curve_round);
 	VERTEX.y -= curvature_k * view_depth * view_depth;
 }
 

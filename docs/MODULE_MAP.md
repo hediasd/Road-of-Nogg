@@ -58,6 +58,7 @@ Presentation submits commands and observes authoritative state. No dependency po
 | HUD, menus, windows, fonts or theme | `ui/` |
 | Visual effects and animation pacing | `effects/` |
 | The world map screen, its path, level buttons, buildings, plants and mountains | `scenes/WorldMapScreen.tscn`, `worldmap/WorldMapScreen.gd`, `worldmap/WorldMapPieces.gd`, `worldmap/WorldMapBuildings.gd`, `data/worldmap/maps/world_map.json` |
+| How the world map is looked at: camera, round earth, sky, haze, blur | `data/worldmap/view.json`, `worldmap/WorldMapView.gd`, `worldmap/WorldMapBend.gd`, `worldmap/WorldMapRoundSky.gd`; try it in the Lab, `tools/lab/stations/WorldMapStation.gd` |
 | The grounds the formation battle stands on, and which level button opens which | `battle/formation/FormationPlane.gd`, `data/formation_planes.json`, `assets/worldmap/formation_battle.png`, `PLANE` in `data/worldmap/maps/world_map.json` |
 | World-map rendering | `worldmap/` |
 | World-map authoring, documents and export | `map_editor/` |

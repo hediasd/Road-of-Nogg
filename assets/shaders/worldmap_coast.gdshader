@@ -32,6 +32,8 @@ uniform vec2 region_size = vec2(1.0);
 const float SHADOW_PARTNER_FROM = 0.25;
 uniform vec3 light_tint = vec3(1.0, 1.0, 1.0);
 uniform float curvature_k : hint_range(0.0, 0.02) = 0.0;
+// How round the curve is, as in the ground.
+uniform float curve_round : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world_position;
 
@@ -48,7 +50,8 @@ vec3 to_linear(vec3 c) {
 void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (curvature_k > 0.0) {
-		float view_depth = -(VIEW_MATRIX * vec4(world_position.x, 0.0, world_position.z, 1.0)).z;
+		float view_depth = mix(-(VIEW_MATRIX * vec4(world_position.x, 0.0, world_position.z, 1.0)).z,
+			length(world_position.xz - INV_VIEW_MATRIX[3].xz), curve_round);
 		VERTEX.y -= curvature_k * view_depth * view_depth;
 	}
 }
@@ -70,7 +73,8 @@ void fragment() {
 		colour = partner.a > 0.5 ? partner.rgb : colour;
 	}
 	// Distance along the ground, not view depth. See the ground shader.
-	float depth = dot(world_position.xz - CAMERA_POSITION_WORLD.xz, fog_ahead);
+	vec2 away = world_position.xz - CAMERA_POSITION_WORLD.xz;
+	float depth = mix(dot(away, fog_ahead), length(away), curve_round);
 	float fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 	ALBEDO = to_linear(mix(to_gamma(colour * light_tint), to_gamma(fog_color.rgb * light_tint), fog));
 }

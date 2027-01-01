@@ -111,6 +111,10 @@ vec3 snap_to_palette(vec3 c) {
 // Ground curvature: y = -k * d^2 in view space, so the world falls away with distance.
 // Zero is flat and is the reference. Non-zero pulls the horizon nearer.
 uniform float curvature_k : hint_range(0.0, 0.02) = 0.0;
+// 0: the ground sinks by its distance straight ahead, so its far edge is a straight line. 1: by its
+// distance from the camera in any direction, as on a globe, so the far edge is an arc; the haze then
+// follows that distance too. In between is a mix. Only the world map screen sets it.
+uniform float curve_round : hint_range(0.0, 1.0) = 0.0;
 
 // Cloud shadows, as COVERAGE IN MAP-PIXEL SPACE -- the same space the cast-shadow mask lives
 // in, sampled with the same region UV and the same nearest filter, for the same reasons: edges
@@ -397,7 +401,8 @@ void vertex() {
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 
 	if (curvature_k > 0.0) {
-		float forward_distance = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z;
+		float forward_distance = mix(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z,
+			length(world_position.xz - INV_VIEW_MATRIX[3].xz), curve_round);
 		VERTEX.y -= curvature_k * forward_distance * forward_distance;
 	}
 }
@@ -460,7 +465,8 @@ void fragment() {
 	// using `-VERTEX.z` here fogged the entire frame and compressed the gradient to half its
 	// range. At the default `fog_ahead` it is exactly the world-Z difference -- which also keeps the haze a horizontal band rather than bulging
 	// at the screen edges.
-	float depth = dot(world_position.xz - CAMERA_POSITION_WORLD.xz, fog_ahead);
+	vec2 away = world_position.xz - CAMERA_POSITION_WORLD.xz;
+	float depth = mix(dot(away, fog_ahead), length(away), curve_round);
 	float fog = pow(clamp((depth - fog_start) / max(fog_end - fog_start, 0.001), 0.0, 1.0), fog_curve);
 
 	if (off_map && show_sky_beyond) { discard; }

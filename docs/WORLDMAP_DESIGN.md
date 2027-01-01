@@ -74,13 +74,17 @@ highlight touching its feet -- is positioned in world space even though the spri
 
 ## 2. There is no horizon
 
+This is about the flat map seen from above. Since 2027-01-01 the game's own map opens lower, over
+a round earth that does have a horizon and a sky: section 15.
+
 The reference captures show **no horizon and no sky**. The map runs off the top of the
 frame and the fog never completes on screen; it is a mild distance wash, not a wall.
 
 Geometrically, the horizon is on screen only when `pitch < fov/2`. The rig is
 comfortably the other side of that line, so no sky is ever drawn and the first framing
 question is not "where does the horizon sit" but "is there one at all" — and the answer
-is no. Do not add a sky dome, and do not lower the pitch until a horizon appears.
+is no. Do not add a sky dome, and do not lower the pitch until a horizon appears, except the way
+section 15 does it.
 
 ## 3. Framing
 
@@ -386,7 +390,8 @@ band-signature snippet against the explorer's internal buffer.
 ## 7. Rejected: a sky behind the map
 
 Tried 2026-09-01 and rejected. The backdrop exists and works, but is **off by default** and
-should stay that way except at a shallow framing.
+should stay that way except at a shallow framing. The round earth of section 15 is such a framing,
+with a sky of its own, which is wrapped round the globe and so always meets the ground's edge.
 
 The reason is geometric, not technical. Every framing in use has pitch 40-60 degrees against
 a FOV of 20-25, so `pitch >> fov/2` and **every ray in the frustum points downward** -- the
@@ -1220,11 +1225,13 @@ the sheet; `capture_world_map_screen.gd` renders each beside the flat drawing.
 ### Moving the camera, and the clouds
 
 On `WorldMapScreen.tscn` the left button drags the ground with the pointer, the right one turns and
-tilts, and the wheel zooms. The limits are constants at the top of `WorldMapScreen.gd`. The point the
+tilts, and the wheel zooms. How far it tilts is in `view.json` (§15); the other limits are constants at
+the top of `WorldMapScreen.gd`. Dragging by the sky moves nothing. The point the
 camera looks at never leaves the map. A left press that lets go without having moved is a click: on a
 level button with a `PLANE` it opens the battle, and the map keeps its view for when the player returns.
 
-The clouds are the `temp2` set with the default framing's numbers (§12). They thin out as the camera
+The clouds are the `temp2` set; how solid they and their shadows are is in `view.json`. Over the round
+earth there are none, since the far ones would float in front of the horizon. They thin out as the camera
 comes down to their height, so a close view is clear and only their shadows are left. A building takes
 a cloud's shadow where the shadow lies on the ground under it, each colour turning into its `SHADOW`
 partner from `palette.json`. The path and the buttons are their own partners there, so they never do.
@@ -1235,3 +1242,49 @@ A shadow on the sea ends where the map's ground picture ends.
 An unknown piece, a cel off the sheet, a missing cel, a row of the wrong length, a transparent
 pixel in the ground, a piece outside the map or a `FOLD` that loses a pixel gives no region, and one warning that lists
 everything wrong in the file. `probe_world_map_layout.gd` breaks a layout in each of these ways.
+
+## 15. The round earth
+
+The user chose this look on 2027-01-01 from sketches made after an airship picture: a low camera, a round
+horizon, a sunset sky over it, and no blur. The map opens on it. Tilting the camera up flattens the
+ground, and from 50 degrees on it is the flat map of the sections above, with no sky.
+
+Every number is in `data/worldmap/view.json`. `worldmap/WorldMapView.gd` lists the settings with their
+limits and what each does, and the Lab's world map station makes a control of each
+([`DEVELOPMENT.md`](./DEVELOPMENT.md)). The Lab's `last.json` has the same keys under `setup`, so a
+look found there can be copied over.
+
+### How the ground bends
+
+A point of the ground is lowered by `k * m * m`, `m` tiles from the camera. `bend` is `k` in
+thousandths, `BEND_UNIT`.
+
+Example: with a bend of 4.73, a point 10 tiles away is lowered by 0.00473 * 100 = 0.47 tiles, and one
+38.5 tiles away by 7 tiles. Seen from 7 tiles up, that second point is the horizon: what lies further
+sinks out of sight behind it.
+
+`arc` says what `m` is. At 1 it is the distance along the ground, the same in every direction, so the
+horizon is an arc, as on a globe. At 0 it is the depth straight ahead, which is what the framing
+contract's curvature has always been, and the horizon is a straight line. The shaders call it
+`curve_round`. It is 0 unless the world map screen sets it, so no other view of a map changed.
+
+`worldmap/WorldMapBend.gd` has the same sums for the mouse, and `worldmap_bend.gdshaderinc` has them for
+the sky and the blur. Change one and the others must follow: `probe_world_map_screen` finds ground
+points again under where they are drawn, and `capture_world_map_screen` compares the drawn edge of the
+ground with the sums, which may be one pixel apart.
+
+### From round to flat
+
+Between `round_from` and `flat_from` degrees of tilt everything goes over smoothly: bend, arc, lens,
+haze and blur. Example: at 42 degrees, halfway, the bend is half of 4.73. The round view has a wider lens
+than the flat one. `distance` is told for the flat lens, and the camera comes closer as the lens
+widens, so the map keeps its size. `when` can also be "always" or "never".
+
+### The sky
+
+`WorldMapRoundSky` is a quad that fills the screen behind everything. Its shader finds, for each pixel, how
+far above the horizon it looks and in which direction, and takes that pixel from a picture of
+`WorldMapSkyCatalog`. So the sky's bands follow the horizon when the camera turns, leans or zooms, and
+cannot come apart from the ground. Its clouds are pieces of the same cloud sheets as those over the map.
+
+The sky pictures and the orange cloud were there already. They may be repainted or replaced.

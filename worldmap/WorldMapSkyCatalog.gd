@@ -1,6 +1,6 @@
 ## Available world map backdrops.
 ##
-## Deliberately a flat list rather than a JSON catalog: there are two of them and they are
+## Deliberately a flat list rather than a JSON catalog: there are few of them and they are
 ## chosen by eye in the debug scene. If skies ever become per-region or per-time-of-day this
 ## should move to `data/worldmap/` beside the regions, in the same shape.
 
@@ -8,7 +8,9 @@ class_name WorldMapSkyCatalog
 extends RefCounted
 
 const OFF := "off"
+const DAY := "skies"
 const SKIES2 := "skies2"
+const NIGHT := "skies3"
 const TEMP2_SUNSET := "temp2_sunset"
 
 const SKIES := [
@@ -37,6 +39,18 @@ const SKIES := [
 			+ "region actually uses, so the backdrop cannot drift off-palette from the map "
 			+ "in front of it.",
 		"texture": "res://assets/worldmap/temp2_sunset.png",
+	},
+	{
+		"id": DAY,
+		"label": "Skies (day)",
+		"description": "The source art unmodified: a plain blue sky over sand and orange stripes.",
+		"texture": "res://assets/textures/Skies.png",
+	},
+	{
+		"id": NIGHT,
+		"label": "Skies3 (night)",
+		"description": "The source art unmodified: a black sky with a yellow moon over pale stripes.",
+		"texture": "res://assets/textures/Skies3.png",
 	},
 ]
 

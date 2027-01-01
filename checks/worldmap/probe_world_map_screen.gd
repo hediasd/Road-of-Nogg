@@ -24,6 +24,10 @@
 ##     drag that starts on it does not, and a button without one does nothing. Going back, from the
 ##     team selection or from a battle that is over, shows the map from where it was left. There is
 ##     one button per plane of the battle.
+## 10. ROUND EARTH. `view.json` fits `WorldMapView`, and the map opens with it. Seen low the ground is
+##     bent, a ground point is found again under the place it is drawn at, and above the horizon there is
+##     none. Dragging by the sky moves nothing. From above the map is flat again, with the camera where
+##     the flat view has always had it, and the same at any tilt when the view is never round.
 
 extends SceneTree
 
@@ -31,6 +35,7 @@ const PlaneScript = preload("res://battle/formation/FormationPlane.gd")
 const SheetLayout = preload("res://worldmap/WorldMapSheetLayout.gd")
 const Buildings = preload("res://worldmap/WorldMapBuildings.gd")
 const SCENE := "res://scenes/WorldMapScreen.tscn"
+const ViewScript = preload("res://worldmap/WorldMapView.gd")
 const LAYOUT := "res://data/worldmap/maps/world_map.json"
 const DESCRIPTOR := "res://data/worldmap/biomes/desert.json"
 const SHEET := "res://assets/worldmap/biomes/desert.png"
@@ -70,6 +75,7 @@ func _run() -> void:
 		_checkCoast(screen, layout["COAST"])
 		await _checkBattles(screen, layout["BUTTONS"])
 		await _checkMouse(screen)
+		await _checkRoundEarth(screen)
 	print("")
 	print("probe_world_map_screen: %s" % ("PASS" if _failures == 0 else "%d FAILURE(S)" % _failures))
 	if _failures == 0:
@@ -97,7 +103,7 @@ func _checkMouse(screen: Node) -> void:
 	_require(absf(camera.rotation.y) > 0.5, "the right button did not turn the camera")
 	for card: MeshInstance3D in screen.pieces.cards():
 		_require(is_equal_approx(card.rotation.y, camera.rotation.y), "%s does not face the camera" % card.name)
-	_require(camera.rotation_degrees.x > -59.0, "the right button did not tilt the camera")
+	_require(is_equal_approx(camera.rotation_degrees.x, -screen.view["lowest_tilt"]), "the right button did not tilt the camera down to its limit")
 	for notch: int in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var height := camera.position.y
 		_press(from, notch)
@@ -114,6 +120,78 @@ func _checkMouse(screen: Node) -> void:
 	_require(screen.get_node("World/WorldMap/Clouds").visibleCount() > 0, "there are no clouds")
 
 
+func _checkRoundEarth(screen: Node) -> void:
+	print("-- round earth --")
+	var camera: Camera3D = screen.get_node("World/WorldMap/Camera")
+	var game := ViewScript.game()
+	_require(not game.is_empty(), "%s does not fit" % ViewScript.FILE)
+	var broken := game.duplicate()
+	broken.erase("bend")
+	broken.merge({"arc": 2.0, "sky": "none such", "extra": 1}, true)
+	_require(ViewScript.problems(broken).size() == 4, "mistakes in a view go unnoticed: %s" % [ViewScript.problems(broken)])
+	var opened: Node = load(SCENE).instantiate()
+	root.add_child(opened)
+	for key: String in opened.cameraSettings():
+		_require(absf(opened.cameraSettings()[key] - game[key]) < 0.001, "the map does not open with the view's %s" % key)
+	opened.queue_free()
+
+	for changes: Dictionary in [{}, {"lean": -6.0, "turn": 35.0}, {"arc": 0.0}, {"arc": 0.5, "turn": -70.0}, {"bend": 15.0, "tilt": 25.0},
+			{"tilt": 40.0}, {"when": ViewScript.WHEN_ALWAYS, "tilt": 70.0}, {"tilt": 60.0}]:
+		var view := game.duplicate()
+		view.merge(changes, true)
+		screen.setView(view)
+		await process_frame
+		var bend = screen.bend()
+		var focus := Vector2(view["focus_x"], view["focus_y"])
+		_require(_windowPoint(screen, Vector3(focus.x, 0.0, focus.y)).distance_to(root.get_visible_rect().size * 0.5) < 0.5,
+			"%s: the point looked at is not in the middle" % [changes])
+		var worst := 0.0
+		var compared := 0
+		for y in 12:
+			for x in 17:
+				var ground := Vector2(x, y)
+				# What lies over the horizon is hidden by what lies before it.
+				if camera.is_position_behind(bend.drawn(ground)) or ground.distance_to(Vector2(bend.eye.x, bend.eye.z)) > bend.edgeDistance() * 0.95:
+					continue
+				compared += 1
+				worst = maxf(worst, ground.distance_to(screen.groundAt(_windowPoint(screen, Vector3(x, 0.0, y)))))
+		_require(compared > 40, "%s: only %d points are on this side of the horizon" % [changes, compared])
+		_require(worst < 0.01, "%s: a ground point is found %.3f tiles beside where it is drawn" % [changes, worst])
+		print("  %s: bend %.5f, horizon %.1f tiles away, %.1f degrees down" % [changes, bend.k, bend.edgeDistance(), rad_to_deg(bend.edgeDip())])
+
+	screen.setView(game)
+	var bent = screen.bend()
+	var size := root.get_visible_rect().size
+	# Straight ahead, the horizon is where the camera sees its dip.
+	var level: float = deg_to_rad(float(game["tilt"])) - bent.edgeDip()
+	var row := size.y * 0.5 * (1.0 - tan(level) / tan(deg_to_rad(camera.fov) * 0.5))
+	_require(row > size.y * 0.1 and row < size.y * 0.35, "the horizon is at row %.0f of %.0f" % [row, size.y])
+	_require(not screen.groundAt(Vector2(size.x * 0.5, row - 4.0)).is_finite(), "there is ground over the horizon")
+	_require(screen.groundAt(Vector2(size.x * 0.5, row + 4.0)).is_finite(), "there is no ground under the horizon")
+	_require(row < size.y * 0.5 * (1.0 - tan(level - 0.02) / tan(deg_to_rad(camera.fov) * 0.5)), "the horizon's row is not measured upwards")
+	_require(screen.groundAt(Vector2(8.0, row + 4.0)).is_finite() == false, "the horizon is not an arc")
+	var before := camera.global_transform
+	_drag(Vector2(size.x * 0.5, 4.0), Vector2(60.0, 8.0), MOUSE_BUTTON_LEFT)
+	_require(camera.global_transform.is_equal_approx(before), "dragging the sky moved the map")
+
+	for when: String in [ViewScript.WHEN_TILTED, ViewScript.WHEN_NEVER]:
+		for tilt: float in [60.0, 52.0] if when == ViewScript.WHEN_TILTED else [60.0, 30.0]:
+			var flat := game.duplicate()
+			flat.merge({"when": when, "tilt": tilt, "distance": 30.0}, true)
+			screen.setView(flat)
+			var at := Vector3(flat["focus_x"], 30.0 * sin(deg_to_rad(tilt)), flat["focus_y"] + 30.0 * cos(deg_to_rad(tilt)))
+			_require(screen.bend().k == 0.0 and screen.bend().arc == 0.0, "%s, %s degrees: the ground is bent" % [when, tilt])
+			_require(camera.position.distance_to(at) < 0.001 and camera.fov == float(game["flat_lens"]), "%s, %s degrees: the flat view is not as it was" % [when, tilt])
+	screen.setView(game)
+
+
+## Where a point of the map shows in the window, on the ground as it is bent.
+func _windowPoint(screen: Node, at: Vector3) -> Vector2:
+	var camera: Camera3D = screen.get_node("World/WorldMap/Camera")
+	var drawn: Vector3 = screen.bend().drawn(Vector2(at.x, at.z)) + Vector3(0.0, at.y, 0.0)
+	return camera.unproject_position(drawn) * (Vector2(root.size) / Vector2(screen.get_node("World").size))
+
+
 func _checkBattles(screen: Node, buttons: Array) -> void:
 	print("-- battles --")
 	root.size = Vector2i(1280, 720)
@@ -123,14 +201,12 @@ func _checkBattles(screen: Node, buttons: Array) -> void:
 	var opened := []
 	for entry: Dictionary in buttons:
 		var id: String = entry["ID"]
-		# Where its middle shows, in the small picture and so in the window.
-		var buffer: Vector2 = Vector2(screen.get_node("World").size)
-		var at := camera.unproject_position(screen.pieces.button(id).global_position) * (Vector2(root.size) / buffer)
+		var at := _windowPoint(screen, screen.pieces.button(id).global_position)
 		_drag(at, Vector2(40.0, 0.0), MOUSE_BUTTON_LEFT)
 		_drag(at + Vector2(40.0, 0.0), Vector2(-40.0, 0.0), MOUSE_BUTTON_LEFT)
 		_require(_battleOn(screen) == null, "%s: dragging the map by it opened a battle" % id)
 		var view := camera.global_transform
-		at = camera.unproject_position(screen.pieces.button(id).global_position) * (Vector2(root.size) / buffer)
+		at = _windowPoint(screen, screen.pieces.button(id).global_position)
 		_click(at)
 		await process_frame
 		var battle := _battleOn(screen)

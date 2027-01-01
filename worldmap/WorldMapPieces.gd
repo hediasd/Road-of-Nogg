@@ -32,11 +32,12 @@ const UV_INSET := 1.0 / 64.0
 
 const U_SHEET := "sheet"
 const U_FOG_AHEAD := "fog_ahead"
+const U_CURVE_ROUND := "curve_round"
 ## What the ground was last told about distance and daylight. Read from its material, so the pieces
 ## cannot disagree with it.
 const SHARED_WITH_GROUND := [
 	Uniforms.U_FOG_START, Uniforms.U_FOG_END, Uniforms.U_FOG_CURVE, Uniforms.U_FOG_COLOR,
-	Uniforms.U_LIGHT_TINT, Uniforms.U_CURVATURE_K, U_FOG_AHEAD,
+	Uniforms.U_LIGHT_TINT, Uniforms.U_CURVATURE_K, U_FOG_AHEAD, U_CURVE_ROUND,
 	Uniforms.U_CLOUD_MASK, Uniforms.U_CLOUD_SHADOW_STRENGTH, Uniforms.U_REGION_ORIGIN, Uniforms.U_REGION_SIZE,
 ]
 
