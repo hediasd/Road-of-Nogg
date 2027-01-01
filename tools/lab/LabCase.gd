@@ -46,7 +46,10 @@ static func last_path() -> String:
 ## the first kept case when there is none.
 static func find(wanted: String) -> Array[String]:
 	if wanted == "":
-		return [last_path()] if FileAccess.file_exists(last_path()) else kept().slice(0, 1)
+		# Not as one `a if b else c`: that makes an untyped array, which this may not return.
+		if FileAccess.file_exists(last_path()):
+			return [last_path()]
+		return kept().slice(0, 1)
 	if wanted.get_extension() == "json" and FileAccess.file_exists(wanted):
 		return [wanted]
 	var found := _files(CASES, wanted.trim_suffix(".json"))

@@ -94,6 +94,7 @@ func _check_cases() -> void:
 	_require(not stations.has(""), "a station has no id")
 	var paths := LabCase.kept()
 	_require(not paths.is_empty(), "there is no case")
+	_require(LabCase.find("").size() == 1, "started without a case, the Lab finds nothing to open")
 	var kinds := {}
 	var nodes := _nodes()
 	for path in paths:

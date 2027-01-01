@@ -79,6 +79,22 @@ Generated art must be imported before anything loads it. Use
 work, because `--quit` ends the run after one frame while the filesystem scan
 is asynchronous, so it aborts partway and writes no `.import` file.
 
+## Opening the map or the Lab with a double click
+
+Two small EXEs in the project folder start Godot on one part of the game:
+
+- `World Map.exe`: the desert world map, the scene the game opens on.
+- `Debug Lab.exe`: the Lab, on the last setup used.
+
+They run the project as it is on disk, so they always show the latest saved state
+and are never exported again. They can be copied elsewhere on this machine, for
+example to the desktop. They are not committed. This builds them, and is needed
+again only when the project folder moved or `tools/launchers/` changed:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/launchers/build.ps1
+```
+
 ## Rendering without a window on screen
 
 Anything that saves pictures needs a renderer, so `--headless` will not do. Run it
@@ -414,7 +430,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/lab/lab.ps1 -List
 The first opens it on the last setup used, the second on a case. `-Shots` renders
 a case's pictures into `battle_output/lab/<case>/`, with all of them on
 `sheet.png`, and quits; the same case gives the same files every time. `-List`
-prints every case. Start it with the script and not from the editor: only then is
+prints every case. Start it with the script or `Debug Lab.exe`, not from the editor: only then is
 every frame 1/60 s of battle time.
 
 | Key | Does |
