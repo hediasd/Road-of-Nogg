@@ -16,7 +16,9 @@
 ## 6. WHOLE BATTLE. On Auto it ends, and leads back to the selection. Leaving in
 ##    the middle of a turn is safe.
 ## 7. WINDOWS. At 1280x720 and 1920x1080 every window keeps the screen margin, for
-##    every monster's kit, and Options' text stays inside and apart.
+##    every monster's kit, and Options' text stays inside and apart. A raised card's
+##    tether ends on its fighter, wherever that is, and never runs at an odd angle; the
+##    HP of every unit in the battle fits on its bar.
 ## 8. STILL BOARD. A roster put up with `stand` stands still, the same every time, and no
 ##    key gives it a turn. `play` shows a list written by hand with an event of every kind,
 ##    each signalled once and in time, without the rules changing. `act` plays a real
@@ -107,9 +109,33 @@ func _run() -> void:
 	await _check_summons()
 	await _check_whole_battle()
 	await _check_windows()
+	_check_cards()
 	await _check_still()
 	await _check_moment()
 	_finish()
+
+
+func _check_cards() -> void:
+	var size: Vector2i = Battle.Boards.FormationCard.SIZE
+	for x in range(-120, size.x + 121, 7):
+		for y in range(-90, size.y + 91, 7):
+			var to := Vector2i(x, y)
+			if Rect2i(Vector2i.ZERO, size).has_point(to):
+				continue
+			var route: Array[Vector2i] = Battle.Boards.tether_route(to)
+			_require(Rect2i(Vector2i.ZERO, size).has_point(route[0]) and absi(route[-1].x - to.x) <= 12
+				and route[-1].y == to.y, "the tether to %s runs %s" % [to, route])
+			for k in route.size() - 1:
+				var way := (route[k + 1] - route[k]).abs()
+				_require(way.x == 0 or way.y == 0 or way.x == way.y, "the tether to %s bends oddly: %s" % [to, route])
+	var card = Battle.Boards.FormationCard.new()
+	var fighters: Array = _scene.rules.fighters
+	_require(not fighters.is_empty(), "nobody's HP to check")
+	for fighter: Dictionary in fighters:
+		var value := "%d/%d" % [fighter["max_hp"], fighter["max_hp"]]
+		_require(card.text_width(value) + 2 <= size.x - 2 * (card.FRAME_BORDER + card.INSET) - 2,
+			"%s's HP, %s, does not fit on its bar" % [fighter["label"], value])
+	card.free()
 
 
 # --- 1 ---

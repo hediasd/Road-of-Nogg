@@ -1592,6 +1592,11 @@ side-turn HUD state at 1280x720 (x2) and 1920x1080 (x3):
    icon twice beside it and about 1.3 times in a row of the battle's list: scaled at
    the output with nearest-pixel filtering, never repainted for it. A status is an
    icon alone; its name shows in a small window while the mouse is over it.
+   A fighter's raised card (`FormationBoardCard.gd`) sets its name and HP in white
+   with a one-pixel black outline, and the HP stands on its bar, whose colour alone
+   says how low it is. The line to the fighter starts as the rule under the name,
+   leaves the card level and bends at 45 degrees (`FormationBattle.Boards`).
+   `checks/battle/capture_formation_boards.gd` pictures them.
 
 Both lengths are layout tokens that scale with the UI. Size a window from its
 text measured in its own font plus the inset, never from a fixed pixel width,

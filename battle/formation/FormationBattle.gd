@@ -1583,6 +1583,11 @@ class Boards:
 
 	const FormationCard = preload("res://battle/formation/FormationBoardCard.gd")
 
+	## How far up a fighter its tether ends, as a share of its height, and how far the
+	## tether runs level out of the card at least, in card pixels.
+	const TETHER_HOLD := 0.9
+	const TETHER_STUB := 6
+
 	## While set, a blow raises no board. Several at once would bury the fighters they
 	## belong to; the numbers and the feet bars say it all.
 	var quiet := false
@@ -1612,6 +1617,86 @@ class Boards:
 		viewport.add_child(card)
 		made["card"] = card
 		return made
+
+	## As the base, with the line from the board to its fighter drawn anew: it takes on
+	## the rule under the name, on the card's own pixels, and only ever runs level, at
+	## 45 degrees or upright, so its steps do not crawl while the camera orbits.
+	func _place(id: int, b: Dictionary, taken: Array[Rect2]) -> void:
+		super(id, b, taken)
+		var alpha := float(b["alpha"])
+		if alpha <= 0.0:
+			return
+		var board := b["board"] as Sprite3D
+		var depth := (board.global_position - _camera.global_position).dot(-_camera.global_transform.basis.z)
+		var corner := (_camera.unproject_position(board.global_position) - _board_screen_size() * 0.5).round()
+		var unit: Dictionary = _units[id]
+		var held := (unit["root"] as Node3D).global_position + Vector3.UP * float(unit["height"]) * TETHER_HOLD
+		var route := tether_route(Vector2i(((_camera.unproject_position(held) - corner) / _hud_scale()).round()))
+		var side: int = 0 if route[0].y != FormationCard.RULE_Y else (-1 if route[0].x == 0 else 1)
+		if b["card"].exit != side:
+			b["card"].exit = side
+			b["card"].queue_redraw()
+		var color: Color = FormationCard.TEAM_COLORS[int(b["team"])]
+		if not bool(b["alive"]):
+			color *= FormationCard.DOWN_TINT
+		var runs := _runs(route)
+		var mesh := b["mesh"] as ImmediateMesh
+		mesh.clear_surfaces()
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		for run in runs:
+			_quad(mesh, run.grow(1), Color.BLACK, corner, depth)
+		for run in runs:
+			_quad(mesh, run, color, corner, depth)
+		mesh.surface_end()
+		var material := b["material"] as StandardMaterial3D
+		material.vertex_color_use_as_albedo = true
+		material.vertex_color_is_srgb = true
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.albedo_color = Color(1.0, 1.0, 1.0, alpha)
+
+	## The tether's corners, from the card to `to`, in card pixels from the card's top left.
+	## Beside the card it leaves level with the rule under the name; with the fighter
+	## under or over the card it hangs straight from the frame. It starts under the card's
+	## last pixel, so no gap shows where the two meet.
+	static func tether_route(to: Vector2i) -> Array[Vector2i]:
+		var size: Vector2i = FormationCard.SIZE
+		if to.x > -TETHER_STUB and to.x < size.x + TETHER_STUB:
+			var x := clampi(to.x, 6, size.x - 7)
+			return [Vector2i(x, size.y - 1 if to.y > size.y / 2 else 0), Vector2i(x, to.y)]
+		var side := -1 if to.x < 0 else 1
+		var from := Vector2i(0 if side < 0 else size.x - 1, FormationCard.RULE_Y)
+		var across := absi(to.x - from.x)
+		var down := absi(to.y - from.y)
+		var slant := mini(down, across - TETHER_STUB)
+		var bend := Vector2i(to.x - side * slant, from.y)
+		return [from, bend, bend + Vector2i(side, signi(to.y - from.y)) * slant, to]
+
+	## The boxes that draw a route, as thick as the rule: one for every level or upright piece, one for
+	## every step of a slant.
+	static func _runs(route: Array[Vector2i]) -> Array[Rect2i]:
+		var out: Array[Rect2i] = []
+		var thick := Vector2i.ONE * FormationCard.RULE_H
+		for k in route.size() - 1:
+			var a := route[k]
+			var b := route[k + 1]
+			var step := (b - a).sign()
+			if step.x == 0 or step.y == 0:
+				out.append(Rect2i(a.min(b), (b - a).abs() + thick))
+				continue
+			while a != b + step:
+				out.append(Rect2i(a, thick))
+				a += step
+		return out
+
+	## A box of card pixels as a quad facing the camera, at the board's depth.
+	func _quad(mesh: ImmediateMesh, box: Rect2i, color: Color, corner: Vector2, depth: float) -> void:
+		var at: Array[Vector3] = []
+		for point: Vector2i in [box.position, Vector2i(box.end.x, box.position.y), box.end,
+				Vector2i(box.position.x, box.end.y)]:
+			at.append(_camera.project_position(corner + Vector2(point) * _hud_scale(), depth))
+		for k: int in [0, 1, 2, 0, 2, 3]:
+			mesh.surface_set_color(color)
+			mesh.surface_add_vertex(at[k])
 
 	## Gives a unit that joined in the middle of a battle its board, up for a
 	## moment. It must already be in the scene's unit table.
